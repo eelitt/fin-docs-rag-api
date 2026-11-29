@@ -1,45 +1,131 @@
-# fin-docs-rag
+# Financial Documents AI — Azure RAG & LLMOps
 
-A research aid over a fixed shelf of public Finnish fund documents. It stores a cited fact sheet, and a follow-up either cites a passage or refuses.
+**An end-to-end financial document intelligence application built with Python, Azure OpenAI, Azure AI Search and MLflow.**
 
-This is not investment advice, and it is not a product of any bank or fund company.
+This project demonstrates the design, development and deployment of a cloud-based AI application for financial document intelligence.
 
-**Demo:** [ca-fin-docs-rag](https://ca-fin-docs-rag.thankfulflower-24c321f8.swedencentral.azurecontainerapps.io)
+It combines Retrieval-Augmented Generation (RAG), hybrid search, LLM orchestration and deterministic financial data extraction to deliver traceable, evidence-based answers over Finnish investment fund documentation.
 
-## What it does
+Beyond the RAG implementation, the project focuses on engineering reliable AI applications: automated evaluation, citation verification, experiment tracking, observability, CI/CD and secure cloud deployment.
 
-- **Fact sheet.** One row per fund: product, risk indicator, recommended holding period, and entry, exit, and ongoing cost. Each stated cell keeps the quote it came from. Opening the sheet does not call a model.
-- **Comparison.** Two funds become one Python sentence: both figures, both holding periods, and the difference. The sentence does not rank the funds.
-- **Follow-up.** One router call. A sheet fact is read back from the stored row. Anything else is hybrid search, a grade, then an answer. A request for a recommendation stops before search. A fact the documents do not support comes back as an abstention.
+**Live demo:** [Try the application](YOUR_DEMO_URL)
 
-## What is solid
+**Disclaimer:** This is an independent engineering project using public financial documents. It is not investment advice or affiliated with any financial institution.
 
-- Python reads the ongoing cost, the risk indicator, and the holding period from the KID text. Those three cells are not model output.
-- A generated answer is kept only when every quote is a substring of a chunk from that turn and every figure matches the number printed in the quote. A failed check is thrown away.
-- `eval/golden.json` has 29 questions, labeled `sheet`, `retrieve`, or `refuse`. A live run scores routing, retrieval, grading, and answering separately. Pull-request CI runs the file on fakes. The manual live run is an MLflow experiment.
-- Latest live run, 2026-11-29: routing 28/29, retrieval 10/10, grading 9/9, answering 26/29. Hit rate at 8 is 1.0.
-- Each accepted `POST /ask` records latency, tokens, cost, and chunk ids. The question is not stored.
-- The web identity can read the index and call the model. It cannot write the corpus. Ingest uses a separate identity.
+---
 
-## Stack
+## Architecture
 
-| | |
-| --- | --- |
-| API | Python 3.12, FastAPI |
-| Page | React 19, Vite. Static files, served by the same process |
-| Documents | PyMuPDF, KID heading chunks, tiktoken |
-| Retrieval | Azure AI Search, hybrid keyword and vector. Embeddings: `text-embedding-3-small` |
-| Model | Azure OpenAI `gpt-4.1-mini` for the router, the grader, the answer, and the ingest extract |
-| Host | Azure Container Apps. Image on GHCR. Bicep in `infra/` |
-| Checks | pytest on fakes. Golden file above. MLflow for the live run |
-| Tools | Local MCP, `retrieve` and `compare_sentence`. Not on the public URL |
+The application follows a cloud-native architecture built around Azure AI services.
 
-## Corpus
+### Azure infrastructure
 
-Twelve public PRIIPs key information documents for Finnish funds, plus one quarterly review. Titles, publishers, and source URLs are in `sources/manifest.json`. The PDFs stay out of git.
+| Component | Technology | Responsibility |
+|---|---|---|
+| Application API | FastAPI | Application endpoints and orchestration |
+| LLM services | Azure OpenAI | Routing, grading, answering and extraction |
+| Vector database | Azure AI Search | Hybrid keyword and vector retrieval |
+| Embeddings | text-embedding-3-small | Document and query embeddings |
+| Application hosting | Azure Container Apps | Containerized application deployment |
+| Container registry | GitHub Container Registry | Application image storage |
+| Infrastructure | Azure Bicep | Infrastructure as Code |
+| Identity | Azure managed/workload identities | Service authentication and access separation |
 
-## Run locally
+## Engineering highlights
 
+### 1. Retrieval-Augmented Generation
+
+- Hybrid keyword and vector search using Azure AI Search.
+- Semantic processing through Azure OpenAI.
+- Query routing between structured financial facts and document retrieval.
+- Retrieval grading before answer generation.
+- Evidence-based answer generation with source citations.
+- Explicit abstention when the available documentation does not support an answer.
+
+### 2. Financial data reliability
+
+Financial information requires particular attention to accuracy and traceability.
+
+This application uses deterministic Python extraction for key financial product attributes rather than relying entirely on LLM-generated values.
+
+Examples include:
+- Ongoing costs.
+- Risk indicators.
+- Recommended holding periods.
+
+Generated answers undergo additional validation:
+- Every citation must match text in the retrieved document chunks.
+- Every reported numerical value must match the corresponding cited passage.
+- Unsupported answers are rejected rather than presented as facts.
+
+### 3. LLMOps and evaluation
+
+The project includes an evaluation pipeline designed to assess individual stages of the RAG workflow.
+
+**Evaluation capabilities:**
+- Golden dataset with labelled questions and expected behaviour.
+- Separate evaluation of routing, retrieval, grading and answer generation.
+- Automated regression testing in CI.
+- Live evaluation experiments tracked with MLflow.
+- Retrieval hit-rate measurement.
+- Latency, token consumption and cost tracking.
+
+**Latest live evaluation:** See the evaluation results below.
+
+
+The evaluation dataset currently contains 29 questions across structured fact retrieval, document retrieval and refusal scenarios.
+
+### 4. Cloud engineering and deployment
+
+The application is deployed to Azure Container Apps.
+
+The deployment workflow includes:
+- Docker-based application packaging.
+- GitHub Actions CI/CD.
+- Container image publishing to GitHub Container Registry.
+- Infrastructure definitions using Azure Bicep.
+- Separate identities and permissions for application runtime and document ingestion.
+
+The architecture separates read-only application access from ingestion operations, reducing the permissions available to the public-facing application.
+
+## Technology stack
+
+| Area | Technologies |
+|---|---|
+| Language | Python 3.12 |
+| API | FastAPI |
+| Generative AI | Azure OpenAI |
+| RAG | Azure AI Search, hybrid retrieval |
+| Embeddings | text-embedding-3-small |
+| Document processing | PyMuPDF, tiktoken |
+| Evaluation | Python, pytest, golden dataset |
+| Experiment tracking | MLflow |
+| Frontend | React 19, Vite |
+| Cloud | Microsoft Azure |
+| Hosting | Azure Container Apps |
+| Infrastructure as Code | Bicep |
+| Containerization | Docker |
+| CI/CD | GitHub Actions |
+| Package management | uv |
+
+## Evaluation results
+
+
+
+Evaluation is performed against a curated dataset of financial document questions. The results are intended to demonstrate the behaviour of this implementation, not general-purpose LLM accuracy.
+
+## Project structure
+
+- `src/fin_docs_rag/` — Application, ingestion, retrieval and evaluation logic.
+- `eval/` — Golden evaluation dataset.
+- `infra/` — Azure infrastructure definitions.
+- `frontend/` — React application.
+- `sources/` — Financial document source manifest.
+- `tests/` — Automated tests.
+- `.github/workflows/` — CI/CD automation.
+- `docs/` — Supporting documentation.
+
+## Running locally
 Install [uv](https://docs.astral.sh/uv/) and Node.js. Put Azure settings in an untracked `.env`. The app reads the sheet and the index already in that account.
 
 ```
@@ -52,6 +138,21 @@ Open `http://127.0.0.1:8000`. The page sends `caller: demo`.
 
 `uv run python scripts/download_sources.py` downloads the PDFs. `uv run ingest search` embeds and uploads chunks. `uv run ingest sheet` rewrites ongoing cost, risk indicator, and holding period from the local KIDs and does not call a model. `uv run ingest index` also calls the model to rebuild the sheet; run `ingest sheet` after it.
 
-## Deploy
+## Deployment
 
 A push to `main` runs `.github/workflows/deploy.yml`, builds `ghcr.io/eelitt/fin-docs-rag-api:<sha>`, and updates `ca-fin-docs-rag`. A commit message that contains `[skip ci]` skips that. There is no Azure Container Registry and no second host for the page.
+
+
+## Limitations and future development
+
+This is an independently developed portfolio project with a deliberately limited financial document corpus.
+
+Potential areas of further development include:
+- Expanding the financial document corpus and evaluation dataset.
+- More comprehensive LLM observability and production monitoring.
+- Advanced agent orchestration and tool integration.
+- Further exploration of enterprise data and AI platforms such as Databricks.
+
+## Purpose
+
+This project explores the engineering challenges of developing reliable, traceable and maintainable AI applications in financial services, with particular emphasis on Azure-based RAG architectures and LLMOps.
