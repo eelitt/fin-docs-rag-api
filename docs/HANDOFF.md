@@ -8,7 +8,7 @@ A cited fact sheet over a fixed public shelf of fund documents, plus a follow-up
 
 Public URL: `https://ca-fin-docs-rag.thankfulflower-24c321f8.swedencentral.azurecontainerapps.io`.
 
-The running image is `ghcr.io/eelitt/fin-docs-rag-api:e979dea776fc8e3f1823fa86c61cd78816066934`. That image does not contain `grade_v2` or `answer_v2`.
+The running image is `ghcr.io/eelitt/fin-docs-rag-api:ada3bcbab30cd1593e72f1b0f8827b5ca2a5b569`. It includes `grade_v2` and `answer_v2`.
 
 The index, rebuilt 2026-11-27, has 403 chunks. The sheet has 22 rows. Ongoing cost, risk indicator, and holding period are stated on every row.
 
