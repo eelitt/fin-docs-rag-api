@@ -9,7 +9,7 @@ It combines Retrieval-Augmented Generation (RAG), hybrid search, LLM orchestrati
 
 Beyond the RAG implementation, the project focuses on engineering reliable AI applications: automated evaluation, citation verification, experiment tracking, observability, CI/CD and secure cloud deployment.
 
-**Live demo:** [Try the application](YOUR_DEMO_URL)
+**Live demo:** [Try the application](https://ca-fin-docs-rag.thankfulflower-24c321f8.swedencentral.azurecontainerapps.io/)
 
 **Disclaimer:** This is an independent engineering project using public financial documents. It is not investment advice or affiliated with any financial institution.
 
