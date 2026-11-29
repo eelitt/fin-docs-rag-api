@@ -1,3 +1,4 @@
+
 # Financial Documents AI — Azure RAG & LLMOps
 
 **An end-to-end financial document intelligence application built with Python, Azure OpenAI, Azure AI Search and MLflow.**
@@ -17,7 +18,7 @@ Beyond the RAG implementation, the project focuses on engineering reliable AI ap
 ## Architecture
 
 The application follows a cloud-native architecture built around Azure AI services.
-
+<img width="1672" height="941" alt="Financial Documents RAG Architecture" src="https://github.com/user-attachments/assets/ed2c6ad2-45f6-4511-884b-980ef0803abe" />
 ### Azure infrastructure
 
 | Component | Technology | Responsibility |
@@ -71,6 +72,7 @@ The project includes an evaluation pipeline designed to assess individual stages
 - Latency, token consumption and cost tracking.
 
 **Latest live evaluation:** See the evaluation results below.
+<img width="1867" height="909" alt="mlflowlastrun" src="https://github.com/user-attachments/assets/93726cf5-bab3-40b5-938e-0480380ee6d1" />
 
 
 The evaluation dataset currently contains 29 questions across structured fact retrieval, document retrieval and refusal scenarios.
@@ -110,7 +112,7 @@ The architecture separates read-only application access from ingestion operation
 
 ## Evaluation results
 
-
+<img width="1873" height="900" alt="mlflowrun" src="https://github.com/user-attachments/assets/5d03e9cf-2491-4304-8fe4-6b64e2323ae1" />
 
 Evaluation is performed against a curated dataset of financial document questions. The results are intended to demonstrate the behaviour of this implementation, not general-purpose LLM accuracy.
 
