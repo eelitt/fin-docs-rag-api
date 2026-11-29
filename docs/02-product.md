@@ -1,7 +1,6 @@
 # Product
 
-Status: **decided**
-Updated: 2026-11-25
+Updated: 2026-11-29
 
 ## One sentence
 
@@ -36,7 +35,7 @@ Columns:
 | Entry cost | The printed entry cost, when the KID has one. |
 | Exit cost | The printed exit cost, when the KID has one. |
 
-The two printed ongoing-cost rows are in `STATUS.md`. They do not share one wording. The column key is `ongoing_charge`, chosen 2026-11-25. There is no alias.
+The printed ongoing-cost row uses one of two labels: `Hallinnolliset maksut ja muut hallinto- tai toimintakulut`, or `Hallinnointipalkkio ja muut hallinto- tai toimintakulut`. The column key is `ongoing_charge`. There is no alias.
 
 Each cell is one of three states:
 
@@ -44,7 +43,7 @@ Each cell is one of three states:
 - `not_stated` — the KID does not print that field.
 - `not_extracted` — a value was claimed and the quote or figure check failed. The cell is empty. The failed value is not stored.
 
-A comparison of two funds is computed from those stored cells. It does not call the model. For two stated numbers, the sentence states both figures, both holding periods, and the difference. It does not say which fund to buy. If the holding periods differ, the sentence says both periods and does not rank the funds. If either cell is `not_stated` or `not_extracted`, the sentence says so and does not invent a difference. The page shows the two product sentences side by side from `GET /sheet`, with no arithmetic. `GET /compare` compares the ongoing-cost column only. `POST /ask` compares the column the router names.
+A comparison of two funds is computed from those stored cells. It does not call the model. For two stated numbers, the sentence states both figures, both holding periods, and the difference. It does not say which fund to buy. If the holding periods differ, the sentence says both periods and does not rank the funds. A printed holding period of `3 kuukautta` is stored as the number `3`. The compare sentence labels a holding-period difference in years. If either cell is `not_stated` or `not_extracted`, the sentence says so and does not invent a difference. The page shows the two product sentences side by side from `GET /sheet`, with no arithmetic. `GET /compare` compares the ongoing-cost column only. `POST /ask` compares the column the router names.
 
 ## Questions the system must handle
 
@@ -185,14 +184,10 @@ A later caller may send `caller` set to another app the human owns, and ISINs fr
 
 The product is an HTTP API. The demo is one page on the same service, so a reviewer opens one URL.
 
-The page opens on the fact sheet: one row per fund, each cell a value with its short citation, or `not_stated`, or `not_extracted`. Choosing two funds shows the comparison sentence. The question box is secondary. Its examples are a passage in the longer report, a fact the corpus does not state, and "should I buy this?". An `/ask` response shows the answer, the citations, the refusal state, and a trace panel (chunks, model, tokens, estimated cost, latency). The sheet has no live trace, because that request did not call the model.
+The page opens on the fact sheet: one row per fund. A stated grammar cell shows the collapsed passage with the quote marked. Another stated cell shows its short quote and citation. An empty cell shows `not_stated` or `not_extracted`. Choosing two funds shows the comparison sentence. The question box is secondary. Its examples are a passage in the longer report, a fact the corpus does not state, and "should I buy this?". An `/ask` response shows the answer, the citations, the refusal state, and a trace panel (chunks, model, tokens, estimated cost, latency). The sheet has no live trace, because that request did not call the model.
 
 The disclaimer says this is a research aid over public documents, not investment advice, and not a product of any bank or fund company. It also says not to type personal holdings, amounts, or other personal data.
 
-Citations are short quotes. The page has no download of the original PDF. The blob container stays private.
+The stored quote stays the short printed token. A grammar cell may also show the passage around it. The page has no download of the original PDF. The blob container stays private.
 
 No accounts and no separate frontend app. The corpus is public. The demo sends `caller: demo`. A visitor's question is not stored in the trace.
-
-## Interview story
-
-Portfolio-tracker shows agents that respect a ledger. This repo shows a document system a person can use on a public fund shelf: a cited fact sheet built at index time, a follow-up that cites or refuses, eval numbers in CI, and a deployable Azure service. Same domain, different gap.

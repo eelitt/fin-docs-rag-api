@@ -1,5 +1,5 @@
 from fin_docs_rag.domain.models import COLUMNS, Chunk
-from fin_docs_rag.domain.verify import cells_from_claims, quote_in_text
+from fin_docs_rag.domain.verify import cells_from_claims, quote_failure, quote_in_text
 
 _CHUNK = Chunk(
     id="FI0008804729:costs:3:0",
@@ -42,6 +42,14 @@ def test_quote_check_folds_case_and_whitespace_and_caps_length():
     assert quote_in_text("a" * 400, "a" * 400)
     assert not quote_in_text("a" * 401, "a" * 401)
     assert not quote_in_text("missing", "hallinnolliset")
+
+
+def test_quote_failure_names_the_check():
+    chunks = {_CHUNK.id: _CHUNK}
+    assert quote_failure("The cost is 0.30 percent.", [(_CHUNK.id, "0,30 %")], chunks) is None
+    assert quote_failure("The cost is 0.30 percent.", [(_CHUNK.id, "a" * 401)], chunks) == "quote longer than 400"
+    assert quote_failure("The cost is 9.99 percent.", [(_CHUNK.id, "9,99 %")], chunks) == "quote not in the chunk"
+    assert quote_failure("The cost is 9.99 percent.", [(_CHUNK.id, "0,30 %")], chunks) == "figure not in the quote"
 
 
 def test_one_row_has_each_cell_state():

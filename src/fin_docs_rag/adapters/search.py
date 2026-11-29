@@ -1,6 +1,7 @@
 from collections.abc import Sequence
 
 from azure.core.credentials import AzureKeyCredential
+from azure.core.exceptions import ResourceNotFoundError
 from azure.search.documents import SearchClient
 from azure.search.documents.indexes import SearchIndexClient
 from azure.search.documents.indexes.models import (
@@ -33,7 +34,22 @@ class AzureSearch:
         self._docs = SearchClient(endpoint, index_name, credential)
 
     def create_index(self) -> None:
+        if not self._title_is_searchable():
+            try:
+                self._indexes.delete_index(self._index_name)
+            except ResourceNotFoundError:
+                pass
         self._indexes.create_or_update_index(_index(self._index_name))
+
+    def _title_is_searchable(self) -> bool:
+        try:
+            current = self._indexes.get_index(self._index_name)
+        except ResourceNotFoundError:
+            return True
+        for field in current.fields:
+            if field.name == "source_title":
+                return bool(field.searchable)
+        return False
 
     def upload(self, documents: Sequence[dict]) -> None:
         for start in range(0, len(documents), _UPLOAD_BATCH):
@@ -47,6 +63,7 @@ class AzureSearch:
         query: str,
         vector: Sequence[float],
         isin_filter: Sequence[str] | None,
+        doc_ids: Sequence[str] | None = None,
     ) -> list[Chunk]:
         results = self._docs.search(
             search_text=query,
@@ -57,7 +74,7 @@ class AzureSearch:
                     fields="content_vector",
                 )
             ],
-            filter=_isin_filter(isin_filter),
+            filter=_query_filter(isin_filter, doc_ids),
             top=_TOP,
             select=["id", "content", "doc_id", "source_title", "page", "section"],
         )
@@ -98,6 +115,20 @@ def _isin_filter(isins: Sequence[str] | None) -> str | None:
     return f"isin/any(i: search.in(i, '{joined}', ','))"
 
 
+def _query_filter(isins: Sequence[str] | None, doc_ids: Sequence[str] | None) -> str | None:
+    parts: list[str] = []
+    isin_part = _isin_filter(isins)
+    if isin_part:
+        parts.append(isin_part)
+    if doc_ids:
+        if any("," in value or "'" in value for value in doc_ids):
+            raise ValueError("doc filter contains a value that is not a document id")
+        parts.append(f"search.in(doc_id, '{','.join(doc_ids)}', ',')")
+    if not parts:
+        return None
+    return " and ".join(parts)
+
+
 def _index(name: str) -> SearchIndex:
     return SearchIndex(
         name=name,
@@ -118,7 +149,11 @@ def _index(name: str) -> SearchIndex:
                 vector_search_profile_name="content-profile",
             ),
             SimpleField(name="doc_id", type=SearchFieldDataType.String, filterable=True),
-            SimpleField(name="source_title", type=SearchFieldDataType.String),
+            SearchableField(
+                name="source_title",
+                type=SearchFieldDataType.String,
+                analyzer_name="fi.microsoft",
+            ),
             SimpleField(name="page", type=SearchFieldDataType.Int32),
             SimpleField(name="section", type=SearchFieldDataType.String, filterable=True),
             SearchField(

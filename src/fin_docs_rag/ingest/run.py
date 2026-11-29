@@ -32,6 +32,30 @@ REQUIRED = (
 )
 
 
+def upload_search(embedder, search) -> int:
+    """Embed the local chunks and upload them. Does not call the chat model or write the sheet."""
+    search.create_index()
+    total = 0
+    for document, _data, chunks, document_isins in iter_local_documents():
+        doc_id = document["id"]
+        kind = document["kind"]
+        vectors = embedder.embed_many([chunk.text for chunk in chunks])
+        search.upload(
+            [
+                _document(
+                    chunk,
+                    vector,
+                    document,
+                    document_isins if kind == "kid" else isins_in(chunk.text),
+                )
+                for chunk, vector in zip(chunks, vectors, strict=True)
+            ]
+        )
+        total += len(chunks)
+        print(f"indexed {doc_id} {len(chunks)}", file=sys.stderr)
+    return total
+
+
 def index_corpus(blob, embedder, search, chat) -> int:
     blob.ensure_container()
     search.create_index()
@@ -122,6 +146,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="ingest")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("index")
+    sub.add_parser("search")
     sub.add_parser("sheet")
     query = sub.add_parser("query")
     query.add_argument("text")
@@ -135,6 +160,10 @@ def main() -> None:
     if args.command == "sheet":
         count = rewrite_sheet(blob)
         print(f"sheet {count} rows")
+        return
+    if args.command == "search":
+        count = upload_search(embedder, search)
+        print(f"indexed {count} chunks")
         return
     if args.command == "index":
         try:

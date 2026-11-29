@@ -1,7 +1,6 @@
 # Code architecture
 
-Status: **decided**
-Updated: 2026-11-25
+Updated: 2026-11-29
 
 How the Python code is split. Product behavior is in `02-product.md`. The model path is in `06-ai-architecture.md`. This file is the module map. Each module has one reason to change.
 
@@ -71,8 +70,8 @@ src/fin_docs_rag/
   composition.py
 prompts/
   router_v1.md
-  grade_v1.md
-  answer_v1.md
+  grade_v2.md
+  answer_v2.md
   extract_v1.md
 frontend/
 infra/
@@ -122,7 +121,7 @@ One step, one model or search action. A step returns a domain object. It does no
 | Module | Owns | Does not |
 | --- | --- | --- |
 | `steps/route.py` | The router call. Returns a `Route`. | Search, refuse by itself, or read the PDF |
-| `steps/retrieve.py` | Embed `search_query`, call hybrid search, return chunks | Grade, filter on a fund name, or embed the raw question |
+| `steps/retrieve.py` | Embed `search_query`, call hybrid search, return chunks. An ongoing-cost question calls hybrid search again on the same vector for a returned document whose title matches the fund name and whose hits omit the fee sentence | Grade, filter on a fund name, or embed the raw question |
 | `steps/grade.py` | The grade call. Returns the kept chunks, at most four | Answer, drop chunks for a fund-name preference, or drop chunks for any reason other than the model's `relevant` flag |
 | `steps/answer.py` | The lookup call. Returns the draft answer and its citations | Run `verify`, or discard the draft |
 | `steps/extract.py` | The ingest extract call for one KID. Returns raw column items | Compute a difference, assign `stated`, or fill the template |
@@ -145,7 +144,7 @@ One adapter, one external system.
 | --- | --- | --- |
 | `adapters/openai_chat.py` | Azure OpenAI chat, JSON schema, one retry on a broken schema | Choose a prompt, or interpret an answer |
 | `adapters/openai_embed.py` | `text-embedding-3-small` | Index vectors |
-| `adapters/search.py` | Index create and hybrid query. `content` uses the `fi.microsoft` analyzer | Embed, or grade |
+| `adapters/search.py` | Index create and hybrid query. `content` and `source_title` use the `fi.microsoft` analyzer. A stored title that is not searchable is deleted and created again on the next ingest | Embed, or grade |
 | `adapters/blob_store.py` | Upload original PDFs and `sheet.json` to the private `documents` container, and read `sheet.json` back | Parse a PDF, or verify a cell |
 | `adapters/prompts.py` | Read `prompts/` by id | Edit wording in code |
 | `adapters/telemetry.py` | Send the spans from `trace.py` to Application Insights, with GenAI content capture off | Add prompt text, completion text, or the raw envelope |
@@ -160,7 +159,7 @@ One adapter, one external system.
 | `frontend/` | The Vite React page: sheet, comparison, follow-up, disclaimer. Calls same-origin `/sheet`, `/compare`, and `/ask` | Contain a second copy of the refusal rules, call a model, or offer the original PDF |
 | `ingest/parse_pdf.py` | PDF bytes to pages of text, including table text in reading order | Chunk, embed, upload, or call Document Intelligence |
 | `ingest/run.py` | The ingest command: parse, chunk, upload, embed, push, extract one row per KID, verify, write `sheet.json` | Answer a question |
-| `eval/score.py` | Compare an `Answer` to one golden item: path label (`sheet`, `retrieve`, or `refuse`), cited id, number, or reason code | Call a model |
+| `eval/score.py` | Score routing, retrieval, grading, and answering separately. `by_path` is the final card by label and does not decide `ok` | Call a model |
 | `eval/run.py` | Load the golden file, call the pipeline, score, hand the summary to MLflow | Live inside the web process |
 | `config.py` | Read the environment once into a settings object | Open an Azure client |
 | `composition.py` | Build settings, adapters, and the pipeline | Contain business rules |

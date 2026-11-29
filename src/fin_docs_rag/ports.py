@@ -35,7 +35,13 @@ class Embedder(Protocol):
 
 
 class Searcher(Protocol):
-    def hybrid(self, query: str, vector: list[float], isin_filter: list[str] | None) -> list[Chunk]: ...
+    def hybrid(
+        self,
+        query: str,
+        vector: list[float],
+        isin_filter: list[str] | None,
+        doc_ids: list[str] | None = None,
+    ) -> list[Chunk]: ...
 
 
 class PromptSource(Protocol):

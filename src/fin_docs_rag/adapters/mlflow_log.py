@@ -16,3 +16,5 @@ def log_run(report: dict, prompt_versions: dict[str, str], tracking_uri: str) ->
         mlflow.log_metric("hit_rate_at_k", 0.0 if rate is None else rate)
         mlflow.log_metric("items", report["items"])
         mlflow.log_metric("failures", len(report["failures"]))
+        for name in ("routing", "retrieval", "grading", "answering"):
+            mlflow.log_metric(f"{name}_passed", report["phases"][name]["passed"])

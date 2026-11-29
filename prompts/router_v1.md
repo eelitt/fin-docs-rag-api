@@ -10,6 +10,6 @@ Return JSON with these fields:
 
 advice is a request for a recommendation, a purchase, a sale, or a personal allocation. A cost, a risk indicator, or a recommended holding period is lookup, not advice. A comparison of two funds on one of those columns, including "which is cheaper?", is compare, not advice.
 
-Set comparison_field for a lookup or a compare that is about one of those columns. Leave it empty when the question is not about one of them.
+Set comparison_field for a lookup or a compare that is about one of those columns. Leave it empty when the question is not about one of them. A risk indicator sets comparison_field to sri.
 
 Set advice_confidence to high only when the question is clearly advice. Otherwise set it to low.

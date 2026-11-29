@@ -235,3 +235,35 @@ def test_an_accepted_ask_is_traced_and_a_rejected_one_is_not(caplog):
     assert response.json()["trace"] == {"children": []}
     assert '{"children": []}' in caplog.text
     assert "where is the cost" not in caplog.text
+
+
+def test_ask_response_and_log_omit_route_kept_and_draft():
+    def ask(_envelope):
+        return Answer(
+            request_id="11111111-1111-1111-1111-111111111111",
+            reason=None,
+            answer="Noted.",
+            citations=(),
+            chunk_ids=("a:s:1:0",),
+            documents_searched=(),
+            trace={
+                "children": [],
+                "chunk_ids": ["a:s:1:0"],
+                "route": {"intent": "lookup"},
+                "kept": ["a:s:1:0"],
+                "draft": {"can_answer": True, "reason": "", "citations": []},
+            },
+        )
+
+    written = []
+    app, _calls = _client(ask=ask, write_trace=written.append)
+    with TestClient(app) as client:
+        response = client.post("/ask", json={"question": "where is the cost"})
+    trace = response.json()["trace"]
+    assert trace["chunk_ids"] == ["a:s:1:0"]
+    assert "route" not in trace
+    assert "kept" not in trace
+    assert "draft" not in trace
+    assert "route" not in written[0]
+    assert "kept" not in written[0]
+    assert "draft" not in written[0]

@@ -49,6 +49,21 @@ def grounded_answer(answer: str, citations: list[tuple[str, str]], chunks: dict[
     return figures_supported(answer, quotes)
 
 
+def quote_failure(answer: str, citations: list[tuple[str, str]], chunks: dict[str, Chunk]) -> str | None:
+    if grounded_answer(answer, citations, chunks):
+        return None
+    if not citations:
+        return "quote not in the chunk"
+    for chunk_id, quote in citations:
+        folded = collapse(quote)
+        if len(folded) > _QUOTE_CAP:
+            return "quote longer than 400"
+        chunk = chunks.get(chunk_id)
+        if chunk is None or not folded or folded.casefold() not in collapse(chunk.text).casefold():
+            return "quote not in the chunk"
+    return "figure not in the quote"
+
+
 def citation_for(chunk: Chunk, quote: str) -> Citation:
     return Citation(
         source_id=chunk.doc_id,

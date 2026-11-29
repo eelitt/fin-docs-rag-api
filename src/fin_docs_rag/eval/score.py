@@ -1,5 +1,5 @@
 from fin_docs_rag.domain.calculate import cited, format_number
-from fin_docs_rag.domain.models import ADVICE_REFUSED, Answer, cell_from_dict
+from fin_docs_rag.domain.models import ADVICE_REFUSED, UNGROUNDED, Answer, cell_from_dict
 from fin_docs_rag.domain.verify import figures_in, same_number
 
 PATHS = ("sheet", "retrieve", "refuse")
@@ -40,8 +40,29 @@ def summarize(items: list[dict], answers: list[Answer], sheet: dict, k: int, ver
     hits = 0
     named = 0
     misses = []
+    routing_failures = []
+    retrieval_failures = []
+    grading_failures = []
+    answering_failures = []
+    retrieval_items = 0
+    grading_items = 0
     by_path = {path: {"items": 0, "passed": 0} for path in PATHS}
     for item, answer in zip(items, answers, strict=True):
+        _add(routing_failures, item["id"], _routing(item, answer))
+        missed_pin = False
+        if item["path"] == "retrieve":
+            retrieval_items += 1
+            retrieval_errors = _retrieval(item, answer, k)
+            _add(retrieval_failures, item["id"], retrieval_errors)
+            missed_pin = bool(item.get("chunk_id")) and bool(retrieval_errors)
+            if _grading_item(item) and not missed_pin:
+                grading_items += 1
+                _add(grading_failures, item["id"], _grading(item, answer))
+        if missed_pin:
+            answer_errors = []
+        else:
+            answer_errors = _answering(item, answer, sheet)
+        _add(answering_failures, item["id"], answer_errors)
         errors = check_item(item, answer, sheet)
         if errors:
             failures.append({"id": item["id"], "errors": errors})
@@ -54,13 +75,20 @@ def summarize(items: list[dict], answers: list[Answer], sheet: dict, k: int, ver
             hits += int(hit)
             if not hit:
                 misses.append(item["id"])
+    phases = {
+        "routing": _phase(len(items), routing_failures),
+        "retrieval": _phase(retrieval_items, retrieval_failures),
+        "grading": _phase(grading_items, grading_failures),
+        "answering": _phase(len(items), answering_failures),
+    }
     rate = None if named == 0 else hits / named
     return {
-        "ok": not failures,
+        "ok": not any(phase["failures"] for phase in phases.values()),
         "eval_set_version": version,
         "k": k,
         "items": len(items),
         "by_path": by_path,
+        "phases": phases,
         "hit_rate_at_k": rate,
         "hits": hits,
         "hit_items": named,
@@ -80,6 +108,8 @@ def _outcome(item: dict, answer: Answer) -> list[str]:
             errors.append("abstention returned an answer body")
         return errors
     if _has_body(answer) is False:
+        if answer.reason == UNGROUNDED:
+            return [_quote_drop(answer)]
         return ["outcome missing an answer body"]
     if kind == "number":
         if not _number_matches(answer.answer or "", float(value)):
@@ -122,6 +152,87 @@ def _number_matches(prose: str, expected: float) -> bool:
     if token.startswith("-"):
         return token in prose
     return any(same_number(figure, expected) for figure in figures_in(prose))
+
+
+def _phase(items: int, failures: list[dict]) -> dict:
+    return {"passed": items - len(failures), "items": items, "failures": failures}
+
+
+def _add(failures: list[dict], item_id: str, errors: list[str]) -> None:
+    if errors:
+        failures.append({"id": item_id, "errors": errors})
+
+
+def _routing(item: dict, answer: Answer) -> list[str]:
+    expected = (item.get("fake") or {}).get("route")
+    got = answer.trace.get("route")
+    if not isinstance(expected, dict) or not isinstance(got, dict):
+        return ["route was not recorded"]
+    errors = []
+    if got.get("intent") != expected.get("intent"):
+        errors.append(_miss("intent", got.get("intent"), expected.get("intent")))
+    if got.get("comparison_field") != expected.get("comparison_field"):
+        errors.append(_miss("comparison_field", got.get("comparison_field"), expected.get("comparison_field")))
+    if expected.get("intent") == "advice" and got.get("advice_confidence") != expected.get("advice_confidence"):
+        errors.append(_miss("advice_confidence", got.get("advice_confidence"), expected.get("advice_confidence")))
+    return errors
+
+
+def _miss(name: str, got, expected) -> str:
+    return f"{name} is {got!r}, expected {expected!r}"
+
+
+def _retrieval(item: dict, answer: Answer, k: int) -> list[str]:
+    ids = list(answer.trace.get("chunk_ids") or [])
+    shown = ids[:k]
+    chunk_id = item.get("chunk_id")
+    if not chunk_id:
+        if any(child.get("name") == "embed" for child in answer.trace.get("children") or []):
+            return []
+        return ["search did not run"]
+    if chunk_id in shown:
+        return []
+    listed = ", ".join(shown)
+    if chunk_id in ids:
+        return [f"rank {ids.index(chunk_id) + 1}: {listed}"]
+    return [f"absent: {listed}"]
+
+
+def _grading_item(item: dict) -> bool:
+    if item.get("chunk_id"):
+        return True
+    return (item.get("fake") or {}).get("relevant") == []
+
+
+def _grading(item: dict, answer: Answer) -> list[str]:
+    kept = list(answer.trace.get("kept") or [])
+    chunk_id = item.get("chunk_id")
+    if chunk_id:
+        if chunk_id not in kept:
+            return ["pinned chunk was graded out"]
+        return []
+    if kept:
+        return ["absence item kept a chunk"]
+    return []
+
+
+def _answering(item: dict, answer: Answer, sheet: dict) -> list[str]:
+    errors = []
+    if item["path"] == "refuse" and _has_body(answer):
+        errors.append("refusal returned an answer body")
+    errors.extend(_outcome(item, answer))
+    errors.extend(_faithful(item, answer, sheet))
+    return errors
+
+
+_QUOTE_DROPS = ("quote longer than 400", "quote not in the chunk", "figure not in the quote")
+
+
+def _quote_drop(answer: Answer) -> str:
+    drop = (answer.trace.get("draft") or {}).get("drop")
+    if drop in _QUOTE_DROPS:
+        return drop
+    return "quote not in the chunk"
 
 
 def _has_body(answer: Answer) -> bool:

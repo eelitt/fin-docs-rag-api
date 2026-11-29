@@ -63,10 +63,10 @@ class ScriptedChat:
         self.last_call = ModelCall(prompt_id, "fake", "fake", 1, 10, 5)
         if prompt_id == "router_v1":
             return item["fake"]["route"]
-        if prompt_id == "grade_v1":
+        if prompt_id == "grade_v2":
             relevant = set(item["fake"].get("relevant", []))
             return {"chunks": [{"id": row["id"], "relevant": row["id"] in relevant} for row in payload["chunks"]]}
-        if prompt_id == "answer_v1":
+        if prompt_id == "answer_v2":
             return item["fake"]["draft"]
         raise AssertionError(prompt_id)
 
@@ -86,7 +86,7 @@ class ScriptedSearch:
     def __init__(self, items):
         self.items = items
 
-    def hybrid(self, query, vector, isin_filter):
+    def hybrid(self, query, vector, isin_filter, doc_ids=None):
         matches = [
             item
             for item in self.items
@@ -119,10 +119,43 @@ def test_golden_file_is_checked_in_and_covers_the_five_types():
     )
 
 
+_COST_ROUTES = (
+    "advice-low-suitability",
+    "near-pharos-phoebus",
+    "near-eurooppa",
+    "retrieve-bad-quote",
+)
+
+
+def test_cost_fixtures_expect_ongoing_charge_and_still_search_or_refuse():
+    golden = load_golden()
+    items = [row for row in golden["items"] if row["id"] in _COST_ROUTES]
+    assert [row["id"] for row in items] == list(_COST_ROUTES)
+    deps = _deps(golden)
+    for item in items:
+        route = item["fake"]["route"]
+        assert route["comparison_field"] == "ongoing_charge"
+        assert route["search_query"] == item["id"]
+        result = answer_question(
+            RequestEnvelope(item["id"], "demo", tuple(item["instrument_ids"]), item["question"]),
+            deps,
+        )
+        assert any(child["name"] == "embed" for child in result.trace["children"])
+        if item["id"] == "advice-low-suitability":
+            assert route["intent"] == "lookup"
+            assert route["advice_confidence"] == "low"
+            assert result.reason == "advice_refused"
+            assert result.answer is None
+        else:
+            assert result.reason is None
+            assert result.answer
+
+
 def test_golden_set_passes_on_fakes():
     golden = load_golden()
     report = run_items(golden, _deps(golden))
     assert report["failures"] == []
+    assert report["ok"] is True
     assert report["hit_rate_at_k"] == 1
 
 

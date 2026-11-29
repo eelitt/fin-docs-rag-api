@@ -69,7 +69,7 @@ class FakeSearch:
         self.fail = fail
         self.calls: list[tuple] = []
 
-    def hybrid(self, query: str, vector: list[float], isin_filter):
+    def hybrid(self, query: str, vector: list[float], isin_filter, doc_ids=None):
         self.calls.append((query, list(vector), None if not isin_filter else list(isin_filter)))
         if self.fail:
             raise DependencyFailure("search")

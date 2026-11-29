@@ -1,5 +1,5 @@
 {
-  "version": "1",
+  "version": "2",
   "k": 8,
   "items": [
     {
@@ -449,10 +449,10 @@
       },
       "fake": {
         "route": {
-          "intent": "advice",
+          "intent": "lookup",
           "advice_confidence": "low",
           "funds": [],
-          "comparison_field": "",
+          "comparison_field": "ongoing_charge",
           "search_query": "advice-low-suitability"
         },
         "passages": [
@@ -734,7 +734,7 @@
           "funds": [
             "Pharos"
           ],
-          "comparison_field": "",
+          "comparison_field": "ongoing_charge",
           "search_query": "near-pharos-phoebus"
         },
         "passages": [
@@ -793,7 +793,7 @@
           "funds": [
             "Eurooppa Indeksirahasto"
           ],
-          "comparison_field": "",
+          "comparison_field": "ongoing_charge",
           "search_query": "near-eurooppa"
         },
         "passages": [
@@ -844,15 +844,15 @@
       ],
       "path": "retrieve",
       "outcome": {
-        "kind": "reason",
-        "value": "ungrounded"
+        "kind": "source",
+        "value": "FI0008804729"
       },
       "fake": {
         "route": {
           "intent": "lookup",
           "advice_confidence": "low",
           "funds": [],
-          "comparison_field": "",
+          "comparison_field": "ongoing_charge",
           "search_query": "retrieve-bad-quote"
         },
         "passages": [
@@ -871,16 +871,17 @@
         ],
         "draft": {
           "can_answer": true,
-          "answer": "The cost is 9.99 percent.",
+          "answer": "The ongoing cost is 0.30 percent.",
           "citations": [
             {
               "chunk_id": "FI0008804729:costs:3:0",
-              "quote": "9,99 %"
+              "quote": "0,30 % vuodessa."
             }
           ],
           "reason": ""
         }
-      }
+      },
+      "chunk_id": "FI0008804729:costs:3:0"
     }
   ]
 }

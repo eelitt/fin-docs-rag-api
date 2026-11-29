@@ -15,6 +15,7 @@ from fin_docs_rag.domain.models import Answer, RequestEnvelope
 from fin_docs_rag.ports import DependencyFailure
 
 _FIELDS = {"request_id", "caller", "instrument_ids", "question"}
+_PRIVATE_TRACE = {"route", "kept", "draft"}
 _LIMIT = 20
 _WINDOW_S = 600
 logger = logging.getLogger(__name__)
@@ -107,8 +108,11 @@ def create_app(
                 status_code=503,
                 content={"error": "unavailable", "request_id": envelope.request_id},
             )
-        record(answer.trace)
-        return answer.to_dict()
+        public = _public_trace(answer.trace)
+        record(public)
+        body = answer.to_dict()
+        body["trace"] = public
+        return body
 
     return app
 
@@ -177,9 +181,13 @@ def _envelope(body: dict) -> RequestEnvelope:
     return RequestEnvelope(request_id, caller, instrument_ids, question)
 
 
+def _public_trace(trace: dict) -> dict:
+    return {key: value for key, value in trace.items() if key not in _PRIVATE_TRACE}
+
+
 def _record(write_trace: Callable[[dict], None], error: DependencyFailure) -> None:
     if error.trace is not None:
-        write_trace(error.trace)
+        write_trace(_public_trace(error.trace))
 
 
 def _built_page() -> Path | None:

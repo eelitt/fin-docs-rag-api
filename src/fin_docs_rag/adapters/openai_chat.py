@@ -69,8 +69,8 @@ class ExtractOut(BaseModel):
 
 _MODELS = {
     "router_v1": RouterOut,
-    "grade_v1": GradeOut,
-    "answer_v1": AnswerOut,
+    "grade_v2": GradeOut,
+    "answer_v2": AnswerOut,
     "extract_v1": ExtractOut,
 }
 
@@ -96,12 +96,13 @@ _SCHEMAS = {
             "comparison_field": {
                 "type": "string",
                 "enum": ["ongoing_charge", "sri", "holding_period", "entry_cost", "exit_cost", ""],
+                "description": "A risk indicator sets comparison_field to sri.",
             },
             "search_query": _STRING,
         },
         ["intent", "advice_confidence", "funds", "comparison_field", "search_query"],
     ),
-    "grade_v1": _schema(
+    "grade_v2": _schema(
         {
             "chunks": {
                 "type": "array",
@@ -110,7 +111,7 @@ _SCHEMAS = {
         },
         ["chunks"],
     ),
-    "answer_v1": _schema(
+    "answer_v2": _schema(
         {
             "can_answer": {"type": "boolean"},
             "answer": _STRING,
