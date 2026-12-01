@@ -9,6 +9,7 @@ from fin_docs_rag.adapters.search import AzureSearch
 from fin_docs_rag.adapters.telemetry import Telemetry
 from fin_docs_rag.config import ConfigError, Settings
 from fin_docs_rag.http.app import create_app
+from fin_docs_rag.ingest.upload_pdf import upload_error
 from fin_docs_rag.pipeline import AskDeps, answer_question
 from fin_docs_rag.ports import DependencyFailure
 
@@ -116,4 +117,5 @@ def build_app(settings: Settings):
         ping=ping,
         ask=ask,
         write_trace=Telemetry(settings.app_insights_connection_string).write,
+        check_pdf=upload_error,
     )

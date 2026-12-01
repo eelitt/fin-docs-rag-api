@@ -121,7 +121,7 @@ export function App() {
       <p className="disclaimer">
         This is a research aid over public documents. It is not investment advice, and it is not a
         product of any bank or fund company. Do not type personal holdings, amounts, or other
-        personal data.
+        personal data. Upload a public or synthetic PDF.
       </p>
 
       <h2>Fact sheet</h2>

@@ -6,7 +6,8 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
-from fin_docs_rag.adapters.search import chunk_key
+from fin_docs_rag.adapters.search import search_document
+from fin_docs_rag.domain.scope import PUBLIC_OWNER
 from fin_docs_rag.composition import build_chat, build_ingest
 from fin_docs_rag.config import ConfigError, load_env_file, settings_from_env
 from fin_docs_rag.domain.chunking import chunk_document
@@ -40,16 +41,18 @@ def upload_search(embedder, search) -> int:
         doc_id = document["id"]
         kind = document["kind"]
         vectors = embedder.embed_many([chunk.text for chunk in chunks])
-        search.upload(
+        search.replace_document(
+            doc_id,
             [
                 _document(
                     chunk,
                     vector,
                     document,
                     document_isins if kind == "kid" else isins_in(chunk.text),
+                    index,
                 )
-                for chunk, vector in zip(chunks, vectors, strict=True)
-            ]
+                for index, (chunk, vector) in enumerate(zip(chunks, vectors, strict=True))
+            ],
         )
         total += len(chunks)
         print(f"indexed {doc_id} {len(chunks)}", file=sys.stderr)
@@ -66,11 +69,18 @@ def index_corpus(blob, embedder, search, chat) -> int:
         kind = document["kind"]
         blob.put(document["file"], data)
         vectors = embedder.embed_many([chunk.text for chunk in chunks])
-        search.upload(
+        search.replace_document(
+            doc_id,
             [
-                _document(chunk, vector, document, document_isins if kind == "kid" else isins_in(chunk.text))
-                for chunk, vector in zip(chunks, vectors, strict=True)
-            ]
+                _document(
+                    chunk,
+                    vector,
+                    document,
+                    document_isins if kind == "kid" else isins_in(chunk.text),
+                    index,
+                )
+                for index, (chunk, vector) in enumerate(zip(chunks, vectors, strict=True))
+            ],
         )
         if kind == "kid":
             kids.append(_kid(document, document_isins, chunks))
@@ -126,19 +136,16 @@ def _kid(document: dict, document_isins: list[str], chunks: list[Chunk]):
     return document["id"], document_isins, titled
 
 
-def _document(chunk: Chunk, vector: list[float], document: dict, isins: list[str]) -> dict:
-    return {
-        "chunk_key": chunk_key(chunk.id),
-        "id": chunk.id,
-        "content": chunk.text,
-        "content_vector": vector,
-        "doc_id": chunk.doc_id,
-        "source_title": document["title"],
-        "page": chunk.page,
-        "section": chunk.section,
-        "isin": isins,
-        "language": document["language"],
-    }
+def _document(chunk: Chunk, vector: list[float], document: dict, isins: list[str], index: int) -> dict:
+    return search_document(
+        chunk,
+        vector,
+        document["title"],
+        isins,
+        document["language"],
+        index,
+        PUBLIC_OWNER,
+    )
 
 
 def main() -> None:

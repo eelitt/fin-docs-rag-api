@@ -28,3 +28,6 @@ class AzureBlobStore:
 
     def get(self, name: str) -> bytes:
         return self._client.download_blob(name).readall()
+
+    def delete(self, name: str) -> None:
+        self._client.delete_blob(name)

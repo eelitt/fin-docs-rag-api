@@ -1,6 +1,6 @@
 # Code architecture
 
-Updated: 2026-11-29
+Updated: 2026-12-01
 
 How the Python code is split. Product behavior is in `02-product.md`. The model path is in `06-ai-architecture.md`. This file is the module map. Each module has one reason to change.
 
@@ -34,6 +34,8 @@ adapters → ports, vendor SDKs
 src/fin_docs_rag/
   domain/
     models.py
+    records.py
+    scope.py
     isin.py
     chunking.py
     verify.py
@@ -57,6 +59,7 @@ src/fin_docs_rag/
     mlflow_log.py
   ingest/
     parse_pdf.py
+    upload_pdf.py
     run.py
   http/
     app.py
@@ -98,19 +101,22 @@ Pure data and pure rules. No Azure, no FastAPI, no prompt wording.
 | `domain/verify.py` | Chunk-id membership, quote substring, the 400-character cap, Finnish comma decimal against the model's number | Call the model again, or rewrite the answer |
 | `domain/kid_cost.py` | KID grammars for the ongoing cost, the risk indicator, and the recommended holding sentence. A sheet cell out | Call the model, or compare funds |
 | `domain/calculate.py` | The difference of two `stated` cells, both holding periods, and the comparison template. An empty cell produces no difference. The template does not rank the funds | Extract numbers from prose, or read the blob |
+| `domain/scope.py` | Who a search may return: the public shelf, one document the caller owns, that caller's documents, or those plus the shelf. The key `{doc_id}_{index}`, and the keys left after reindex | Call search |
 
 ## Ports
 
-`ports.py` holds the protocols the steps call. One protocol, one capability.
+`ports.py` holds the protocols. One protocol, one capability. The ask steps call `Chat`, `Embedder`, `Searcher`, `PromptSource`, and `Tracer`. `DocumentStore` is the ownership record port.
 
 | Protocol | Method |
 | --- | --- |
 | `Chat` | `complete(prompt_id, payload) -> dict` |
 | `Embedder` | `embed(text) -> list[float]` |
-| `Searcher` | `hybrid(query, vector, isin_filter) -> list[Chunk]` |
+| `Searcher` | `hybrid(query, vector, isin_filter, scope=None) -> list[Chunk]`. No scope is the public shelf |
 | `PromptSource` | `load(prompt_id) -> str` |
-| `BlobStore` | `put(name, bytes) -> None`, `get(name) -> bytes` |
+| `BlobStore` | `put(name, bytes) -> None`, `get(name) -> bytes`, `delete(name) -> None` |
 | `Tracer` | `write(trace) -> None` |
+| `DocumentStore` | `add(document) -> None`, `get(document_id, caller_id) -> Document or nothing`, `owned(caller_id) -> documents that caller owns` |
+| `UserStore` | `add(user) -> None`, `get(subject) -> User or nothing`. The row is the subject, the email, and the created time. It stores no password |
 
 A fake in tests is a small class in the test file that implements one protocol. Fakes are not a package of their own.
 
@@ -155,9 +161,10 @@ One adapter, one external system.
 | Module | Owns | Does not |
 | --- | --- | --- |
 | `mcp_server.py` | Local stdio MCP server. Tools `retrieve` and `compare_sentence` call `steps/retrieve.py` and `domain/calculate.py`. `compare_sentence` reads the stored sheet and fills the template. `main` builds the adapters through `composition.py` | Mount a route on the public app, accept an expression, or run a second search query |
-| `http/app.py` | Serve `frontend/dist` at `GET /` when that build exists. Otherwise serve the short disclaimer page. `GET /sheet`, `GET /compare`, `POST /ask`, `GET /health`, `GET /ready`. The bodies and the `/ask` check order are in `02-product.md`. Assign `request_id` only after those checks pass. A caller other than `demo` is HTTP 401 in v1, with no secret header. Count only accepted `/ask` calls toward the process limit of 20 per 10 minutes. The next one is HTTP 429 and is not traced. Map an `Answer` to status 200 and a dependency failure to 503 `{ "error": "unavailable", "request_id": "…" }`, with the trace in the log only. Access logs omit the body | Call Azure from a route handler, branch on intent, build the sheet, log a body or a secret, or treat the request limit as a spend cap |
+| `http/app.py` | Serve `frontend/dist` at `GET /` when that build exists. Otherwise serve the short disclaimer page. `GET /sheet`, `GET /compare`, `POST /ask`, `GET /health`, `GET /ready`. The bodies and the `/ask` check order are in `02-product.md`. Assign `request_id` only after those checks pass. A caller other than `demo` is HTTP 401 in v1, with no secret header. Count only accepted `/ask` calls toward the process limit of 20 per 10 minutes. The next one is HTTP 429 and is not traced. Map an `Answer` to status 200 and a dependency failure to 503 `{ "error": "unavailable", "request_id": "…" }`, with the trace in the log only. Access logs omit the body. `POST /upload`, `DELETE /documents/{id}`, `GET /board`, and a document that is not on the shelf require a signed-in subject. `POST /upload` stores a PDF of at most 15 MB and writes a document row with status `uploaded`. A larger file, a non-PDF, a password-protected file, and a corrupt file are refused before a job row. No model is called and no job is enqueued. Delete marks the owner's document `deleted`, then removes that PDF, its chunks, and its report. A shelf delete is refused. The page tells the person to upload a public or synthetic PDF. `GET /sheet`, `GET /compare`, and `POST /ask` stay open with no subject | Call Azure from a route handler, branch on intent, build the sheet, log a body or a secret, treat the request limit as a spend cap, store a password, validate an Entra token, or enqueue a job |
 | `frontend/` | The Vite React page: sheet, comparison, follow-up, disclaimer. Calls same-origin `/sheet`, `/compare`, and `/ask` | Contain a second copy of the refusal rules, call a model, or offer the original PDF |
 | `ingest/parse_pdf.py` | PDF bytes to pages of text, including table text in reading order | Chunk, embed, upload, or call Document Intelligence |
+| `ingest/upload_pdf.py` | Reject an upload that is over 15 MB, not a PDF, password-protected, or corrupt | Call a model, store a blob, or open a job |
 | `ingest/run.py` | The ingest command: parse, chunk, upload, embed, push, extract one row per KID, verify, write `sheet.json` | Answer a question |
 | `eval/score.py` | Score routing, retrieval, grading, and answering separately. `by_path` is the final card by label and does not decide `ok` | Call a model |
 | `eval/run.py` | Load the golden file, call the pipeline, score, hand the summary to MLflow | Live inside the web process |
@@ -174,7 +181,7 @@ One adapter, one external system.
 | `tests/steps/` | One step | A fake of the one port that step calls |
 | `tests/pipeline/` | The five question types in `02-product.md`, and a sheet-column question that does not call extract | Fake steps or fake ports, never Azure |
 | `tests/eval/` | The golden file on fakes, the path and refusal gate, and one MLflow log | Fake ports, never Azure |
-| `tests/http/` | Status codes, the error object in `02-product.md`, a 400 that does not advance the rate limit, `question_too_long`, `GET /compare` for an ISIN that is not a row, `GET /sheet` making no model call, and an envelope with a forbidden field returning 400 without a model call | The pipeline and the sheet replaced with fakes |
+| `tests/http/` | Status codes, the error object in `02-product.md`, a 400 that does not advance the rate limit, `question_too_long`, `GET /compare` for an ISIN that is not a row, `GET /sheet` making no model call, an envelope with a forbidden field returning 400 without a model call, a signed-in subject accepted on `POST /upload`, a missing subject rejected there, `GET /sheet` with no subject, a rejected upload, a stored PDF, an owner delete, and a refused shelf delete | The pipeline, the sheet, the blob, and the signed-in subject replaced with fakes. No model call |
 | `tests/mcp/` | Tool names and schemas, one local client call, and the public app having no MCP route | Fake embedder, search, and sheet. Never Azure |
 | `tests/integration/` | Ingest and one live question | Azure credentials. Skipped when the credentials are absent |
 

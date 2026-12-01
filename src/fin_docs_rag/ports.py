@@ -2,6 +2,8 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from fin_docs_rag.domain.models import Chunk
+from fin_docs_rag.domain.records import Document, User
+from fin_docs_rag.domain.scope import SearchScope
 
 
 class DependencyFailure(Exception):
@@ -41,6 +43,7 @@ class Searcher(Protocol):
         vector: list[float],
         isin_filter: list[str] | None,
         doc_ids: list[str] | None = None,
+        scope: SearchScope | None = None,
     ) -> list[Chunk]: ...
 
 
@@ -53,6 +56,22 @@ class BlobStore(Protocol):
 
     def get(self, name: str) -> bytes: ...
 
+    def delete(self, name: str) -> None: ...
+
 
 class Tracer(Protocol):
     def write(self, trace: dict) -> None: ...
+
+
+class DocumentStore(Protocol):
+    def add(self, document: Document) -> None: ...
+
+    def get(self, document_id: str, caller_id: str | None) -> Document | None: ...
+
+    def owned(self, caller_id: str) -> list[Document]: ...
+
+
+class UserStore(Protocol):
+    def add(self, user: User) -> None: ...
+
+    def get(self, subject: str) -> User | None: ...

@@ -2,7 +2,8 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -12,7 +13,8 @@ from fastapi.staticfiles import StaticFiles
 from fin_docs_rag.domain.calculate import ongoing_comparison
 from fin_docs_rag.domain.isin import is_isin
 from fin_docs_rag.domain.models import Answer, RequestEnvelope
-from fin_docs_rag.ports import DependencyFailure
+from fin_docs_rag.domain.records import Document, User, mark_deleted, resolve_user
+from fin_docs_rag.ports import BlobStore, DependencyFailure, DocumentStore, UserStore
 
 _FIELDS = {"request_id", "caller", "instrument_ids", "question"}
 _PRIVATE_TRACE = {"route", "kept", "draft"}
@@ -24,6 +26,7 @@ _PAGE = """<!doctype html>
 <meta charset="utf-8">
 <title>fin-docs-rag</title>
 <p>Research aid over public fund documents. Not investment advice, and not a product of any bank or fund company.</p>
+<p>Upload a public or synthetic PDF.</p>
 <p>The fact sheet page is not here yet.</p>
 """
 
@@ -36,6 +39,14 @@ def create_app(
     now: Callable[[], float] = time.monotonic,
     write_trace: Callable[[dict], None] | None = None,
     static_dir: Path | None | object = _AUTO,
+    sign_in: Callable[[Mapping[str, str]], tuple[str, str] | None] | None = None,
+    users: UserStore | None = None,
+    documents: DocumentStore | None = None,
+    clock: Callable[[], datetime] | None = None,
+    uploads: BlobStore | None = None,
+    check_pdf: Callable[[bytes], str | None] | None = None,
+    remove_chunks: Callable[[str], None] | None = None,
+    remove_report: Callable[[str], None] | None = None,
 ) -> FastAPI:
     record = write_trace or _log_trace
     app = FastAPI()
@@ -113,6 +124,78 @@ def create_app(
         body = answer.to_dict()
         body["trace"] = public
         return body
+
+    def signed_in(request: Request) -> User | None:
+        return _signed_in(request, sign_in, users, clock or _clock)
+
+    @app.post("/upload")
+    async def upload(request: Request):
+        user = signed_in(request)
+        if user is None:
+            return _unauthorized()
+        part = await _upload_part(request)
+        if part is None:
+            return JSONResponse(status_code=400, content={"error": "not_pdf"})
+        data, name = part
+        if check_pdf is None or uploads is None or documents is None:
+            return JSONResponse(status_code=503, content={"error": "unavailable"})
+        error = check_pdf(data)
+        if error is not None:
+            return JSONResponse(status_code=400, content={"error": error})
+        document_id = str(uuid.uuid4())
+        created = (clock or _clock)()
+        document = Document(
+            id=document_id,
+            owner=user.subject,
+            name=name,
+            blob_location=f"{document_id}.pdf",
+            type="pdf",
+            size=len(data),
+            predefined=False,
+            status="uploaded",
+            stage="uploaded",
+            created=created,
+            updated=created,
+        )
+        uploads.put(document.blob_location, data)
+        documents.add(document)
+        return {"id": document.id, "status": document.status, "name": document.name}
+
+    @app.get("/board")
+    def board(request: Request):
+        user = signed_in(request)
+        if user is None:
+            return _unauthorized()
+        rows = [] if documents is None else documents.owned(user.subject)
+        return {"documents": [_document_body(row) for row in rows]}
+
+    @app.get("/documents/{document_id}")
+    def read_document(document_id: str, request: Request):
+        user = signed_in(request)
+        found = _visible_document(documents, document_id, user)
+        if found is not None:
+            return _document_body(found)
+        if user is None:
+            return _unauthorized()
+        return JSONResponse(status_code=404, content={"error": "not_found"})
+
+    @app.delete("/documents/{document_id}")
+    def delete_document(document_id: str, request: Request):
+        user = signed_in(request)
+        if user is None:
+            return _unauthorized()
+        found = _visible_document(documents, document_id, user)
+        if found is None:
+            return JSONResponse(status_code=404, content={"error": "not_found"})
+        marked = mark_deleted(found, (clock or _clock)())
+        if marked is None or documents is None:
+            return JSONResponse(status_code=403, content={"error": "forbidden"})
+        documents.add(marked)
+        if uploads is not None:
+            uploads.delete(found.blob_location)
+        (remove_chunks or _skip)(found.id)
+        (remove_report or _skip)(found.id)
+        return {"id": found.id, "status": "deleted"}
 
     return app
 
@@ -199,3 +282,80 @@ def _built_page() -> Path | None:
 
 def _log_trace(trace: dict) -> None:
     logger.info("%s", json.dumps(trace, ensure_ascii=False))
+
+
+def _clock() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _unauthorized() -> JSONResponse:
+    return JSONResponse(status_code=401, content={"error": "unauthorized"})
+
+
+def _signed_in(
+    request: Request,
+    sign_in: Callable[[Mapping[str, str]], tuple[str, str] | None] | None,
+    users: UserStore | None,
+    clock: Callable[[], datetime],
+) -> User | None:
+    if sign_in is None or users is None:
+        return None
+    pair = sign_in(request.headers)
+    if pair is None:
+        return None
+    subject, email = pair
+    if subject is None or subject == "":
+        return None
+    existing = users.get(subject)
+    user = resolve_user(existing, subject, email, clock())
+    if user is None:
+        return None
+    if existing is None:
+        users.add(user)
+    return user
+
+
+def _visible_document(
+    documents: DocumentStore | None,
+    document_id: str,
+    user: User | None,
+) -> Document | None:
+    if documents is None:
+        return None
+    return documents.get(document_id, None if user is None else user.subject)
+
+
+def _document_body(document: Document) -> dict:
+    return {
+        "id": document.id,
+        "owner": document.owner,
+        "name": document.name,
+        "predefined": document.predefined,
+        "status": document.status,
+    }
+
+
+def _skip(_document_id: str) -> None:
+    return None
+
+
+async def _upload_part(request: Request) -> tuple[bytes, str] | None:
+    try:
+        form = await request.form()
+    except Exception:
+        return None
+    file = form.get("file")
+    read = getattr(file, "read", None)
+    if read is None:
+        return None
+    data = await read()
+    if not isinstance(data, bytes):
+        return None
+    return data, _file_name(getattr(file, "filename", None))
+
+
+def _file_name(filename: str | None) -> str:
+    name = Path(filename or "").name
+    if name in {"", ".", ".."}:
+        return "document.pdf"
+    return name

@@ -1,6 +1,6 @@
 # AI architecture
 
-Updated: 2026-11-29
+Updated: 2026-12-01
 
 Detail behind the workflow in `03-architecture.md`. The system map stays there. This file is the model path: which call runs, what Python decides, and which libraries stay out.
 
@@ -46,7 +46,7 @@ One index, named `chunks`, created by the ingest command. Fields:
 
 | Field | Role |
 | --- | --- |
-| `chunk_key` | Search document key. The chunk id with `:` replaced by `_`. A search key cannot contain `:`. |
+| `chunk_key` | Search document key. The document id, an underscore, and the chunk index: `{doc_id}_{index}`. A search key cannot contain `:`. Reindex deletes that document's chunks and writes these keys again. A second upload of the same bytes is a new document id, so it does not reuse these keys. |
 | `id` | `{doc_id}:{section}:{page}:{window}`. `window` is `0` when the section is one chunk. This field is stored and returned. It is not the search key. Re-index must reproduce the same ids. |
 | `content` | Searchable text. Analyzer `fi.microsoft`, so Finnish inflection still matches on the keyword side. English text in the corpus relies on the vector. |
 | `content_vector` | 1536-d vector, cosine, HNSW. Not returned with the hit. |
@@ -54,6 +54,7 @@ One index, named `chunks`, created by the ingest command. Fields:
 | `doc_id`, `page`, `section` | Returned with the hit and shown in the citation. |
 | `isin` | Filterable collection. A KID chunk stores every checksum-valid ISIN in that file. A report chunk stores only the ISINs in that chunk. Extracted with the ISIN regex, not by the model. |
 | `language` | `fi` or `en`, from the manifest. Filterable. |
+| `owner_id` | `public` or the user id. Filterable. A query with no account matches `public` and a chunk that has no `owner_id` yet. It does not match a user id. |
 
 Do not create the index by hand in the portal.
 
