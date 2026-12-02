@@ -1,6 +1,6 @@
 # Product
 
-Updated: 2026-11-29
+Updated: 2026-12-02
 
 ## One sentence
 
@@ -143,18 +143,21 @@ A sheet hit cites the stored cell. A comparison cites the two stored cells. Both
 
 ### Errors
 
-A failed `/ask` check returns a different object, so a client cannot treat it as an abstention. HTTP 400, 401, and 429 are `{ "error": "<code>" }` and nothing else. HTTP 503 is `{ "error": "unavailable", "request_id": "…" }`. The 503 trace stays in the log. It is not returned.
+A failed `/ask` check returns a different object, so a client cannot treat it as an abstention. HTTP 400, 401, 404, and 429 are `{ "error": "<code>" }` and nothing else. HTTP 503 is `{ "error": "unavailable", "request_id": "…" }`. The 503 trace stays in the log. It is not returned.
 
 Checks run in this order and stop at the first failure. A failure here is not traced, the body is not stored, and the call does not count toward the rate limit. The server assigns `request_id` only after every check has passed.
 
 | Check | `error` | Status |
 | --- | --- | --- |
-| The body is not a JSON object, a key is outside the four envelope fields, or a present field has another JSON type | `unknown_field` | 400 |
+| The body is not a JSON object, a key is outside the envelope fields, or a present field has another JSON type | `unknown_field` | 400 |
 | `question` is missing, or empty after the surrounding whitespace is removed | `empty_question` | 400 |
 | `question` is longer than 1,000 characters after that whitespace is removed | `question_too_long` | 400 |
 | `request_id` is present and is not a UUID | `invalid_request_id` | 400 |
 | `instrument_ids` is present and is not a list of at most 20 ISINs, or it contains a duplicate | `invalid_instrument_id` | 400 |
 | `caller` is present and is not `demo` | `unauthorized` | 401 |
+| `scope` is present and is not `document`, `owned`, or `owned_and_public`; `document_id` is present when `scope` is not `document`; or `scope` is `document` and `document_id` is missing, empty, or contains a comma or an apostrophe | `invalid_scope` | 400 |
+| `scope` is present and the request has no signed-in subject | `unauthorized` | 401 |
+| `scope` is `document` and that document is not one the signed-in subject owns | `not_found` | 404 |
 | This process has already accepted 20 `/ask` requests in the last 10 minutes | `rate_limited` | 429 |
 
 Missing `caller` becomes `demo`. Missing `instrument_ids` becomes `[]`. Until a second caller is registered there is no secret header and no Key Vault lookup. Any other `caller` is 401.
@@ -173,8 +176,12 @@ Every `POST /ask` body is an envelope. The slot is there so a later app can call
 | `caller` | Optional string. Missing becomes `demo`. `demo` is the same-origin page. Any other value is 401 until a second app is registered, and then needs the server secret from `03-architecture.md`. |
 | `instrument_ids` | Optional list of ISINs, at most 20, with no duplicates. Missing becomes an empty list. When the list is present, those ISINs are the subject of the call. The question text is not scanned for a second set of ids. |
 | `question` | Required string. Empty after the surrounding whitespace is removed, or longer than 1,000 characters after that, is HTTP 400 and does not call the model. |
+| `scope` | Optional. Missing means the public shelf, with no account. `document`, `owned`, and `owned_and_public` require the signed-in subject. `document` is one document that subject owns. `owned` is every document that subject owns. `owned_and_public` is those documents plus the public shelf. |
+| `document_id` | Required when `scope` is `document`. Absent for every other request. |
 
-Any other field is HTTP 400 `unknown_field` and does not call the model. That includes a name, an email, an amount, a cost basis, a holding, an account id, and a user id. The server does not store the rejected body. The check order is in the errors section above.
+Any other field is HTTP 400 `unknown_field` and does not call the model. That includes a name, an email, an amount, a cost basis, a holding, an account id, and a user id. The owner comes from the signed-in subject, not from the body. The server does not store the rejected body. The check order is in the errors section above.
+
+A missing `scope` keeps the shelf path: a sheet hit, hybrid search, grade, a citation, or an abstention. `owned_and_public` keeps the sheet path and includes that subject's chunks in search. `document` and `owned` do not answer from the public sheet. They use the same route, grade, answer, and quote check, and search only that scope. A search does not return another subject's chunks.
 
 The trace records `request_id` and `caller`. For `caller: demo` it also records `instrument_ids`. For any other caller it does not. Those ids stay in the calling app's log. The trace does not record the question. The model sees the question and, when the list is non-empty, the instrument ids. It does not see `caller`.
 
@@ -184,10 +191,10 @@ A later caller may send `caller` set to another app the human owns, and ISINs fr
 
 The product is an HTTP API. The demo is one page on the same service, so a reviewer opens one URL.
 
-The page opens on the fact sheet: one row per fund. A stated grammar cell shows the collapsed passage with the quote marked. Another stated cell shows its short quote and citation. An empty cell shows `not_stated` or `not_extracted`. Choosing two funds shows the comparison sentence. The question box is secondary. Its examples are a passage in the longer report, a fact the corpus does not state, and "should I buy this?". An `/ask` response shows the answer, the citations, the refusal state, and a trace panel (chunks, model, tokens, estimated cost, latency). The sheet has no live trace, because that request did not call the model.
+The page opens on the public document board. A card lists the fields the sheet provides: the product sentence, the ISIN, and ongoing cost, risk indicator, and holding period when that cell is stated. A later field shows when the sheet or the file has it. Search matches the product sentence and the ISIN. Choosing two funds shows the comparison sentence and the two product sentences. The question box stays. Its examples are a passage in the longer report, a fact the corpus does not state, and "should I buy this?". An `/ask` response shows the answer, the citations, the refusal state, and a trace panel (chunks, model, tokens, estimated cost, latency). The sheet has no live trace, because that request did not call the model. Signing in opens the processing board. A card there shows the stage, the operation, the start, the last update, and the error when there is one.
 
 The disclaimer says this is a research aid over public documents, not investment advice, and not a product of any bank or fund company. It also says not to type personal holdings, amounts, or other personal data.
 
 The stored quote stays the short printed token. A grammar cell may also show the passage around it. The page has no download of the original PDF. The blob container stays private.
 
-No accounts and no separate frontend app. The corpus is public. The demo sends `caller: demo`. A visitor's question is not stored in the trace.
+The public board needs no account. The processing board requires a signed-in subject. There is no separate frontend app. The corpus is public. The demo sends `caller: demo`. A visitor's question is not stored in the trace.

@@ -1,6 +1,7 @@
 from collections.abc import Sequence
 
 from fin_docs_rag.domain.models import Chunk
+from fin_docs_rag.domain.scope import SearchScope
 from fin_docs_rag.ports import DependencyFailure, Embedder, ModelCall, Searcher
 
 _FEE_QUESTION = ("ongoing cost", "ongoing charge", "hallinnolliset maksut", "hallinnointipalkkio")
@@ -15,6 +16,7 @@ def retrieve(
     embedder: Embedder,
     search: Searcher,
     question: str = "",
+    scope: SearchScope | None = None,
 ) -> tuple[list[Chunk], ModelCall]:
     try:
         vector = embedder.embed(query)
@@ -27,8 +29,8 @@ def retrieve(
         raise DependencyFailure("embed")
     isins = None if not isin_filter else list(isin_filter)
     try:
-        chunks = search.hybrid(query, vector, isins)
-        chunks = _break_fee_tie(question or query, query, chunks, vector, isins, search)
+        chunks = search.hybrid(query, vector, isins, scope=scope)
+        chunks = _break_fee_tie(question or query, query, chunks, vector, isins, search, scope)
     except DependencyFailure:
         raise
     except Exception as error:
@@ -36,13 +38,13 @@ def retrieve(
     return chunks, call
 
 
-def _break_fee_tie(question, query, chunks, vector, isins, search: Searcher) -> list[Chunk]:
+def _break_fee_tie(question, query, chunks, vector, isins, search: Searcher, scope: SearchScope | None) -> list[Chunk]:
     if not _is_fee_question(question):
         return chunks
     titles, doc_ids = _fee_docs(query, chunks)
     if not doc_ids:
         return chunks
-    follow = search.hybrid(_fee_query(query, titles), vector, isins, doc_ids)
+    follow = search.hybrid(_fee_query(query, titles), vector, isins, doc_ids, scope)
     return _swap_fee(chunks, follow)
 
 

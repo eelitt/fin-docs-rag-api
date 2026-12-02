@@ -11,6 +11,7 @@ from fin_docs_rag.domain.models import (
     Route,
     cell_from_dict,
 )
+from fin_docs_rag.domain.scope import document_scope, owned_and_public_scope, owned_scope
 from fin_docs_rag.domain.verify import citation_for, grounded_answer, quote_failure
 from fin_docs_rag.ports import Chat, DependencyFailure, Embedder, ModelCall, Searcher
 from fin_docs_rag.steps.answer import draft_answer
@@ -66,6 +67,8 @@ def _after_route(envelope, decided, deps, children, pre_grade, phase):
         return None, [], "advice_refused", [], [], pre_grade
     if _sure_advice(question) or (decided.intent == "advice" and decided.advice_confidence == "high"):
         return None, [], "advice_refused", [], [], pre_grade
+    if envelope.scope_kind in ("document", "owned"):
+        return _search(envelope, decided, _subjects(envelope), deps, children, phase)
     rows = {row["isin"]: row for row in deps.sheet["funds"]}
     subjects = _subjects(envelope)
     if _long_report(question):
@@ -97,7 +100,9 @@ def _search(envelope, decided, subjects, deps, children, phase):
     for name in names:
         if name.casefold() not in query.casefold():
             query = f"{query} {name}"
-    chunks, embed_call = retrieve(query, subjects or None, deps.embedder, deps.search, envelope.question)
+    chunks, embed_call = retrieve(
+        query, subjects or None, deps.embedder, deps.search, envelope.question, _scope(envelope)
+    )
     children.append(("embed", embed_call))
     pre_grade = [chunk.id for chunk in chunks]
     phase["kept"] = []
@@ -127,6 +132,19 @@ def _search(envelope, decided, subjects, deps, children, phase):
         return None, [], "ungrounded", kept_ids, [], pre_grade
     citations = [citation_for(by_id[chunk_id], quote) for chunk_id, quote in pairs]
     return draft["answer"], citations, None, kept_ids, [], pre_grade
+
+
+def _scope(envelope):
+    kind = envelope.scope_kind
+    if kind is None:
+        return None
+    if kind == "document":
+        return document_scope(envelope.owner_id, envelope.scope_document_id)
+    if kind == "owned":
+        return owned_scope(envelope.owner_id)
+    if kind == "owned_and_public":
+        return owned_and_public_scope(envelope.owner_id)
+    raise ValueError(f"unknown scope: {kind}")
 
 
 def _subjects(envelope) -> list[str]:

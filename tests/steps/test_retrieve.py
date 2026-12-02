@@ -22,7 +22,7 @@ class SplitSearch:
         self.second = second
         self.calls: list[dict] = []
 
-    def hybrid(self, query, vector, isin_filter, doc_ids=None):
+    def hybrid(self, query, vector, isin_filter, doc_ids=None, scope=None):
         self.calls.append({"query": query, "doc_ids": None if doc_ids is None else list(doc_ids)})
         if doc_ids:
             return list(self.second)

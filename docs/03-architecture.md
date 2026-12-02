@@ -1,6 +1,6 @@
 # Architecture
 
-Updated: 2026-11-29
+Updated: 2026-12-02
 
 ## Stack
 
@@ -18,7 +18,7 @@ Updated: 2026-11-29
 | Traces | OpenTelemetry to Application Insights | One root span per `/ask`, one child span per model call. Latency, tokens, result type, retrieved ids. |
 | Eval log | MLflow, file store locally | Prompt and eval-set versions get a run. The tracking URI can move later. A Databricks workspace is not required for this. |
 | Tools | MCP server exposing search and `domain/calculate.py` | Same functions the API uses. The compare path fills a template. There is no general calculator. |
-| UI | Vite and React, built to static files and served by FastAPI at `/` | The fact sheet is a table, a two-fund comparison, and a follow-up. One Container App. No Node process in production, and no second host. |
+| UI | Vite and React, built to static files and served by FastAPI at `/` | Logged out, a public document board. Signed in, a processing board. One Container App. No Node process in production, and no second host. |
 
 ## Workflow
 
@@ -57,7 +57,7 @@ The same process serves:
 - `GET /` — the React app.
 - `GET /sheet` — the fact sheet from `sheet.json`, in the shape in `02-product.md`. No model call.
 - `GET /compare` — `isin_a` and `isin_b`, and the ongoing-cost sentence. The body is in `02-product.md`. No model call.
-- `POST /ask` — the follow-up. Body is the request envelope in `02-product.md`. HTTP 200 is the answer object there, including `request_id` and the trace. A failed check is the error object there. A field other than the four envelope fields is HTTP 400 and does not call the model.
+- `POST /ask` — the follow-up. Body is the request envelope in `02-product.md`. HTTP 200 is the answer object there, including `request_id` and the trace. A failed check is the error object there. A field outside the envelope in `02-product.md` is HTTP 400 and does not call the model.
 - `GET /health` — liveness. The process is up. It does not touch Azure.
 - `GET /ready` — readiness. It reads `sheet.json` and pings search. It does not call a model. A missing sheet or a missing index is HTTP 503.
 
@@ -65,7 +65,7 @@ The Container App liveness probe is `/health`. The readiness probe is `/ready`. 
 
 The UI is a Vite React app in `frontend/`. The image build produces static files, and FastAPI serves them at `/` on the same origin. There is no Node process in production, no Static Web Apps site, and no second host. The page is a demo client.
 
-The sheet and compare reads are public because the documents are public. There is no end-user sign-in. `POST /ask` allows 20 accepted requests per 10 minutes in this process. A request that fails the error checks in `02-product.md` does not count. Past the limit the response is HTTP 429 with no model call and no trace. The counter resets when the app scales to zero and is not shared across replicas. The spend caps remain the tokens-per-minute quota, the budget alert, and deleting the app when it is not being demoed.
+The sheet and compare reads are public because the documents are public. The public board needs no account. The processing board requires a signed-in subject. `POST /ask` allows 20 accepted requests per 10 minutes in this process. A request that fails the error checks in `02-product.md` does not count. Past the limit the response is HTTP 429 with no model call and no trace. The counter resets when the app scales to zero and is not shared across replicas. The spend caps remain the tokens-per-minute quota, the budget alert, and deleting the app when it is not being demoed.
 
 `caller: demo` is the same-origin page. That page calls `/ask` from the browser and has no secret in the static files. Until a second caller is registered, any other `caller` is HTTP 401, the model is not called, and nothing is traced. There is no secret header in v1. After that registration, the other caller is a server of an app the human owns. That server sends a Key Vault secret in a header. The browser of that app never sees the secret and never calls `/ask`. A missing or wrong secret is the same HTTP 401. The header is not an envelope field and is not logged. `GET /sheet` stays public. `GET /compare` is public too, and only the demo calls it, with `isin_a` and `isin_b` from the shelf. Another app compares from `GET /sheet` on its own server.
 

@@ -7,6 +7,7 @@ from typing import Literal
 from openai import APIConnectionError, APIStatusError, APITimeoutError, AzureOpenAI
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from fin_docs_rag.domain.models import REPORT_FIELDS
 from fin_docs_rag.ports import DependencyFailure, ModelCall, PromptSource
 
 _COLUMNS = (
@@ -67,11 +68,65 @@ class ExtractOut(BaseModel):
     columns: list[ExtractItem]
 
 
+class AnalysisItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    field: str
+    status: Literal["present", "absent"]
+    chunk_id: str
+    quote: str
+    number: float | None
+
+
+class ScenarioLeaf(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["present", "absent"]
+    chunk_id: str
+    quote: str
+    number: float | None
+
+
+class ScenarioOutcome(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    amount: ScenarioLeaf
+    annual_return: ScenarioLeaf
+
+
+class ScenarioHorizon(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    year: Literal["1", "5"]
+    example_amount: ScenarioLeaf
+    stress: ScenarioOutcome
+    unfavourable: ScenarioOutcome
+    moderate: ScenarioOutcome
+    favourable: ScenarioOutcome
+    total_cost: ScenarioLeaf
+    cost_impact: ScenarioLeaf
+
+
+class AnalysisOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fields: list[AnalysisItem]
+    performance_scenarios: list[ScenarioHorizon]
+
+
+class CheckOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    search: bool
+
+
+class ReportOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sentences: list[str]
+
+
 _MODELS = {
     "router_v1": RouterOut,
     "grade_v2": GradeOut,
     "answer_v2": AnswerOut,
     "extract_v1": ExtractOut,
+    "analysis_v1": AnalysisOut,
+    "check_v1": CheckOut,
+    "report_v1": ReportOut,
 }
 
 _OBJECT = "object"
@@ -85,6 +140,40 @@ def _schema(properties: dict, required: list[str]) -> dict:
         "properties": properties,
         "required": required,
     }
+
+
+_LEAF = _schema(
+    {
+        "status": {"type": "string", "enum": ["present", "absent"]},
+        "chunk_id": _STRING,
+        "quote": _STRING,
+        "number": {"anyOf": [{"type": "number"}, {"type": "null"}]},
+    },
+    ["status", "chunk_id", "quote", "number"],
+)
+_OUTCOME = _schema({"amount": _LEAF, "annual_return": _LEAF}, ["amount", "annual_return"])
+_HORIZON_SCHEMA = _schema(
+    {
+        "year": {"type": "string", "enum": ["1", "5"]},
+        "example_amount": _LEAF,
+        "stress": _OUTCOME,
+        "unfavourable": _OUTCOME,
+        "moderate": _OUTCOME,
+        "favourable": _OUTCOME,
+        "total_cost": _LEAF,
+        "cost_impact": _LEAF,
+    },
+    [
+        "year",
+        "example_amount",
+        "stress",
+        "unfavourable",
+        "moderate",
+        "favourable",
+        "total_cost",
+        "cost_impact",
+    ],
+)
 
 
 _SCHEMAS = {
@@ -144,6 +233,27 @@ _SCHEMAS = {
         },
         ["columns"],
     ),
+    "analysis_v1": _schema(
+        {
+            "fields": {
+                "type": "array",
+                "items": _schema(
+                    {
+                        "field": {"type": "string", "enum": list(REPORT_FIELDS)},
+                        "status": {"type": "string", "enum": ["present", "absent"]},
+                        "chunk_id": _STRING,
+                        "quote": _STRING,
+                        "number": {"anyOf": [{"type": "number"}, {"type": "null"}]},
+                    },
+                    ["field", "status", "chunk_id", "quote", "number"],
+                ),
+            },
+            "performance_scenarios": {"type": "array", "items": _HORIZON_SCHEMA},
+        },
+        ["fields", "performance_scenarios"],
+    ),
+    "check_v1": _schema({"search": {"type": "boolean"}}, ["search"]),
+    "report_v1": _schema({"sentences": {"type": "array", "items": _STRING}}, ["sentences"]),
 }
 
 

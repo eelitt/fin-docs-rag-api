@@ -16,6 +16,46 @@ NUMERIC_COLUMNS = (
     "exit_cost",
 )
 COST_COLUMNS = ("ongoing_charge", "entry_cost", "exit_cost")
+TEXT_REPORT_FIELDS = (
+    "product_name",
+    "manufacturer",
+    "isin",
+    "kid_date",
+    "share_class",
+    "benchmark",
+    "intended_investor",
+    "depositary",
+    "investor_compensation",
+    "minimum_return",
+)
+NUMERIC_REPORT_FIELDS = (
+    "sri",
+    "holding_period",
+    "ongoing_charge",
+    "entry_cost",
+    "exit_cost",
+    "transaction_cost",
+    "performance_fee",
+)
+REPORT_FIELDS = (
+    "product_name",
+    "manufacturer",
+    "isin",
+    "kid_date",
+    "share_class",
+    "benchmark",
+    "intended_investor",
+    "depositary",
+    "investor_compensation",
+    "sri",
+    "holding_period",
+    "ongoing_charge",
+    "entry_cost",
+    "exit_cost",
+    "transaction_cost",
+    "performance_fee",
+    "minimum_return",
+)
 
 ADVICE_REFUSED = "advice_refused"
 NOT_IN_CORPUS = "not_in_corpus"
@@ -86,6 +126,9 @@ class RequestEnvelope:
     caller: str
     instrument_ids: tuple[str, ...]
     question: str
+    scope_kind: str | None = None
+    owner_id: str | None = None
+    scope_document_id: str | None = None
 
 
 @dataclass(frozen=True)

@@ -1,9 +1,38 @@
 import re
 
-from fin_docs_rag.domain.models import COLUMNS, NUMERIC_COLUMNS, Chunk, Citation, SheetCell
+from fin_docs_rag.domain.models import (
+    COLUMNS,
+    NUMERIC_COLUMNS,
+    NUMERIC_REPORT_FIELDS,
+    REPORT_FIELDS,
+    Chunk,
+    Citation,
+    SheetCell,
+)
 
-_FIGURE = re.compile(r"\d+(?:[.,]\d+)?")
+_GROUP = r"(?:[ \u00a0\u2009\u202f]\d{3})+"
+_HYPHEN = r"[-‐‑\u2212]"
+_FIGURE = re.compile(rf"(?<![\d.,])({_HYPHEN}?(?:\d{{1,3}}{_GROUP}|\d+)(?:[.,]\d+)?)")
 _QUOTE_CAP = 400
+_ONGOING_LABEL = re.compile(
+    rf"Hallinnolliset maksut ja muut hallinto{_HYPHEN}?\s*tai toimin{_HYPHEN}?\s*ta{_HYPHEN}?\s*(?:kulut|maksut)"
+    rf"|Hallinnointipalkkio ja muut hallinto{_HYPHEN}?\s*tai toimintakulut"
+)
+_ONGOING_STOP = re.compile(r"Liiketoimikulut|Kaupankäyntikulut")
+_SCENARIO_NUMERIC = {"example_amount", "amount", "annual_return", "total_cost", "cost_impact"}
+_HORIZON_LEAVES = (
+    ("example_amount",),
+    ("stress", "amount"),
+    ("stress", "annual_return"),
+    ("unfavourable", "amount"),
+    ("unfavourable", "annual_return"),
+    ("moderate", "amount"),
+    ("moderate", "annual_return"),
+    ("favourable", "amount"),
+    ("favourable", "annual_return"),
+    ("total_cost",),
+    ("cost_impact",),
+)
 
 
 def collapse(text: str) -> str:
@@ -11,7 +40,12 @@ def collapse(text: str) -> str:
 
 
 def figures_in(text: str) -> list[float]:
-    return [float(match.replace(",", ".")) for match in _FIGURE.findall(collapse(text))]
+    found = []
+    for match in _FIGURE.findall(collapse(text)):
+        token = re.sub(r"[ \u00a0\u2009\u202f]", "", match).replace(",", ".")
+        token = token.replace("\u2010", "-").replace("\u2011", "-").replace("\u2212", "-")
+        found.append(float(token))
+    return found
 
 
 def same_number(left: float, right: float) -> bool:
@@ -74,6 +108,86 @@ def citation_for(chunk: Chunk, quote: str) -> Citation:
     )
 
 
+def checked_report(data: dict, chunks: list[Chunk]) -> tuple[dict, list[dict]]:
+    claims = data.get("fields")
+    if not isinstance(claims, list):
+        raise ValueError("analysis did not return each report field once")
+    by_field: dict[str, dict] = {}
+    for claim in claims:
+        field = claim.get("field")
+        if not isinstance(field, str) or field in by_field or field not in REPORT_FIELDS:
+            raise ValueError("analysis did not return each report field once")
+        by_field[field] = claim
+    if set(by_field) != set(REPORT_FIELDS):
+        raise ValueError("analysis did not return each report field once")
+    by_id = {chunk.id: chunk for chunk in chunks}
+    stored: dict = {}
+    dropped: list[dict] = []
+    for field in REPORT_FIELDS:
+        claim = by_field[field]
+        cell = _cell(claim, by_id, strict_row=True)
+        stored[field] = cell.to_dict()
+        if claim.get("status") == "present" and cell.state == "not_extracted":
+            dropped.append(claim)
+    scenarios = data.get("performance_scenarios") or []
+    if not isinstance(scenarios, list):
+        raise ValueError("analysis")
+    horizons: dict = {}
+    for horizon in scenarios:
+        if not isinstance(horizon, dict):
+            raise ValueError("analysis")
+        year = horizon.get("year")
+        if year not in ("1", "5") or year in horizons:
+            raise ValueError("analysis")
+        horizons[year] = _horizon(year, horizon, by_id, dropped)
+    if horizons:
+        stored["performance_scenarios"] = horizons
+    return stored, dropped
+
+
+def walk_leaves(value, prefix: str = ""):
+    if isinstance(value, dict) and "state" in value:
+        yield prefix, value
+        return
+    if isinstance(value, dict):
+        for key, child in value.items():
+            path = f"{prefix}.{key}" if prefix else str(key)
+            yield from walk_leaves(child, path)
+
+
+def stated_quotes(value) -> list[str]:
+    return [
+        cell["quote"]
+        for _path, cell in walk_leaves(value)
+        if cell.get("state") == "stated" and cell.get("quote")
+    ]
+
+
+def _horizon(year: str, horizon: dict, chunks: dict[str, Chunk], dropped: list[dict]) -> dict:
+    body: dict = {}
+    for path in _HORIZON_LEAVES:
+        leaf = horizon
+        for part in path:
+            leaf = leaf.get(part) if isinstance(leaf, dict) else None
+        if not isinstance(leaf, dict):
+            raise ValueError("analysis")
+        field = f"performance_scenarios.{year}." + ".".join(path)
+        claim = {**leaf, "field": field}
+        cell = _cell(claim, chunks, strict_row=True)
+        cursor = body
+        for part in path[:-1]:
+            cursor = cursor.setdefault(part, {})
+        cursor[path[-1]] = cell.to_dict()
+        if leaf.get("status") == "present" and cell.state == "not_extracted":
+            dropped.append(claim)
+    return body
+
+
+def kept_sentences(sentences: list[str], quotes: list[str]) -> list[str]:
+    allowed = {collapse(quote).casefold() for quote in quotes if quote}
+    return [collapse(sentence) for sentence in sentences if collapse(sentence).casefold() in allowed]
+
+
 def cells_from_claims(claims: list[dict], chunks: list[Chunk]) -> dict[str, SheetCell]:
     by_field: dict[str, dict] = {}
     for claim in claims:
@@ -87,7 +201,7 @@ def cells_from_claims(claims: list[dict], chunks: list[Chunk]) -> dict[str, Shee
     return {field: _cell(by_field[field], by_id) for field in COLUMNS}
 
 
-def _cell(claim: dict, chunks: dict[str, Chunk]) -> SheetCell:
+def _cell(claim: dict, chunks: dict[str, Chunk], strict_row: bool = False) -> SheetCell:
     if claim.get("status") == "absent":
         return SheetCell(state="not_stated")
     if claim.get("status") != "present":
@@ -98,11 +212,47 @@ def _cell(claim: dict, chunks: dict[str, Chunk]) -> SheetCell:
         return SheetCell(state="not_extracted")
     field = claim["field"]
     citation = citation_for(chunk, quote)
-    if field not in NUMERIC_COLUMNS:
+    if _text_field(field):
         return SheetCell(state="stated", quote=citation.quote, citation=citation)
     number = claim.get("number")
+    if number is None:
+        return SheetCell(state="stated", quote=citation.quote, citation=citation)
     if isinstance(number, bool) or not isinstance(number, (int, float)):
         return SheetCell(state="not_extracted")
     if not one_figure_matches(quote, float(number)):
         return SheetCell(state="not_extracted")
+    if strict_row and not _on_row(field, chunk.text, citation.quote):
+        return SheetCell(state="not_extracted")
     return SheetCell(state="stated", quote=citation.quote, number=float(number), citation=citation)
+
+
+def _text_field(field: str) -> bool:
+    name = field.rsplit(".", 1)[-1]
+    if name in _SCENARIO_NUMERIC:
+        return False
+    return field not in NUMERIC_COLUMNS and field not in NUMERIC_REPORT_FIELDS
+
+
+def _on_row(field: str, text: str, quote: str) -> bool:
+    if field == "ongoing_charge":
+        window = _ongoing_window(text)
+        return window is not None and collapse(quote).casefold() in window.casefold()
+    if field.endswith("stress.amount"):
+        needle = collapse(quote).casefold()
+        return any(
+            collapse(line).casefold().startswith("stressi") and needle in collapse(line).casefold()
+            for line in text.splitlines()
+        )
+    return True
+
+
+def _ongoing_window(text: str) -> str | None:
+    folded = collapse(text)
+    label = _ONGOING_LABEL.search(folded)
+    if label is None:
+        return None
+    window = folded[label.start() :]
+    stop = _ONGOING_STOP.search(window)
+    if stop is not None:
+        window = window[: stop.start()]
+    return window

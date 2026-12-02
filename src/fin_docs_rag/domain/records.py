@@ -26,6 +26,7 @@ class Document:
 
 @dataclass(frozen=True)
 class Job:
+    id: str
     document_id: str
     type: str
     status: str
@@ -34,6 +35,8 @@ class Job:
     updated: datetime
     error_code: str
     error_message: str
+    owner: str
+    trace_id: str
 
 
 @dataclass(frozen=True)

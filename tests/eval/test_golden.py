@@ -86,7 +86,7 @@ class ScriptedSearch:
     def __init__(self, items):
         self.items = items
 
-    def hybrid(self, query, vector, isin_filter, doc_ids=None):
+    def hybrid(self, query, vector, isin_filter, doc_ids=None, scope=None):
         matches = [
             item
             for item in self.items

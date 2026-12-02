@@ -1,6 +1,6 @@
 # Code architecture
 
-Updated: 2026-12-01
+Updated: 2026-12-02
 
 How the Python code is split. Product behavior is in `02-product.md`. The model path is in `06-ai-architecture.md`. This file is the module map. Each module has one reason to change.
 
@@ -41,7 +41,9 @@ src/fin_docs_rag/
     verify.py
     calculate.py
     kid_cost.py
+    jobs.py
   ports.py
+  worker.py
   steps/
     route.py
     retrieve.py
@@ -68,6 +70,7 @@ src/fin_docs_rag/
   eval/
     score.py
     run.py
+    upload.py
   trace.py
   config.py
   composition.py
@@ -101,7 +104,8 @@ Pure data and pure rules. No Azure, no FastAPI, no prompt wording.
 | `domain/verify.py` | Chunk-id membership, quote substring, the 400-character cap, Finnish comma decimal against the model's number | Call the model again, or rewrite the answer |
 | `domain/kid_cost.py` | KID grammars for the ongoing cost, the risk indicator, and the recommended holding sentence. A sheet cell out | Call the model, or compare funds |
 | `domain/calculate.py` | The difference of two `stated` cells, both holding periods, and the comparison template. An empty cell produces no difference. The template does not rank the funds | Extract numbers from prose, or read the blob |
-| `domain/scope.py` | Who a search may return: the public shelf, one document the caller owns, that caller's documents, or those plus the shelf. The key `{doc_id}_{index}`, and the keys left after reindex | Call search |
+| `domain/scope.py` | Who a search may return: the public shelf, one document the caller owns, that caller's documents, or those plus the shelf. The key `{doc_id}_{index}`, the index row for one chunk, and the keys left after reindex | Call search |
+| `domain/jobs.py` | Claim a job, finish it, fail it, or stop it. Skip a finished stage. Intake and extraction assist, which do not call a model | Open a queue, parse a PDF, or embed |
 
 ## Ports
 
@@ -115,8 +119,11 @@ Pure data and pure rules. No Azure, no FastAPI, no prompt wording.
 | `PromptSource` | `load(prompt_id) -> str` |
 | `BlobStore` | `put(name, bytes) -> None`, `get(name) -> bytes`, `delete(name) -> None` |
 | `Tracer` | `write(trace) -> None` |
-| `DocumentStore` | `add(document) -> None`, `get(document_id, caller_id) -> Document or nothing`, `owned(caller_id) -> documents that caller owns` |
+| `DocumentStore` | `add(document) -> None`, `get(document_id, caller_id) -> Document or nothing`, `owned(caller_id) -> documents that caller owns`, `load(document_id) -> Document or nothing` for the worker |
 | `UserStore` | `add(user) -> None`, `get(subject) -> User or nothing`. The row is the subject, the email, and the created time. It stores no password |
+| `JobStore` | `add(job)`, `get(job_id)`, `claim(job_id, worker_id, now) -> Job or nothing`, `stages(document_id)`, `save_stage(stage)`, `drop_stages(document_id, names)`, `save_role(job_id, call)`, `roles(job_id)`, `save_analysis(analysis)`, `analyses(document_id)`, `save_report(report)`, `save_scorer(job_id, copy)`, `scorer(job_id)`. `claim` is the conditional update. The scorer copy is not the public trace |
+| `JobQueue` | `send(job_id)`, `renew(job_id)`. The message is the job id |
+| `Index` | `replace_document(doc_id, documents)`. Deletes that document's chunks, then writes them |
 
 A fake in tests is a small class in the test file that implements one protocol. Fakes are not a package of their own.
 
@@ -131,14 +138,15 @@ One step, one model or search action. A step returns a domain object. It does no
 | `steps/grade.py` | The grade call. Returns the kept chunks, at most four | Answer, drop chunks for a fund-name preference, or drop chunks for any reason other than the model's `relevant` flag |
 | `steps/answer.py` | The lookup call. Returns the draft answer and its citations | Run `verify`, or discard the draft |
 | `steps/extract.py` | The ingest extract call for one KID. Returns raw column items | Compute a difference, assign `stated`, or fill the template |
+| `steps/roles.py` | Research, analysis, check, and report for one uploaded document. The fields are the S10.1 KID list, with one performance-scenario record per printed horizon. At most two extra searches after the first pass. One analysis call per pass. The report keeps a sentence only when it is a quote that passed | Call the assistant, or store the prompt or the completion on the public trace |
 
 The step names the prompt id (`router_v1`, and the others). Wording changes happen in `prompts/`. Call-shape changes happen in the step.
 
 ## Pipeline
 
-`pipeline.py` is the only orchestrator. `answer_question(envelope, deps) -> Answer`. The envelope is the one in `02-product.md`. `caller` is copied onto the trace and is not sent to a step.
+`pipeline.py` orchestrates a question. `run_document` orchestrates an upload. `answer_question(envelope, deps) -> Answer`. The envelope is the one in `02-product.md`. `caller` is copied onto the trace and is not sent to a step.
 
-It sequences the steps from `06-ai-architecture.md`. A sheet-column question reads the stored sheet and calls `calculate`. Any other question applies the fund-name preference after grading, then calls `verify`. It builds the trace via `trace.py`. It does not talk to a vendor SDK, read prompt files, or know HTTP status codes. Ingest, not the question pipeline, calls `extract`.
+It sequences the steps from `06-ai-architecture.md`. A sheet-column question on the shelf, or on a scope that includes the shelf, reads the stored sheet and calls `calculate`. A scope of one owned document, or of the caller's documents only, does not. Any other question applies the fund-name preference after grading, then calls `verify`. It builds the trace via `trace.py`. It does not talk to a vendor SDK, read prompt files, or know HTTP status codes. Ingest, not the question pipeline, calls `extract`.
 
 `trace.py` builds one root span and one child span per model call, with the fields in `06-ai-architecture.md`. It does not store the raw question, the prompt, the completion, the caller secret, or a rejected field, and it does not export anywhere. Export is `adapters/telemetry.py`.
 
@@ -154,20 +162,22 @@ One adapter, one external system.
 | `adapters/blob_store.py` | Upload original PDFs and `sheet.json` to the private `documents` container, and read `sheet.json` back | Parse a PDF, or verify a cell |
 | `adapters/prompts.py` | Read `prompts/` by id | Edit wording in code |
 | `adapters/telemetry.py` | Send the spans from `trace.py` to Application Insights, with GenAI content capture off | Add prompt text, completion text, or the raw envelope |
-| `adapters/mlflow_log.py` | Write one eval run | Run during a user request |
+| `adapters/mlflow_log.py` | Write one shelf eval run, or one upload eval run with the git SHA, prompt hashes, deployment, model version, golden hash, chunker version, phase counts, tokens per role, and a miss artifact | Run during a user request |
 
 ## Edges
 
 | Module | Owns | Does not |
 | --- | --- | --- |
 | `mcp_server.py` | Local stdio MCP server. Tools `retrieve` and `compare_sentence` call `steps/retrieve.py` and `domain/calculate.py`. `compare_sentence` reads the stored sheet and fills the template. `main` builds the adapters through `composition.py` | Mount a route on the public app, accept an expression, or run a second search query |
-| `http/app.py` | Serve `frontend/dist` at `GET /` when that build exists. Otherwise serve the short disclaimer page. `GET /sheet`, `GET /compare`, `POST /ask`, `GET /health`, `GET /ready`. The bodies and the `/ask` check order are in `02-product.md`. Assign `request_id` only after those checks pass. A caller other than `demo` is HTTP 401 in v1, with no secret header. Count only accepted `/ask` calls toward the process limit of 20 per 10 minutes. The next one is HTTP 429 and is not traced. Map an `Answer` to status 200 and a dependency failure to 503 `{ "error": "unavailable", "request_id": "…" }`, with the trace in the log only. Access logs omit the body. `POST /upload`, `DELETE /documents/{id}`, `GET /board`, and a document that is not on the shelf require a signed-in subject. `POST /upload` stores a PDF of at most 15 MB and writes a document row with status `uploaded`. A larger file, a non-PDF, a password-protected file, and a corrupt file are refused before a job row. No model is called and no job is enqueued. Delete marks the owner's document `deleted`, then removes that PDF, its chunks, and its report. A shelf delete is refused. The page tells the person to upload a public or synthetic PDF. `GET /sheet`, `GET /compare`, and `POST /ask` stay open with no subject | Call Azure from a route handler, branch on intent, build the sheet, log a body or a secret, treat the request limit as a spend cap, store a password, validate an Entra token, or enqueue a job |
-| `frontend/` | The Vite React page: sheet, comparison, follow-up, disclaimer. Calls same-origin `/sheet`, `/compare`, and `/ask` | Contain a second copy of the refusal rules, call a model, or offer the original PDF |
+| `http/app.py` | Serve `frontend/dist` at `GET /` when that build exists. Otherwise serve the short disclaimer page. `GET /sheet`, `GET /compare`, `POST /ask`, `GET /health`, `GET /ready`. The bodies and the `/ask` check order are in `02-product.md`. Assign `request_id` only after those checks pass. A caller other than `demo` is HTTP 401 in v1, with no secret header. Count only accepted `/ask` calls toward the process limit of 20 per 10 minutes. The next one is HTTP 429 and is not traced. Map an `Answer` to status 200 and a dependency failure to 503 `{ "error": "unavailable", "request_id": "…" }`, with the trace in the log only. Access logs omit the body. `POST /upload`, `DELETE /documents/{id}`, `GET /board`, and a document that is not on the shelf require a signed-in subject. `POST /upload` stores a PDF of at most 15 MB. A larger file, a non-PDF, a password-protected file, and a corrupt file are refused before a document row and before a job row. When a job store and a queue are provided, the handler writes the job, puts the job id on the queue, sets the document to `queued`, and returns. It does not run the worker and it does not call a model. Without those ports the document stays `uploaded`. Delete marks the owner's document `deleted`, then removes that PDF, its chunks, and its report. A shelf delete is refused. A deleted document is left off the board. The board and document responses include the stage, the operation, the start, the last update, the error when the document failed, and the report when one is stored. `POST /documents/{id}/retry` requeues that same failed job. `POST /documents/{id}/analysis` enqueues a new analysis when the document is completed. The page tells the person to upload a public or synthetic PDF. `GET /sheet`, `GET /compare`, and `POST /ask` with no `scope` stay open with no subject. `POST /ask` with `scope` requires that subject and searches only the scope in `domain/scope.py` | Call Azure from a route handler, branch on intent, build the sheet, log a body or a secret, treat the request limit as a spend cap, store a password, validate an Entra token, or run the upload worker inside the request |
+| `worker.py` | `enqueue_upload` writes the job and sends the job id. `enqueue_analysis` starts a finished document again at research and does not clear the index stage. `handle` claims the job, then `run_document` runs intake, parse, extraction assist, index, analysis, and report. A finished stage is skipped. A transient failure retries inside the stage, then the job stays failed. A second delivery does not start an owned job. The lock is renewed while a stage runs. A dead-lettered delivery fails the job. The worker log line carries the job id and the enqueue trace id. Uploaded PDFs are chunked as KID sections. The public trace has one root and one child per role call | Open Service Bus from this module, or run the assistant. The queue port is the bus. The role functions call the model |
+| `frontend/` | The Vite React page: public document board, comparison, follow-up, disclaimer, and the processing board after sign-in. Calls same-origin `/sheet`, `/compare`, `/ask`, `/board`, `/upload`, and the document routes | Contain a second copy of the refusal rules, call a model, or offer the original PDF |
 | `ingest/parse_pdf.py` | PDF bytes to pages of text, including table text in reading order | Chunk, embed, upload, or call Document Intelligence |
 | `ingest/upload_pdf.py` | Reject an upload that is over 15 MB, not a PDF, password-protected, or corrupt | Call a model, store a blob, or open a job |
 | `ingest/run.py` | The ingest command: parse, chunk, upload, embed, push, extract one row per KID, verify, write `sheet.json` | Answer a question |
 | `eval/score.py` | Score routing, retrieval, grading, and answering separately. `by_path` is the final card by label and does not decide `ok` | Call a model |
 | `eval/run.py` | Load the golden file, call the pipeline, score, hand the summary to MLflow | Live inside the web process |
+| `eval/upload.py` | Score the upload phases for the Finnish fixtures. A miss in one phase stays. A non-zero count of answered-when-absent fails the suite | Call a model |
 | `config.py` | Read the environment once into a settings object | Open an Azure client |
 | `composition.py` | Build settings, adapters, and the pipeline | Contain business rules |
 
@@ -180,8 +190,9 @@ One adapter, one external system.
 | `tests/domain/` | Chunking, stable chunk ids, ISIN, verify, calculate, and the intact cost and risk-indicator strings from one real KID | No fakes and no network |
 | `tests/steps/` | One step | A fake of the one port that step calls |
 | `tests/pipeline/` | The five question types in `02-product.md`, and a sheet-column question that does not call extract | Fake steps or fake ports, never Azure |
-| `tests/eval/` | The golden file on fakes, the path and refusal gate, and one MLflow log | Fake ports, never Azure |
-| `tests/http/` | Status codes, the error object in `02-product.md`, a 400 that does not advance the rate limit, `question_too_long`, `GET /compare` for an ISIN that is not a row, `GET /sheet` making no model call, an envelope with a forbidden field returning 400 without a model call, a signed-in subject accepted on `POST /upload`, a missing subject rejected there, `GET /sheet` with no subject, a rejected upload, a stored PDF, an owner delete, and a refused shelf delete | The pipeline, the sheet, the blob, and the signed-in subject replaced with fakes. No model call |
+| `tests/eval/` | The golden file on fakes, the path and refusal gate, the upload fixtures on fakes, and the MLflow logs | Fake ports, never Azure |
+| `tests/http/` | Status codes, the error object in `02-product.md`, a 400 that does not advance the rate limit, `question_too_long`, `GET /compare` for an ISIN that is not a row, `GET /sheet` making no model call, an envelope with a forbidden field returning 400 without a model call, a signed-in subject accepted on `POST /upload`, a missing subject rejected there, `GET /sheet` with no subject, a rejected upload with no job, a stored PDF, an owner delete, a refused shelf delete, a failed card's column, a retry of that job, a second analysis, and a later status read | The pipeline, the sheet, the blob, and the signed-in subject replaced with fakes. No model call |
+| `tests/jobs/` | A repeated index leaves one chunk set, a second delivery does not start an owned job, a deleted document stops the worker, a failed stage stays failed, a dead letter fails the job, the worker log shares the enqueue trace id, a stated field, a not-stated field, a not-extracted field, a summary sentence dropped because it is not a passed quote, a search past two extra searches, a second analysis that does not re-index, and intake and extraction assist making no model call | A fake queue, blob, index, search, and chat. No Azure |
 | `tests/mcp/` | Tool names and schemas, one local client call, and the public app having no MCP route | Fake embedder, search, and sheet. Never Azure |
 | `tests/integration/` | Ingest and one live question | Azure credentials. Skipped when the credentials are absent |
 

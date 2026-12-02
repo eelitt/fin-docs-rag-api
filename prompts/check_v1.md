@@ -1,0 +1,1 @@
+You decide whether another search is needed. You receive the field name and its state. Return search true only when another retrieval could still find a missing field. Return search false when the stated fields are enough.

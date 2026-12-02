@@ -3,6 +3,7 @@ import logging
 import time
 import uuid
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -10,13 +11,17 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from fin_docs_rag.domain.board import document_view
 from fin_docs_rag.domain.calculate import ongoing_comparison
 from fin_docs_rag.domain.isin import is_isin
+from fin_docs_rag.domain.jobs import requeue_job
 from fin_docs_rag.domain.models import Answer, RequestEnvelope
 from fin_docs_rag.domain.records import Document, User, mark_deleted, resolve_user
-from fin_docs_rag.ports import BlobStore, DependencyFailure, DocumentStore, UserStore
+from fin_docs_rag.ports import BlobStore, DependencyFailure, DocumentStore, JobQueue, JobStore, UserStore
+from fin_docs_rag.worker import enqueue_analysis, enqueue_upload
 
-_FIELDS = {"request_id", "caller", "instrument_ids", "question"}
+_FIELDS = {"request_id", "caller", "instrument_ids", "question", "scope", "document_id"}
+_SCOPES = {"document", "owned", "owned_and_public"}
 _PRIVATE_TRACE = {"route", "kept", "draft"}
 _LIMIT = 20
 _WINDOW_S = 600
@@ -47,6 +52,8 @@ def create_app(
     check_pdf: Callable[[bytes], str | None] | None = None,
     remove_chunks: Callable[[str], None] | None = None,
     remove_report: Callable[[str], None] | None = None,
+    jobs: JobStore | None = None,
+    queue: JobQueue | None = None,
 ) -> FastAPI:
     record = write_trace or _log_trace
     app = FastAPI()
@@ -108,9 +115,17 @@ def create_app(
         if failure is not None:
             status, code = failure
             return JSONResponse(status_code=status, content={"error": code})
+        owner = None
+        if "scope" in body:
+            user = signed_in(request)
+            if user is None:
+                return _unauthorized()
+            if body["scope"] == "document" and not _caller_owns(documents, body["document_id"], user.subject):
+                return JSONResponse(status_code=404, content={"error": "not_found"})
+            owner = user.subject
         if not _allow(accepted, now):
             return JSONResponse(status_code=429, content={"error": "rate_limited"})
-        envelope = _envelope(body)
+        envelope = _envelope(body, owner)
         try:
             answer = ask(envelope)
         except DependencyFailure as error:
@@ -159,6 +174,17 @@ def create_app(
         )
         uploads.put(document.blob_location, data)
         documents.add(document)
+        if jobs is not None and queue is not None:
+            document = enqueue_upload(
+                document,
+                jobs,
+                queue,
+                created,
+                record,
+                str(uuid.uuid4()),
+                str(uuid.uuid4()),
+            )
+            documents.add(document)
         return {"id": document.id, "status": document.status, "name": document.name}
 
     @app.get("/board")
@@ -167,17 +193,67 @@ def create_app(
         if user is None:
             return _unauthorized()
         rows = [] if documents is None else documents.owned(user.subject)
-        return {"documents": [_document_body(row) for row in rows]}
+        visible = [row for row in rows if row.status != "deleted"]
+        return {"documents": [_view(row) for row in visible]}
 
     @app.get("/documents/{document_id}")
     def read_document(document_id: str, request: Request):
         user = signed_in(request)
         found = _visible_document(documents, document_id, user)
         if found is not None:
-            return _document_body(found)
+            return _view(found)
         if user is None:
             return _unauthorized()
         return JSONResponse(status_code=404, content={"error": "not_found"})
+
+    @app.post("/documents/{document_id}/retry")
+    def retry_document(document_id: str, request: Request):
+        user = signed_in(request)
+        if user is None:
+            return _unauthorized()
+        found = _owned_upload(documents, document_id, user)
+        if found is None:
+            return _missing_or_forbidden(documents, document_id)
+        if jobs is None or queue is None:
+            return JSONResponse(status_code=503, content={"error": "unavailable"})
+        failed = [job for job in jobs.for_document(found.id) if job.status == "failed"]
+        if found.status != "failed" or not failed:
+            return JSONResponse(status_code=409, content={"error": "not_failed"})
+        job = max(failed, key=lambda item: item.updated)
+        now = (clock or _clock)()
+        queued = requeue_job(job, now)
+        if queued is None:
+            return JSONResponse(status_code=409, content={"error": "not_failed"})
+        jobs.add(queued)
+        queue.send(queued.id)
+        updated = replace(found, status="queued", stage="queued", updated=now)
+        documents.add(updated)
+        return _view(updated)
+
+    @app.post("/documents/{document_id}/analysis")
+    def analyse_again(document_id: str, request: Request):
+        user = signed_in(request)
+        if user is None:
+            return _unauthorized()
+        found = _owned_upload(documents, document_id, user)
+        if found is None:
+            return _missing_or_forbidden(documents, document_id)
+        if found.status != "completed":
+            return JSONResponse(status_code=409, content={"error": "not_complete"})
+        if jobs is None or queue is None:
+            return JSONResponse(status_code=503, content={"error": "unavailable"})
+        now = (clock or _clock)()
+        updated = enqueue_analysis(
+            found,
+            jobs,
+            queue,
+            now,
+            record,
+            str(uuid.uuid4()),
+            str(uuid.uuid4()),
+        )
+        documents.add(updated)
+        return _view(updated)
 
     @app.delete("/documents/{document_id}")
     def delete_document(document_id: str, request: Request):
@@ -196,6 +272,34 @@ def create_app(
         (remove_chunks or _skip)(found.id)
         (remove_report or _skip)(found.id)
         return {"id": found.id, "status": "deleted"}
+
+    def _view(document: Document) -> dict:
+        job_rows = [] if jobs is None else jobs.for_document(document.id)
+        stage_rows = [] if jobs is None else jobs.stages(document.id)
+        return document_view(document, job_rows, stage_rows, _fields(document.id), _stored_report(document.id))
+
+    def _fields(document_id: str) -> dict | None:
+        if jobs is None:
+            return None
+        rows = jobs.analyses(document_id)
+        if not rows:
+            return None
+        return max(rows, key=lambda row: row.version).structured_result
+
+    def _stored_report(document_id: str) -> dict | None:
+        if jobs is None or uploads is None:
+            return None
+        rows = jobs.reports(document_id)
+        if not rows:
+            return None
+        latest = max(rows, key=lambda row: row.version)
+        try:
+            data = json.loads(uploads.get(latest.blob_location))
+        except (KeyError, json.JSONDecodeError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        return data
 
     return app
 
@@ -228,6 +332,12 @@ def _reject(body) -> tuple[int, str] | None:
         return 400, "invalid_instrument_id"
     if "caller" in body and body["caller"] != "demo":
         return 401, "unauthorized"
+    if "scope" in body and not isinstance(body["scope"], str):
+        return 400, "unknown_field"
+    if "document_id" in body and not isinstance(body["document_id"], str):
+        return 400, "unknown_field"
+    if _bad_scope(body):
+        return 400, "invalid_scope"
     return None
 
 
@@ -256,12 +366,37 @@ def _allow(accepted: list[float], now: Callable[[], float]) -> bool:
     return True
 
 
-def _envelope(body: dict) -> RequestEnvelope:
+def _bad_scope(body: dict) -> bool:
+    scope = body.get("scope")
+    document_id = body.get("document_id")
+    if scope is None and document_id is None:
+        return False
+    if scope not in _SCOPES:
+        return True
+    if scope == "document":
+        return not isinstance(document_id, str) or not _safe_document_id(document_id)
+    return document_id is not None
+
+
+def _safe_document_id(value: str) -> bool:
+    return bool(value) and "," not in value and "'" not in value
+
+
+def _caller_owns(documents: DocumentStore | None, document_id: str, caller_id: str) -> bool:
+    if documents is None:
+        return False
+    found = documents.get(document_id, caller_id)
+    return found is not None and not found.predefined and found.owner == caller_id
+
+
+def _envelope(body: dict, owner_id: str | None = None) -> RequestEnvelope:
     question = body["question"].strip()
     request_id = str(uuid.UUID(body["request_id"])) if "request_id" in body else str(uuid.uuid4())
     caller = body.get("caller", "demo")
     instrument_ids = tuple(body.get("instrument_ids", ()))
-    return RequestEnvelope(request_id, caller, instrument_ids, question)
+    scope = body.get("scope")
+    document_id = body.get("document_id") if scope == "document" else None
+    return RequestEnvelope(request_id, caller, instrument_ids, question, scope, owner_id, document_id)
 
 
 def _public_trace(trace: dict) -> dict:
@@ -325,14 +460,21 @@ def _visible_document(
     return documents.get(document_id, None if user is None else user.subject)
 
 
-def _document_body(document: Document) -> dict:
-    return {
-        "id": document.id,
-        "owner": document.owner,
-        "name": document.name,
-        "predefined": document.predefined,
-        "status": document.status,
-    }
+def _owned_upload(
+    documents: DocumentStore | None,
+    document_id: str,
+    user: User,
+) -> Document | None:
+    found = _visible_document(documents, document_id, user)
+    if found is None or found.predefined or found.owner == "":
+        return None
+    return found
+
+
+def _missing_or_forbidden(documents: DocumentStore | None, document_id: str) -> JSONResponse:
+    if documents is not None and documents.load(document_id) is not None:
+        return JSONResponse(status_code=403, content={"error": "forbidden"})
+    return JSONResponse(status_code=404, content={"error": "not_found"})
 
 
 def _skip(_document_id: str) -> None:

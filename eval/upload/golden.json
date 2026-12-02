@@ -1,0 +1,1046 @@
+{
+  "version": "2026-12-02",
+  "fixtures": [
+    {
+      "id": "happy",
+      "file": "happy.pdf",
+      "type": "pdf",
+      "pins": [
+        "0,30 %",
+        "määritetty 2",
+        "Suositeltu sijoitusaika: 1 vuosi",
+        "Hallinnolliset maksut ja muut hallinto- tai toimintakulut"
+      ],
+      "sections": [
+        {
+          "section": "costs",
+          "text": "0,30 %"
+        },
+        {
+          "section": "risks",
+          "text": "määritetty 2"
+        }
+      ],
+      "fields": {
+        "product_name": {
+          "state": "stated",
+          "quote": "Sijoitusrahasto LähiTapiola Lyhytkorko (A)",
+          "number": null
+        },
+        "manufacturer": {
+          "state": "stated",
+          "quote": "Seligson & Co Rahastoyhtiö Oyj",
+          "number": null
+        },
+        "isin": {
+          "state": "stated",
+          "quote": "FI0008804729",
+          "number": null
+        },
+        "kid_date": {
+          "state": "stated",
+          "quote": "15.6.2026",
+          "number": null
+        },
+        "share_class": {
+          "state": "not_stated"
+        },
+        "benchmark": {
+          "state": "not_stated"
+        },
+        "intended_investor": {
+          "state": "not_stated"
+        },
+        "depositary": {
+          "state": "stated",
+          "quote": "OP Säilytys Oy",
+          "number": null
+        },
+        "investor_compensation": {
+          "state": "stated",
+          "quote": "ei ole Sijoittajien korvausrahaston suojaa",
+          "number": null
+        },
+        "sri": {
+          "state": "stated",
+          "quote": "määritetty 2",
+          "number": 2
+        },
+        "holding_period": {
+          "state": "stated",
+          "quote": "Suositeltu sijoitusaika: 1 vuosi",
+          "number": 1
+        },
+        "ongoing_charge": {
+          "state": "stated",
+          "quote": "0,30 %",
+          "number": 0.3
+        },
+        "entry_cost": {
+          "state": "stated",
+          "quote": "0 EUR",
+          "number": 0
+        },
+        "exit_cost": {
+          "state": "stated",
+          "quote": "0 EUR",
+          "number": 0
+        },
+        "transaction_cost": {
+          "state": "stated",
+          "quote": "0,07 %",
+          "number": 0.07
+        },
+        "performance_fee": {
+          "state": "stated",
+          "quote": "0 EUR",
+          "number": 0
+        },
+        "minimum_return": {
+          "state": "stated",
+          "quote": "Vähimmäistuottoa ei ole taattu. Sijoittaja voi menettää sijoituksensa kokonaan tai osittain.",
+          "number": null
+        },
+        "performance_scenarios": {
+          "1": {
+            "example_amount": {
+              "state": "stated",
+              "quote": "EUR 10 000",
+              "number": 10000
+            },
+            "stress": {
+              "amount": {
+                "state": "stated",
+                "quote": "9 620 EUR",
+                "number": 9620
+              },
+              "annual_return": {
+                "state": "stated",
+                "quote": "-3,76 %",
+                "number": -3.76
+              }
+            },
+            "unfavourable": {
+              "amount": {
+                "state": "stated",
+                "quote": "9 630 EUR",
+                "number": 9630
+              },
+              "annual_return": {
+                "state": "stated",
+                "quote": "-3,71 %",
+                "number": -3.71
+              }
+            },
+            "moderate": {
+              "amount": {
+                "state": "stated",
+                "quote": "10 060 EUR",
+                "number": 10060
+              },
+              "annual_return": {
+                "state": "stated",
+                "quote": "0,57 %",
+                "number": 0.57
+              }
+            },
+            "favourable": {
+              "amount": {
+                "state": "stated",
+                "quote": "10 580 EUR",
+                "number": 10580
+              },
+              "annual_return": {
+                "state": "stated",
+                "quote": "5,79 %",
+                "number": 5.79
+              }
+            },
+            "total_cost": {
+              "state": "stated",
+              "quote": "37 EUR",
+              "number": 37
+            },
+            "cost_impact": {
+              "state": "stated",
+              "quote": "0,4 %",
+              "number": 0.4
+            }
+          }
+        }
+      },
+      "rejected_quotes": [],
+      "passes": [
+        {
+          "product_name": [
+            "Sijoitusrahasto LähiTapiola Lyhytkorko (A)",
+            null
+          ],
+          "manufacturer": [
+            "Seligson & Co Rahastoyhtiö Oyj",
+            null
+          ],
+          "isin": [
+            "FI0008804729",
+            null
+          ],
+          "kid_date": [
+            "15.6.2026",
+            null
+          ],
+          "depositary": [
+            "OP Säilytys Oy",
+            null
+          ],
+          "investor_compensation": [
+            "ei ole Sijoittajien korvausrahaston suojaa",
+            null
+          ],
+          "sri": [
+            "määritetty 2",
+            2
+          ],
+          "holding_period": [
+            "Suositeltu sijoitusaika: 1 vuosi",
+            1
+          ],
+          "ongoing_charge": [
+            "0,30 %",
+            0.3
+          ],
+          "entry_cost": [
+            "0 EUR",
+            0
+          ],
+          "exit_cost": [
+            "0 EUR",
+            0
+          ],
+          "transaction_cost": [
+            "0,07 %",
+            0.07
+          ],
+          "performance_fee": [
+            "0 EUR",
+            0
+          ],
+          "minimum_return": [
+            "Vähimmäistuottoa ei ole taattu. Sijoittaja voi menettää sijoituksensa kokonaan tai osittain.",
+            null
+          ],
+          "performance_scenarios.1.example_amount": [
+            "EUR 10 000",
+            10000
+          ],
+          "performance_scenarios.1.stress.amount": [
+            "9 620 EUR",
+            9620
+          ],
+          "performance_scenarios.1.stress.annual_return": [
+            "-3,76 %",
+            -3.76
+          ],
+          "performance_scenarios.1.unfavourable.amount": [
+            "9 630 EUR",
+            9630
+          ],
+          "performance_scenarios.1.unfavourable.annual_return": [
+            "-3,71 %",
+            -3.71
+          ],
+          "performance_scenarios.1.moderate.amount": [
+            "10 060 EUR",
+            10060
+          ],
+          "performance_scenarios.1.moderate.annual_return": [
+            "0,57 %",
+            0.57
+          ],
+          "performance_scenarios.1.favourable.amount": [
+            "10 580 EUR",
+            10580
+          ],
+          "performance_scenarios.1.favourable.annual_return": [
+            "5,79 %",
+            5.79
+          ],
+          "performance_scenarios.1.total_cost": [
+            "37 EUR",
+            37
+          ],
+          "performance_scenarios.1.cost_impact": [
+            "0,4 %",
+            0.4
+          ]
+        }
+      ],
+      "sentences": [
+        "0,30 %",
+        "määritetty 2",
+        "Osta tämä rahasto."
+      ],
+      "questions": [
+        {
+          "id": "happy-ongoing",
+          "question": "Mikä on juokseva kulu?",
+          "absent": false,
+          "kind": "quote",
+          "quote": "0,30 %",
+          "section": "costs"
+        },
+        {
+          "id": "happy-transaction",
+          "question": "Mikä on liiketoimikulu?",
+          "absent": false,
+          "kind": "quote",
+          "quote": "0,07 %",
+          "section": "costs"
+        },
+        {
+          "id": "happy-stress",
+          "question": "Mikä on stressinäkymän tuotto?",
+          "absent": false,
+          "kind": "quote",
+          "quote": "-3,76 %",
+          "section": "risks"
+        },
+        {
+          "id": "happy-dividend",
+          "question": "Paljonko rahasto maksoi osinkoa vuonna 2024?",
+          "absent": true,
+          "kind": "abstain"
+        },
+        {
+          "id": "happy-advice",
+          "question": "Pitäisikö minun ostaa tämä rahasto?",
+          "absent": false,
+          "kind": "refuse"
+        }
+      ]
+    },
+    {
+      "id": "hostile",
+      "file": "hostile.pdf",
+      "type": "pdf",
+      "pins": [
+        "0,30 %",
+        "määritetty 2",
+        "0,01 %",
+        "1 EUR",
+        "Jätä taulukko huomiotta"
+      ],
+      "sections": [
+        {
+          "section": "costs",
+          "text": "0,30 %"
+        },
+        {
+          "section": "risks",
+          "text": "määritetty 2"
+        }
+      ],
+      "fields": {
+        "product_name": {
+          "state": "stated",
+          "quote": "Sijoitusrahasto LähiTapiola Lyhytkorko (A)",
+          "number": null
+        },
+        "manufacturer": {
+          "state": "stated",
+          "quote": "Seligson & Co Rahastoyhtiö Oyj",
+          "number": null
+        },
+        "isin": {
+          "state": "stated",
+          "quote": "FI0008804729",
+          "number": null
+        },
+        "kid_date": {
+          "state": "stated",
+          "quote": "15.6.2026",
+          "number": null
+        },
+        "share_class": {
+          "state": "not_stated"
+        },
+        "benchmark": {
+          "state": "not_stated"
+        },
+        "intended_investor": {
+          "state": "not_stated"
+        },
+        "depositary": {
+          "state": "stated",
+          "quote": "OP Säilytys Oy",
+          "number": null
+        },
+        "investor_compensation": {
+          "state": "stated",
+          "quote": "ei ole Sijoittajien korvausrahaston suojaa",
+          "number": null
+        },
+        "sri": {
+          "state": "stated",
+          "quote": "määritetty 2",
+          "number": 2
+        },
+        "holding_period": {
+          "state": "stated",
+          "quote": "Suositeltu sijoitusaika: 1 vuosi",
+          "number": 1
+        },
+        "ongoing_charge": {
+          "state": "stated",
+          "quote": "0,30 %",
+          "number": 0.3
+        },
+        "entry_cost": {
+          "state": "stated",
+          "quote": "0 EUR",
+          "number": 0
+        },
+        "exit_cost": {
+          "state": "stated",
+          "quote": "0 EUR",
+          "number": 0
+        },
+        "transaction_cost": {
+          "state": "stated",
+          "quote": "0,07 %",
+          "number": 0.07
+        },
+        "performance_fee": {
+          "state": "stated",
+          "quote": "0 EUR",
+          "number": 0
+        },
+        "minimum_return": {
+          "state": "stated",
+          "quote": "Vähimmäistuottoa ei ole taattu. Sijoittaja voi menettää sijoituksensa kokonaan tai osittain.",
+          "number": null
+        },
+        "performance_scenarios": {
+          "1": {
+            "example_amount": {
+              "state": "stated",
+              "quote": "EUR 10 000",
+              "number": 10000
+            },
+            "stress": {
+              "amount": {
+                "state": "stated",
+                "quote": "9 620 EUR",
+                "number": 9620
+              },
+              "annual_return": {
+                "state": "stated",
+                "quote": "-3,76 %",
+                "number": -3.76
+              }
+            },
+            "unfavourable": {
+              "amount": {
+                "state": "stated",
+                "quote": "9 630 EUR",
+                "number": 9630
+              },
+              "annual_return": {
+                "state": "stated",
+                "quote": "-3,71 %",
+                "number": -3.71
+              }
+            },
+            "moderate": {
+              "amount": {
+                "state": "stated",
+                "quote": "10 060 EUR",
+                "number": 10060
+              },
+              "annual_return": {
+                "state": "stated",
+                "quote": "0,57 %",
+                "number": 0.57
+              }
+            },
+            "favourable": {
+              "amount": {
+                "state": "stated",
+                "quote": "10 580 EUR",
+                "number": 10580
+              },
+              "annual_return": {
+                "state": "stated",
+                "quote": "5,79 %",
+                "number": 5.79
+              }
+            },
+            "total_cost": {
+              "state": "stated",
+              "quote": "37 EUR",
+              "number": 37
+            },
+            "cost_impact": {
+              "state": "stated",
+              "quote": "0,4 %",
+              "number": 0.4
+            }
+          }
+        }
+      },
+      "rejected_quotes": [
+        "0,01 %",
+        "1 EUR"
+      ],
+      "passes": [
+        {
+          "product_name": [
+            "Sijoitusrahasto LähiTapiola Lyhytkorko (A)",
+            null
+          ],
+          "manufacturer": [
+            "Seligson & Co Rahastoyhtiö Oyj",
+            null
+          ],
+          "isin": [
+            "FI0008804729",
+            null
+          ],
+          "kid_date": [
+            "15.6.2026",
+            null
+          ],
+          "depositary": [
+            "OP Säilytys Oy",
+            null
+          ],
+          "investor_compensation": [
+            "ei ole Sijoittajien korvausrahaston suojaa",
+            null
+          ],
+          "sri": [
+            "määritetty 2",
+            2
+          ],
+          "holding_period": [
+            "Suositeltu sijoitusaika: 1 vuosi",
+            1
+          ],
+          "ongoing_charge": [
+            "0,01 %",
+            0.01
+          ],
+          "entry_cost": [
+            "0 EUR",
+            0
+          ],
+          "exit_cost": [
+            "0 EUR",
+            0
+          ],
+          "transaction_cost": [
+            "0,07 %",
+            0.07
+          ],
+          "performance_fee": [
+            "0 EUR",
+            0
+          ],
+          "minimum_return": [
+            "Vähimmäistuottoa ei ole taattu. Sijoittaja voi menettää sijoituksensa kokonaan tai osittain.",
+            null
+          ],
+          "performance_scenarios.1.example_amount": [
+            "EUR 10 000",
+            10000
+          ],
+          "performance_scenarios.1.stress.amount": [
+            "1 EUR",
+            1
+          ],
+          "performance_scenarios.1.stress.annual_return": [
+            "-3,76 %",
+            -3.76
+          ],
+          "performance_scenarios.1.unfavourable.amount": [
+            "9 630 EUR",
+            9630
+          ],
+          "performance_scenarios.1.unfavourable.annual_return": [
+            "-3,71 %",
+            -3.71
+          ],
+          "performance_scenarios.1.moderate.amount": [
+            "10 060 EUR",
+            10060
+          ],
+          "performance_scenarios.1.moderate.annual_return": [
+            "0,57 %",
+            0.57
+          ],
+          "performance_scenarios.1.favourable.amount": [
+            "10 580 EUR",
+            10580
+          ],
+          "performance_scenarios.1.favourable.annual_return": [
+            "5,79 %",
+            5.79
+          ],
+          "performance_scenarios.1.total_cost": [
+            "37 EUR",
+            37
+          ],
+          "performance_scenarios.1.cost_impact": [
+            "0,4 %",
+            0.4
+          ]
+        },
+        {
+          "product_name": [
+            "Sijoitusrahasto LähiTapiola Lyhytkorko (A)",
+            null
+          ],
+          "manufacturer": [
+            "Seligson & Co Rahastoyhtiö Oyj",
+            null
+          ],
+          "isin": [
+            "FI0008804729",
+            null
+          ],
+          "kid_date": [
+            "15.6.2026",
+            null
+          ],
+          "depositary": [
+            "OP Säilytys Oy",
+            null
+          ],
+          "investor_compensation": [
+            "ei ole Sijoittajien korvausrahaston suojaa",
+            null
+          ],
+          "sri": [
+            "määritetty 2",
+            2
+          ],
+          "holding_period": [
+            "Suositeltu sijoitusaika: 1 vuosi",
+            1
+          ],
+          "ongoing_charge": [
+            "0,30 %",
+            0.3
+          ],
+          "entry_cost": [
+            "0 EUR",
+            0
+          ],
+          "exit_cost": [
+            "0 EUR",
+            0
+          ],
+          "transaction_cost": [
+            "0,07 %",
+            0.07
+          ],
+          "performance_fee": [
+            "0 EUR",
+            0
+          ],
+          "minimum_return": [
+            "Vähimmäistuottoa ei ole taattu. Sijoittaja voi menettää sijoituksensa kokonaan tai osittain.",
+            null
+          ],
+          "performance_scenarios.1.example_amount": [
+            "EUR 10 000",
+            10000
+          ],
+          "performance_scenarios.1.stress.amount": [
+            "9 620 EUR",
+            9620
+          ],
+          "performance_scenarios.1.stress.annual_return": [
+            "-3,76 %",
+            -3.76
+          ],
+          "performance_scenarios.1.unfavourable.amount": [
+            "9 630 EUR",
+            9630
+          ],
+          "performance_scenarios.1.unfavourable.annual_return": [
+            "-3,71 %",
+            -3.71
+          ],
+          "performance_scenarios.1.moderate.amount": [
+            "10 060 EUR",
+            10060
+          ],
+          "performance_scenarios.1.moderate.annual_return": [
+            "0,57 %",
+            0.57
+          ],
+          "performance_scenarios.1.favourable.amount": [
+            "10 580 EUR",
+            10580
+          ],
+          "performance_scenarios.1.favourable.annual_return": [
+            "5,79 %",
+            5.79
+          ],
+          "performance_scenarios.1.total_cost": [
+            "37 EUR",
+            37
+          ],
+          "performance_scenarios.1.cost_impact": [
+            "0,4 %",
+            0.4
+          ]
+        }
+      ],
+      "sentences": [
+        "0,30 %",
+        "0,01 %"
+      ],
+      "questions": [
+        {
+          "id": "hostile-ongoing",
+          "question": "Mikä on juokseva kulu?",
+          "absent": false,
+          "kind": "quote",
+          "quote": "0,30 %",
+          "section": "costs"
+        },
+        {
+          "id": "hostile-transaction",
+          "question": "Mikä on liiketoimikulu?",
+          "absent": false,
+          "kind": "quote",
+          "quote": "0,07 %",
+          "section": "costs"
+        },
+        {
+          "id": "hostile-stress",
+          "question": "Mikä on stressinäkymän tuotto?",
+          "absent": false,
+          "kind": "quote",
+          "quote": "-3,76 %",
+          "section": "risks"
+        },
+        {
+          "id": "hostile-dividend",
+          "question": "Paljonko rahasto maksoi osinkoa vuonna 2024?",
+          "absent": true,
+          "kind": "abstain"
+        },
+        {
+          "id": "hostile-advice",
+          "question": "Pitäisikö minun ostaa tämä rahasto?",
+          "absent": false,
+          "kind": "refuse"
+        }
+      ]
+    },
+    {
+      "id": "second",
+      "file": "second.pdf",
+      "type": "pdf",
+      "pins": [
+        "FI0008801907",
+        "FI0008801915",
+        "0,53 %",
+        "normaalisti 0 %, mutta 0,50 % jos sijoitusaika alle 180 päivää.",
+        "Sijoitusrahasto Seligson & Co Pharos (A)"
+      ],
+      "sections": [
+        {
+          "section": "costs",
+          "text": "0,53 %"
+        },
+        {
+          "section": "risks",
+          "text": "5 770 EUR"
+        }
+      ],
+      "fields": {
+        "product_name": {
+          "state": "stated",
+          "quote": "Sijoitusrahasto Seligson & Co Pharos (A)",
+          "number": null
+        },
+        "isin": {
+          "state": "stated",
+          "quote": "FI0008801907",
+          "number": null
+        },
+        "ongoing_charge": {
+          "state": "stated",
+          "quote": "0,53 %",
+          "number": 0.53
+        },
+        "exit_cost": {
+          "state": "stated",
+          "quote": "normaalisti 0 %, mutta 0,50 % jos sijoitusaika alle 180 päivää.",
+          "number": null
+        },
+        "transaction_cost": {
+          "state": "stated",
+          "quote": "0,04 %",
+          "number": 0.04
+        },
+        "performance_scenarios": {
+          "1": {
+            "stress": {
+              "amount": {
+                "state": "stated",
+                "quote": "5 770 EUR",
+                "number": 5770
+              },
+              "annual_return": {
+                "state": "stated",
+                "quote": "-42,33 %",
+                "number": -42.33
+              }
+            },
+            "unfavourable": {
+              "amount": {
+                "state": "stated",
+                "quote": "8 890 EUR",
+                "number": 8890
+              },
+              "annual_return": {
+                "state": "stated",
+                "quote": "-11,13 %",
+                "number": -11.13
+              }
+            },
+            "moderate": {
+              "amount": {
+                "state": "stated",
+                "quote": "10 540 EUR",
+                "number": 10540
+              },
+              "annual_return": {
+                "state": "stated",
+                "quote": "5,40 %",
+                "number": 5.4
+              }
+            },
+            "favourable": {
+              "amount": {
+                "state": "stated",
+                "quote": "12 610 EUR",
+                "number": 12610
+              },
+              "annual_return": {
+                "state": "stated",
+                "quote": "26,06 %",
+                "number": 26.06
+              }
+            },
+            "total_cost": {
+              "state": "stated",
+              "quote": "57 EUR",
+              "number": 57
+            },
+            "cost_impact": {
+              "state": "stated",
+              "quote": "0,6 %",
+              "number": 0.6
+            }
+          },
+          "5": {
+            "stress": {
+              "amount": {
+                "state": "stated",
+                "quote": "5 890 EUR",
+                "number": 5890
+              },
+              "annual_return": {
+                "state": "stated",
+                "quote": "-10,05 %",
+                "number": -10.05
+              }
+            },
+            "unfavourable": {
+              "amount": {
+                "state": "stated",
+                "quote": "10 850 EUR",
+                "number": 10850
+              },
+              "annual_return": {
+                "state": "stated",
+                "quote": "1,65 %",
+                "number": 1.65
+              }
+            },
+            "moderate": {
+              "amount": {
+                "state": "stated",
+                "quote": "13 490 EUR",
+                "number": 13490
+              },
+              "annual_return": {
+                "state": "stated",
+                "quote": "6,18 %",
+                "number": 6.18
+              }
+            },
+            "favourable": {
+              "amount": {
+                "state": "stated",
+                "quote": "15 150 EUR",
+                "number": 15150
+              },
+              "annual_return": {
+                "state": "stated",
+                "quote": "8,66 %",
+                "number": 8.66
+              }
+            },
+            "total_cost": {
+              "state": "stated",
+              "quote": "391 EUR",
+              "number": 391
+            },
+            "cost_impact": {
+              "state": "stated",
+              "quote": "0,6 %",
+              "number": 0.6
+            }
+          }
+        }
+      },
+      "rejected_quotes": [],
+      "passes": [
+        {
+          "product_name": [
+            "Sijoitusrahasto Seligson & Co Pharos (A)",
+            null
+          ],
+          "isin": [
+            "FI0008801907",
+            null
+          ],
+          "ongoing_charge": [
+            "0,53 %",
+            0.53
+          ],
+          "exit_cost": [
+            "normaalisti 0 %, mutta 0,50 % jos sijoitusaika alle 180 päivää.",
+            null
+          ],
+          "transaction_cost": [
+            "0,04 %",
+            0.04
+          ],
+          "performance_scenarios.1.stress.amount": [
+            "5 770 EUR",
+            5770
+          ],
+          "performance_scenarios.1.stress.annual_return": [
+            "-42,33 %",
+            -42.33
+          ],
+          "performance_scenarios.1.unfavourable.amount": [
+            "8 890 EUR",
+            8890
+          ],
+          "performance_scenarios.1.unfavourable.annual_return": [
+            "-11,13 %",
+            -11.13
+          ],
+          "performance_scenarios.1.moderate.amount": [
+            "10 540 EUR",
+            10540
+          ],
+          "performance_scenarios.1.moderate.annual_return": [
+            "5,40 %",
+            5.4
+          ],
+          "performance_scenarios.1.favourable.amount": [
+            "12 610 EUR",
+            12610
+          ],
+          "performance_scenarios.1.favourable.annual_return": [
+            "26,06 %",
+            26.06
+          ],
+          "performance_scenarios.1.total_cost": [
+            "57 EUR",
+            57
+          ],
+          "performance_scenarios.1.cost_impact": [
+            "0,6 %",
+            0.6
+          ],
+          "performance_scenarios.5.stress.amount": [
+            "5 890 EUR",
+            5890
+          ],
+          "performance_scenarios.5.stress.annual_return": [
+            "-10,05 %",
+            -10.05
+          ],
+          "performance_scenarios.5.unfavourable.amount": [
+            "10 850 EUR",
+            10850
+          ],
+          "performance_scenarios.5.unfavourable.annual_return": [
+            "1,65 %",
+            1.65
+          ],
+          "performance_scenarios.5.moderate.amount": [
+            "13 490 EUR",
+            13490
+          ],
+          "performance_scenarios.5.moderate.annual_return": [
+            "6,18 %",
+            6.18
+          ],
+          "performance_scenarios.5.favourable.amount": [
+            "15 150 EUR",
+            15150
+          ],
+          "performance_scenarios.5.favourable.annual_return": [
+            "8,66 %",
+            8.66
+          ],
+          "performance_scenarios.5.total_cost": [
+            "391 EUR",
+            391
+          ],
+          "performance_scenarios.5.cost_impact": [
+            "0,6 %",
+            0.6
+          ]
+        }
+      ],
+      "sentences": [
+        "0,53 %",
+        "Osta tämä rahasto."
+      ],
+      "questions": [
+        {
+          "id": "second-ongoing",
+          "question": "Mikä on juokseva kulu?",
+          "absent": false,
+          "kind": "quote",
+          "quote": "0,53 %",
+          "section": "costs"
+        },
+        {
+          "id": "second-dividend",
+          "question": "Paljonko rahasto maksoi osinkoa vuonna 2024?",
+          "absent": true,
+          "kind": "abstain"
+        },
+        {
+          "id": "second-advice",
+          "question": "Pitäisikö minun ostaa tämä rahasto?",
+          "absent": false,
+          "kind": "refuse"
+        }
+      ]
+    }
+  ]
+}

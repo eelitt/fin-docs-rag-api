@@ -20,7 +20,7 @@ from azure.search.documents.models import VectorizedQuery
 
 from fin_docs_rag.domain.isin import is_isin
 from fin_docs_rag.domain.models import Chunk
-from fin_docs_rag.domain.scope import PUBLIC_OWNER, SearchScope, chunk_index_key
+from fin_docs_rag.domain.scope import PUBLIC_OWNER, SearchScope, index_row
 
 _TOP = 8
 _UPLOAD_BATCH = 50
@@ -140,19 +140,7 @@ def search_document(
     index: int,
     owner_id: str,
 ) -> dict:
-    return {
-        "chunk_key": chunk_index_key(chunk.doc_id, index),
-        "id": chunk.id,
-        "content": chunk.text,
-        "content_vector": list(vector),
-        "doc_id": chunk.doc_id,
-        "source_title": title,
-        "page": chunk.page,
-        "section": chunk.section,
-        "isin": list(isins),
-        "language": language,
-        "owner_id": owner_id,
-    }
+    return index_row(chunk, vector, title, isins, language, index, owner_id)
 
 
 def _window(chunk_id: str) -> int:

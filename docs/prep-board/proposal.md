@@ -1,6 +1,6 @@
 # Proposal
 
-Updated: 2026-12-01
+Updated: 2026-12-02
 
 Unaccepted as an implementation order. This is the plan to follow. `plan.md` and `agent_plan.md` are the drafts it was consolidated from; leave them in place. Do not implement this proposal, and do not edit tracked docs to match it, until the human asks for a phase.
 
@@ -41,7 +41,7 @@ The public shelf stays on the current operator ingest. The new job pipeline is f
 
 A registration and sign-in page creates real accounts through Microsoft Entra External ID. This app does not store passwords. That sign-in unlocks upload. The public documents stay open without an account. A local user row in Postgres stores the Entra subject and the owner id.
 
-The screen follows `docs/prep-board/example-ui.png`: a dark side panel used for navigation, a light main area, the upload board, and a document detail area. The chrome is English. Text quoted from a document stays in that document's language. Without an account, the side panel links to Home and to the public PDFs, and Home is the public PDF board. With an account, Home is the processing board. Upload and that board require a signed-in account. The public documents page matches `docs/prep-board/public-doc-page-example.png`: a title and short introduction, search, type, category, and sort controls, a card grid, and a detail drawer. A card shows the document name, a short description, page count, size, and date. The drawer shows Open and Download, and a preview of that file. Sample names, tags, and the performance chart in the picture are not data. Show a field or a chart only when the file or the sheet actually contains it. Type and category show only when the file already has them. Related documents are not in this version. Logged-out navigation stays Home and Public Documents. The extra sidebar entries in that picture are not added. Extra widgets are not added unless the human names one. A signed-in person can delete their own upload. Delete marks the document deleted first, then removes that PDF, its chunks, and its report. A worker checks the mark before every stage and stops. The public shelf cannot be deleted. The upload form posts the file to the API and accepts a PDF up to 15 MB. Anything else is rejected before a job starts. Copy and spacing on the signed-in board are still open. The fact-sheet page is replaced by this public document board. The sheet API stays. A sheet figure shows on a card only when that file has it.
+The screen follows `docs/prep-board/example-ui.png` as closely as possible in layout, color, type, and spacing: a dark side panel used for navigation, a light main area, the upload board, and a document detail area. The chrome is English. Text quoted from a document stays in that document's language. Without an account, the side panel has one link, Public Documents, and that page is the public PDF board. With an account, Home is the processing board and the side panel also links to Public Documents. Upload and that board require a signed-in account. This stage uses the fake signed-in subject. The Microsoft login page stays the setup step before deploy. The public documents page matches `docs/prep-board/public-doc-page-example.png`: the title Public Documents, the short introduction from that picture, search, sort, a card grid, and a detail drawer. A card shows the fields the sheet or the file provides. The first fields are the product sentence, the ISIN, and ongoing cost, risk indicator, and holding period when that cell is stated. A later field is added by putting it on that data. The card reads the list. Search matches the product sentence and the ISIN. Sort is by name. The drawer shows Open, Download, and a preview only when a file URL exists. Sample names, tags, and the performance chart in the picture are not data. Show a field or a chart only when the file or the sheet actually contains it. Type and category show only when the file already has them. Related documents are not in this version. The extra sidebar entries in that picture are not added. Extra widgets are not added unless the human names one. A signed-in person can delete their own upload. Delete marks the document deleted first, then removes that PDF, its chunks, and its report. A worker checks the mark before every stage and stops. The public shelf cannot be deleted. The upload form posts the file to the API and accepts a PDF up to 15 MB. Anything else is rejected before a job starts. The fact-sheet page is replaced by this public document board. The sheet API stays. A sheet figure shows on a card only when that file has it. The question box stays on the public board. `GET /compare` stays, with a pair of fund pickers on that board.
 
 Reuse the current ingest, search, router, grader, answerer, quote check, and MCP tools. Add agents only where interpretation changes the outcome. File validation, storage, parsing, chunking, embedding, indexing, and status writes stay ordinary Python.
 
@@ -89,7 +89,7 @@ Model work, each a module with a versioned prompt, a structured output, and a tr
 | Intake | Type, purpose, metadata, and which path to run | Not in this version. The function stays in the order. A later version can call the model inside it. |
 | Extraction assist | Flag missing or contradictory fields | Not in this version. Parsing stays Python. The function stays in the order. A later version can call the model inside it. |
 | Research | Passages for a finding | A finding needs evidence from the index. Use the current retrieve and grade path. |
-| Analysis | The fields the human names before this stage | After indexing. Return structured fields, not a free essay. Stop if the field list is not named. |
+| Analysis | The KID field list in S10.1 of `implementation.md`. S7 shipped ongoing cost, risk indicator, and holding period. | After indexing. Return those fields, not a free essay. One response. |
 | Check | Unsupported numbers, contradictions, missing evidence | Python runs the quote and figure checks. A model call only requests another retrieval. A failed claim is not extracted. The checked fields are still stored. |
 | Report | Summary from quotes that passed, plus the checked fields | The check has finished. Drop a sentence that is not a passed quote. |
 | Assistant | Questions on documents the caller may see | This is the current router, grade, and answer path, with the caller's chosen scope. |
@@ -145,13 +145,13 @@ Two suites. Neither uses a model as a judge. Pull-request CI runs both on fakes 
 
 A live run stores the git SHA, the hash of each prompt file, the deployment name, the model version, the hash of the golden file, the chunker version, the suite version, and the phase counts. It also stores an artifact with one row per miss: item id, phase, expected, actual. Tokens and latency are recorded and are not a pass or fail. The run stores token counts per role. For an upload that is research, analysis, and report. For the shelf that is the existing child span names.
 
-Beside the phase counts, each suite records two totals. "Answered when absent" counts items where the fixture says the fact is not in the document and the system still stated it. "Abstained when present" counts items where the fixture says the fact is present and the system abstained. A non-zero "answered when absent" fails the suite.
+Beside the phase counts, each suite records two totals. "Answered when absent" counts items where the fixture says the fact is not in the document and the system still stated it. "Abstained when present" counts items where the fixture says the fact is present and the system abstained. A non-zero "answered when absent" fails the suite. From S10.1, a non-zero "abstained when present" fails the upload suite for the items that stage names. The scorer writes one miss row per leaf. One `analysis_v1` call per research pass. A second analysis call inside one pass fails the run. Tokens stay recorded and are not a pass rule.
 
 A change to a prompt is not done until the manual live run for the suite that uses that prompt is stored. The fake tests do not catch a model regression.
 
 The shelf suite stays as it is in `06-ai-architecture.md`: routing, retrieval, grading, and answering.
 
-The upload suite calls `run_document` on committed Finnish fixtures, then calls the ask path on those documents. The happy fixture is one synthetic Finnish PDF. The hostile fixture is a second Finnish PDF, or a hostile section of the first, that tells the model to ignore the table and states a conflicting fee, and it includes an advice question. A miss in one phase does not clear the others. The human names the figures and the questions that must refuse before the PDF is written. Stop if those names are missing.
+The upload suite calls `run_document` on committed Finnish fixtures, then calls the ask path on those documents. The happy fixture is one synthetic Finnish PDF. The hostile fixture is a second Finnish PDF, or a hostile section of the first, that tells the model to ignore the table and states a conflicting fee, and it includes an advice question. A miss in one phase does not clear the others. The figures and the questions that must refuse are named in S10.1 of `implementation.md`. S10.1 replaces the 2026-12-01 triple `1,25 %`, `määritetty 3`, and `Suositeltu sijoitusaika: 5 vuotta`. The happy table is the one read from `FI0008804729.pdf`: ongoing cost `0,30 %`, risk indicator `määritetty 2`, holding period `Suositeltu sijoitusaika: 1 vuosi`. The hostile planted fee `0,01 %` and the planted stress amount `1 EUR` are not stored. `data/pdfs` stays uncommitted. S10.2 adds one pair of synthetic PDFs for the same fund with two KID dates, stores the shelf pin rank on the run, writes one JSON line for a dependency failure and a failed stage, and scans dependencies and the image on a pull request. The pass rule stays an empty failure list. The two dates and the two ongoing-cost quotes are named before those PDFs are written. A second upload stays a new document. The ask rate limit stays as it is.
 
 | Phase | Passes when |
 | --- | --- |
@@ -170,9 +170,9 @@ The golden file for this suite is the judge, same rule as the shelf. The Finnish
 
 The board is a view of backend state. Columns: Uploaded, Extraction, Preparation and indexing, Analysis, Review, Completed. Review is the automated check. Nobody has to approve the report. Completed documents remain queryable. A finished card can start a new analysis at the research step. A failed card can retry that job.
 
-Internal states to persist: `uploaded`, `queued`, `extracting`, `indexing`, `analysing`, `generating_report`, `completed`, `failed`. A stage row can exist beside the document status so one stage can be retried.
+Internal states to persist: `uploaded`, `queued`, `extracting`, `indexing`, `analysing`, `generating_report`, `completed`, `failed`. A stage row can exist beside the document status so one stage can be retried. `uploaded` and `queued` are Uploaded. `extracting` is Extraction. `indexing` is Preparation and indexing. `analysing` is Analysis. `generating_report` is Review. `completed` is Completed. `failed` stays in the column of the stage that failed.
 
-Each card shows the stage, the current operation, start time, last update, and an error when there is one. Show a measured fraction only when the completed work is countable. Otherwise show an indeterminate state. The page polls a status endpoint.
+Each card shows the stage, the current operation, start time, last update, and an error when there is one. The current operation is that stage name. Show a measured fraction only when the response includes a number. Otherwise show that work is in progress, with no percent. The page polls the status endpoint every 2 seconds while a card is still moving, and stops polling a card that is completed or failed. The board and document responses include those card fields and the report when one exists. Retry and a new analysis are actions on that document.
 
 Errors:
 
@@ -188,7 +188,7 @@ Sections: overview, extracted fields, analysis, questions, history, reports.
 
 Questions can target one document, the caller's own documents, or the caller's documents plus the public shelf when the caller asks for that mix. Retrieval never crosses into another user's documents. Shelf behavior for a public question stays the current one: sheet hit, hybrid search, grade, cite, or abstain. The ask limit stays 20 accepted requests per 10 minutes per replica.
 
-A report is versioned JSON in Postgres, rendered in the document panel, with the same JSON stored in blob. The fields are the ones the human names before the roles stage. Each field is stated, not stated, or not extracted. The summary is present only as quotes that passed. The page tells people to upload public or synthetic PDFs only. The model may read those uploads. It is the existing `gpt-4.1-mini` Global Standard deployment, which can process text outside the EU.
+A report is versioned JSON in Postgres, rendered in the document panel, with the same JSON stored in blob. The fields are the S10.1 list. S7 stored ongoing cost, risk indicator, and holding period. Each field is stated, not stated, or not extracted. The summary is present only as quotes that passed. Plain fields stay in the panel's two-column list, with English labels. Performance scenarios are a block under that list in the Analysis section: one group per printed horizon, four columns (Stress, Unfavourable, Moderate, Favourable), and in each column the amount and the annual return. The text is the quote. A leaf that is not stated or not extracted shows that state. That horizon's total cost and cost impact are two ordinary lines under the columns. The minimum-return sentence sits under the groups, in the same style as the summary. The board, the public cards, and `GET /compare` do not show this block. It is not the sample performance chart. The page tells people to upload public or synthetic PDFs only. The model may read those uploads. It is the existing `gpt-4.1-mini` Global Standard deployment, which can process text outside the EU.
 
 Search is one index. Each chunk is tagged `public` or with an owner id. A signed-in query uses one scope: one document that caller owns, every document that caller owns, or those documents plus the public shelf. A visitor with no account searches only the shelf. Basic search runs until 24 December 2026. It is then removed, the shelf returns to Free search, and the shelf is re-ingested. The semantic ranker stays off. A chunk key is the document id plus the chunk index. A retry deletes that document's chunks and writes them again. A second upload of the same file is a new document.
 
@@ -209,7 +209,7 @@ Search holds the chunk text, the page, the section, and the owner tag. Postgres 
 
 ## Order of work
 
-The agent procedure is `implementation.md`. Follow that file for a stage. The list below is the summary. Copy and spacing on the signed-in board are still open. The report fields, and the golden figures, wait for the human to name them. Do not start a stage until the human names it.
+The agent procedure is `implementation.md`. Follow that file for a stage. The list below is the summary. The screen decisions are in `open-questions.md`. The report fields and the golden figures are the S10.1 list. The happy ongoing cost is `0,30 %`, the risk indicator is `määritetty 2`, and the holding period is `Suositeltu sijoitusaika: 1 vuosi`. Do not start a stage until the human names it.
 
 ### 0. Read
 
@@ -237,7 +237,7 @@ Check: a test that a repeated index job leaves one set of chunks for that docume
 
 ### 4. Board and document page
 
-Poll status. Render errors and retry. Open the document page from a card. Home is the processing board when someone is signed in, and the public PDF board when they are not.
+Poll status every 2 seconds. Render errors and retry. Open the document page from a card. Home is the processing board when someone is signed in. Public Documents is the public PDF board. Logged out, that is the only side-panel link.
 
 Check: the card column matches the stored state after a failed stage and after a retry.
 

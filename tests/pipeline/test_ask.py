@@ -74,7 +74,7 @@ class FakeSearch:
         self.hits = hits or []
         self.filters = []
 
-    def hybrid(self, query: str, vector: list[float], isin_filter, doc_ids=None):
+    def hybrid(self, query: str, vector: list[float], isin_filter, doc_ids=None, scope=None):
         self.filters.append(None if not isin_filter else list(isin_filter))
         return list(self.hits)
 

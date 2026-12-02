@@ -1,6 +1,10 @@
-import mlflow
+import json
+from pathlib import Path
 
-from fin_docs_rag.adapters.mlflow_log import log_run
+import mlflow
+from mlflow.tracking import MlflowClient
+
+from fin_docs_rag.adapters.mlflow_log import log_run, log_upload_run
 
 
 def test_log_run_records_the_hit_rate(tmp_path, monkeypatch):
@@ -29,3 +33,40 @@ def test_log_run_records_the_hit_rate(tmp_path, monkeypatch):
     assert runs.iloc[0]["metrics.answering_passed"] == 1
     assert runs.iloc[0]["params.eval_set_version"] == "1"
     assert runs.iloc[0]["params.router_v1"] == "abc123"
+
+
+def test_the_upload_logger_records_the_run_without_calling_a_model(tmp_path, monkeypatch):
+    monkeypatch.setenv("MLFLOW_DISABLE_TELEMETRY", "true")
+    report = {
+        "ok": True,
+        "git_sha": "abc123",
+        "deployment": "gpt-4.1-mini",
+        "model_version": "2026-12-01",
+        "golden_hash": "golden",
+        "chunker_version": "chunker",
+        "prompt_hashes": {"router_v1": "prompt"},
+        "phases": {"analysis": {"passed": 2, "items": 2, "failures": []}},
+        "tokens": {"research": 11, "analysis": 7},
+        "answered_when_absent": 0,
+        "abstained_when_present": 1,
+        "misses": [{"id": "happy-ongoing", "phase": "assistant", "expected": "1,25 %", "actual": "abstain"}],
+    }
+    log_upload_run(report, tmp_path.as_uri())
+    mlflow.set_tracking_uri(tmp_path.as_uri())
+    runs = mlflow.search_runs(experiment_names=["fin-docs-rag-upload"])
+    row = runs.iloc[0]
+    assert row["params.git_sha"] == "abc123"
+    assert row["params.deployment"] == "gpt-4.1-mini"
+    assert row["params.model_version"] == "2026-12-01"
+    assert row["params.golden_hash"] == "golden"
+    assert row["params.chunker_version"] == "chunker"
+    assert row["params.router_v1"] == "prompt"
+    assert row["params.ok"] == "true"
+    assert row["metrics.analysis_passed"] == 2
+    assert row["metrics.tokens_research"] == 11
+    assert row["metrics.tokens_analysis"] == 7
+    assert row["metrics.answered_when_absent"] == 0
+    assert row["metrics.abstained_when_present"] == 1
+    client = MlflowClient()
+    path = client.download_artifacts(row["run_id"], "misses.json")
+    assert json.loads(Path(path).read_text(encoding="utf-8")) == report["misses"]

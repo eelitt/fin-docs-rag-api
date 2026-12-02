@@ -82,7 +82,7 @@ def _locked() -> bytes:
     return data
 
 
-def _app(users, documents, uploads, events):
+def _app(users, documents, uploads, events, jobs=None, queue=None):
     asked = {"n": 0}
 
     def ask(envelope):
@@ -107,6 +107,8 @@ def _app(users, documents, uploads, events):
         check_pdf=upload_error,
         remove_chunks=remove_chunks,
         remove_report=remove_report,
+        jobs=jobs,
+        queue=queue,
         static_dir=None,
     )
     return app, asked
@@ -134,12 +136,33 @@ class RecordingDocuments(MemoryDocumentStore):
         super().add(document)
 
 
+class RecordingJobs:
+    def __init__(self) -> None:
+        self.added: list = []
+
+    def add(self, job) -> None:
+        self.added.append(job)
+
+
+class RecordingQueue:
+    def __init__(self) -> None:
+        self.sent: list[str] = []
+
+    def send(self, job_id: str) -> None:
+        self.sent.append(job_id)
+
+    def renew(self, job_id: str) -> None:
+        return None
+
+
 def test_a_bad_upload_is_refused_before_a_document_row():
     users = MemoryUserStore()
     events: list = []
     documents = RecordingDocuments(events)
     uploads = RecordingBlob(events, documents)
-    app, asked = _app(users, documents, uploads, events)
+    jobs = RecordingJobs()
+    queue = RecordingQueue()
+    app, asked = _app(users, documents, uploads, events, jobs, queue)
     files = {
         "too_large": b"%PDF" + b"0" * MAX_PDF_BYTES,
         "not_pdf": b"hello",
@@ -153,6 +176,8 @@ def test_a_bad_upload_is_refused_before_a_document_row():
             assert response.json() == {"error": code}
     assert documents.documents == {}
     assert uploads.files == {}
+    assert jobs.added == []
+    assert queue.sent == []
     assert events == []
     assert asked["n"] == 0
     assert users.get("user-a") == User("user-a", "a@example.com", WHEN)

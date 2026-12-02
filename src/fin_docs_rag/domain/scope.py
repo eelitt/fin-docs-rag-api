@@ -1,4 +1,7 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
+
+from fin_docs_rag.domain.models import Chunk
 
 PUBLIC_OWNER = "public"
 _KINDS = ("shelf", "document", "owned", "owned_and_public")
@@ -61,6 +64,30 @@ def chunk_index_key(doc_id: str, index: int) -> str:
     if not doc_id or ":" in doc_id or index < 0:
         raise ValueError("document id and chunk index")
     return f"{doc_id}_{index}"
+
+
+def index_row(
+    chunk: Chunk,
+    vector: Sequence[float],
+    title: str,
+    isins: Sequence[str],
+    language: str,
+    index: int,
+    owner_id: str,
+) -> dict:
+    return {
+        "chunk_key": chunk_index_key(chunk.doc_id, index),
+        "id": chunk.id,
+        "content": chunk.text,
+        "content_vector": list(vector),
+        "doc_id": chunk.doc_id,
+        "source_title": title,
+        "page": chunk.page,
+        "section": chunk.section,
+        "isin": list(isins),
+        "language": language,
+        "owner_id": owner_id,
+    }
 
 
 def reindex_keys(existing: dict[str, str], doc_id: str, count: int) -> dict[str, str]:
