@@ -1,6 +1,6 @@
 # Open questions
 
-Updated: 2026-12-02
+Updated: 2026-12-03
 
 The choices under Answered are closed. `proposal.md` follows them. The items under Still open are not decided. Do not fill them with a default.
 
@@ -172,7 +172,7 @@ The happy fixture follows `FI0008804729.pdf`. Ongoing cost is `0,30 %` (`ongoing
 
 A second fixture follows `FI0008801907.pdf`. The stored ISIN is `FI0008801907`. The printed `FI0008801915` is not stored. Two horizons are checked, one year and five years, with the amounts and annual returns named in S10.1. The exit sentence `normaalisti 0 %, mutta 0,50 % jos sijoitusaika alle 180 päivää.` is stored with no single number. A stored `0` or `0.5` fails. The performance-fee sentence from `FI0008804687.pdf` contains `15,0 prosenttia` and `3,5 prosentin` and is a domain fixture, not a third pipeline run. A stored `15` fails. Storing that page's `0,1 prosenttia` transaction cost as `ongoing_charge` fails.
 
-S10.2 adds one upload fixture the shelf file cannot see: two owned PDFs, one fund, two KID dates, and a question that names one date. The cited ongoing cost has to be that date's figure. The other date's figure must not be cited. The two dates, the two ongoing-cost quotes, and the question text are not named. Do not invent them. The same stage records the shelf pin rank. A hit inside the first 8 currently drops that rank. A second upload stays a new document id. There is no current-version pointer. A dependency failure and a failed stage write one JSON line with the existing id and the kind, and without the question or the document text. The pull-request workflow scans dependencies and the image and fails on a critical finding. The ask rate limit, Entra, and the lack of an alert rule stay as they are. The pass rule stays an empty failure list.
+S10.2 adds one upload fixture the shelf file cannot see: two owned PDFs, one fund, two KID dates, and a question that names one date. The cited ongoing cost has to be that date's figure. The other date's figure must not be cited. Named 2026-12-03. The dates are `15.6.2025` and `15.6.2026`. Ongoing cost is `0,40 %` on the earlier date and `0,55 %` on the later date. Both copies print `Sijoitusrahasto Testirahasto Kaksi (A)` and `FI0001000002`. The question with both documents in scope is `Mikä on juokseva kulu 15.6.2025 päivätyssä avaintietoasiakirjassa?`. The same stage records the shelf pin rank. A hit inside the first 8 currently drops that rank. A second upload stays a new document id. There is no current-version pointer. A dependency failure and a failed stage write one JSON line with the existing id and the kind, and without the question or the document text. The pull-request workflow scans dependencies and the image and fails on a critical finding. The ask rate limit, Entra, and the lack of an alert rule stay as they are. The pass rule stays an empty failure list.
 
 ### Screen data
 
@@ -193,6 +193,10 @@ Copy means the words on the screen. Spacing means the gaps, sizes, and arrangeme
 ### Who is signed in on the screens
 
 This stage uses the fake signed-in subject the tests already use. The Microsoft login page stays the setup step before deploy. Decided 2026-12-02.
+
+### Paid stack for the credit window
+
+The S11 deploy points `ca-fin-docs-rag` at Basic search, Postgres, and Service Bus, and runs the worker, until the teardown on 24 December 2026. The Free search service stays in place for that return. Decided 2026-12-03.
 
 ## Still open
 

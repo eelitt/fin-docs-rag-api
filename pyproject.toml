@@ -19,6 +19,7 @@ dependencies = [
 [project.scripts]
 ingest = "fin_docs_rag.ingest.run:main"
 eval-run = "fin_docs_rag.eval.run:main"
+eval-upload = "fin_docs_rag.eval.upload_live:main"
 
 [dependency-groups]
 dev = [

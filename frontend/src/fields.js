@@ -1,4 +1,6 @@
-import { FIELD_LABELS, FIGURES, LATER_FIELDS, SCENARIO_COLUMNS } from "./labels";
+import { COLUMNS, FIELD_LABELS, FIGURES, LATER_FIELDS, SCENARIO_COLUMNS } from "./labels";
+
+const EXTRACTION_STAGES = ["intake", "parse", "extraction_assist"];
 
 export function publicFields(fund) {
   const fields = [];
@@ -76,6 +78,41 @@ export function matchesFund(fund, query) {
 
 export function isMoving(document) {
   return document.status !== "completed" && document.status !== "failed";
+}
+
+export function columnIndex(column) {
+  return COLUMNS.findIndex(([id]) => id === column);
+}
+
+export function progressPercent(document) {
+  if (typeof document.progress !== "number") return null;
+  return Math.round(document.progress * 100);
+}
+
+export function barWidth(document) {
+  if (document.status === "completed") return 100;
+  if (typeof document.progress === "number") return progressPercent(document);
+  const index = columnIndex(document.column);
+  if (index < 0) return 0;
+  let steps = index;
+  if (document.column === "Extraction") {
+    const done = new Set();
+    for (const item of document.history || []) {
+      if (EXTRACTION_STAGES.includes(item.name) && stageDone(item.status)) done.add(item.name);
+    }
+    steps += done.size / EXTRACTION_STAGES.length;
+  }
+  return Math.round((steps / COLUMNS.length) * 100);
+}
+
+export function shimmerBand(document) {
+  const index = Math.max(0, columnIndex(document.column));
+  const size = 100 / COLUMNS.length;
+  return { left: `${index * size}%`, width: `${size}%` };
+}
+
+function stageDone(status) {
+  return status === "finished" || status === "completed";
 }
 
 export function stateLabel(state) {

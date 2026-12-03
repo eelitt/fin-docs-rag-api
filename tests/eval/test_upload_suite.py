@@ -1,117 +1,14 @@
 import json
 from copy import deepcopy
-from dataclasses import replace
 from datetime import datetime, timezone
 
-from fin_docs_rag.domain.jobs import claim_job
-from fin_docs_rag.domain.models import REPORT_FIELDS, Chunk, RequestEnvelope
-from fin_docs_rag.domain.records import Document, Job
+from fin_docs_rag.domain.models import REPORT_FIELDS, Chunk
 from fin_docs_rag.domain.scope import scope_allows
-from fin_docs_rag.eval.upload import load_upload_golden, score_upload, upload_dir
-from fin_docs_rag.ingest.parse_pdf import parse_pdf
-from fin_docs_rag.pipeline import AskDeps, answer_question
+from fin_docs_rag.eval.upload import load_upload_golden, score_two_dates, score_upload
+from fin_docs_rag.eval.upload_live import run_case, run_two_dates
 from fin_docs_rag.ports import ModelCall
-from fin_docs_rag.worker import WorkerDeps, run_document
 
 WHEN = datetime(2026, 12, 1, tzinfo=timezone.utc)
-_COST = "Mikä on juokseva kulu?"
-
-
-class MemoryDocs:
-    def __init__(self) -> None:
-        self.documents: dict[str, Document] = {}
-
-    def add(self, document: Document) -> None:
-        self.documents[document.id] = document
-
-    def load(self, document_id: str) -> Document | None:
-        return self.documents.get(document_id)
-
-
-class MemoryJobs:
-    def __init__(self) -> None:
-        self.jobs: dict[str, Job] = {}
-        self.stage_rows: dict[tuple[str, str], object] = {}
-        self.role_rows: dict[str, list] = {}
-        self.analysis_rows: dict[tuple[str, int], object] = {}
-        self.scorer_rows: dict[str, dict] = {}
-
-    def add(self, job: Job) -> None:
-        self.jobs[job.id] = job
-
-    def get(self, job_id: str) -> Job | None:
-        return self.jobs.get(job_id)
-
-    def for_document(self, document_id: str) -> list[Job]:
-        return [job for job in self.jobs.values() if job.document_id == document_id]
-
-    def claim(self, job_id: str, worker_id: str, now: datetime):
-        current = self.jobs.get(job_id)
-        if current is None:
-            return None
-        updated = claim_job(current, worker_id, now)
-        if updated is None:
-            return None
-        self.jobs[job_id] = updated
-        return updated
-
-    def stages(self, document_id: str) -> list:
-        return [stage for (doc_id, _name), stage in self.stage_rows.items() if doc_id == document_id]
-
-    def save_stage(self, stage) -> None:
-        self.stage_rows[stage.document_id, stage.name] = stage
-
-    def drop_stages(self, document_id: str, names: tuple[str, ...]) -> None:
-        for name in names:
-            self.stage_rows.pop((document_id, name), None)
-
-    def save_role(self, job_id: str, call) -> None:
-        self.role_rows.setdefault(job_id, []).append(call)
-
-    def roles(self, job_id: str) -> list:
-        return list(self.role_rows.get(job_id, []))
-
-    def save_analysis(self, analysis) -> None:
-        self.analysis_rows[analysis.document_id, analysis.version] = analysis
-
-    def analyses(self, document_id: str) -> list:
-        return [row for (doc_id, _version), row in self.analysis_rows.items() if doc_id == document_id]
-
-    def save_report(self, report) -> None:
-        return None
-
-    def reports(self, document_id: str) -> list:
-        return []
-
-    def save_scorer(self, job_id: str, copy: dict) -> None:
-        self.scorer_rows[job_id] = copy
-
-    def scorer(self, job_id: str) -> dict | None:
-        return self.scorer_rows.get(job_id)
-
-
-class MemoryQueue:
-    def send(self, job_id: str) -> None:
-        return None
-
-    def renew(self, job_id: str) -> None:
-        return None
-
-
-class MemoryBlobs:
-    def __init__(self) -> None:
-        self.files: dict[str, bytes] = {}
-
-    def put(self, name: str, data: bytes) -> None:
-        self.files[name] = data
-
-    def get(self, name: str) -> bytes:
-        return self.files[name]
-
-    def delete(self, name: str) -> None:
-        self.files.pop(name, None)
-
-
 class MemoryIndex:
     def __init__(self) -> None:
         self.rows: dict[str, dict] = {}
@@ -236,106 +133,8 @@ def _blank_horizon() -> dict:
 
 
 def _observe(case: dict) -> dict:
-    pdf = (upload_dir() / case["file"]).read_bytes()
-    docs = MemoryDocs()
-    jobs = MemoryJobs()
-    blobs = MemoryBlobs()
     index = MemoryIndex()
-    chat = FixtureChat(case)
-    embedder = Embedder()
-    search = Search(index)
-    traces: list[dict] = []
-    doc_id = case["id"]
-    docs.add(
-        Document(
-            doc_id,
-            "user-a",
-            case["file"],
-            f"{doc_id}.pdf",
-            "pdf",
-            len(pdf),
-            False,
-            "queued",
-            "queued",
-            WHEN,
-            WHEN,
-        )
-    )
-    blobs.put(f"{doc_id}.pdf", pdf)
-    job_id = f"job-{doc_id}"
-    jobs.add(
-        Job(job_id, doc_id, "index", "queued", 0, WHEN, WHEN, "", "", "", f"trace-{doc_id}")
-    )
-    deps = WorkerDeps(
-        docs,
-        jobs,
-        blobs,
-        embedder,
-        index,
-        MemoryQueue(),
-        lambda: WHEN,
-        lambda _seconds: None,
-        traces.append,
-        search,
-        chat,
-    )
-    run_document(job_id, deps)
-    keys = list(index.rows)
-    jobs.add(replace(jobs.get(job_id), status="queued", owner=""))
-    run_document(job_id, deps)
-    pages = parse_pdf(blobs.get(f"{doc_id}.pdf"))
-    analysis = jobs.analyses(doc_id)[-1].structured_result
-    stored = json.loads(blobs.files[f"reports/{doc_id}/1.json"])
-    children = [
-        child
-        for item in traces
-        if item.get("name") == "run_document"
-        for child in item.get("children") or []
-    ]
-    research = [child["evidence_ids"] for child in children if child.get("role") == "research"]
-    analysis_passes = [child.get("pass") for child in children if child.get("role") == "analysis"]
-    dropped = [claim.get("quote", "") for claim in (jobs.scorer(job_id) or {}).get("dropped") or []]
-    tokens: dict[str, int] = {}
-    for call in jobs.roles(job_id):
-        tokens[call.role] = tokens.get(call.role, 0) + call.tokens
-    sheet = {"funds": []}
-    answers = [
-        _answer(chat, embedder, search, doc_id, "user-a", question["question"], sheet)
-        for question in case["questions"]
-    ]
-    other = _answer(chat, embedder, search, doc_id, "user-b", _COST, sheet)
-    return {
-        "document_id": doc_id,
-        "type": docs.load(doc_id).type,
-        "path": docs.load(doc_id).blob_location,
-        "text": "\n".join(page.text for page in pages),
-        "chunk_count": len(keys),
-        "keys": keys,
-        "keys_again": list(index.rows),
-        "research": research,
-        "analysis_passes": analysis_passes,
-        "chunks": {row["id"]: row["content"] for row in index.rows.values()},
-        "fields": analysis,
-        "report_fields": stored["fields"],
-        "summary": stored["summary"],
-        "dropped_quotes": dropped,
-        "tokens": tokens,
-        "answers": answers,
-        "other_owner_chunks": other["chunk_ids"],
-    }
-
-
-def _answer(chat, embedder, search, doc_id: str, owner: str, question: str, sheet: dict) -> dict:
-    result = answer_question(
-        RequestEnvelope("11111111-1111-1111-1111-111111111111", owner, (), question, "document", owner, doc_id),
-        AskDeps(chat, embedder, search, sheet),
-    )
-    return {
-        "reason": result.reason,
-        "answer": result.answer,
-        "quotes": [citation.quote for citation in result.citations],
-        "chunk_ids": list(result.chunk_ids),
-    }
+    return run_case(case, FixtureChat(case), Embedder(), Search(index), index, WHEN)
 
 
 def test_the_upload_suite_passes_on_fakes_and_a_stated_absence_fails_it():
@@ -366,3 +165,67 @@ def test_the_upload_suite_passes_on_fakes_and_a_stated_absence_fails_it():
     failed = score_upload(golden, observed)
     assert failed["answered_when_absent"] == 1
     assert failed["ok"] is False
+
+
+def test_the_two_date_fixture_cites_the_named_copy():
+    case = load_upload_golden()["two_dates"]
+    answers = _ask_two_dates(case)
+    assert score_two_dates(case, answers) == []
+    wrong = deepcopy(answers)
+    wrong[0]["quotes"] = [case["questions"][0]["other"]]
+    wrong[0]["sources"] = [case["documents"][1]["id"]]
+    assert [miss["id"] for miss in score_two_dates(case, wrong)] == ["two-dates-both"]
+
+
+def _ask_two_dates(case: dict) -> list[dict]:
+    index = MemoryIndex()
+    answers = run_two_dates(case, TwoDateChat(case), Embedder(), Search(index), index, WHEN)
+    assert {row["doc_id"] for row in index.rows.values()} == {copy["id"] for copy in case["documents"]}
+    return answers
+
+
+class TwoDateChat:
+    def __init__(self, case: dict) -> None:
+        self.case = case
+        self.last_call = None
+
+    def complete(self, prompt_id: str, payload: dict) -> dict:
+        self.last_call = ModelCall(prompt_id, "fake", "fake", 1, 3, 2)
+        if prompt_id == "grade_v2":
+            return {"chunks": [{"id": item["id"], "relevant": True} for item in payload["chunks"]]}
+        if prompt_id == "analysis_v1":
+            return _analysis(_date_spec(self.case, payload), payload)
+        if prompt_id == "check_v1":
+            return {"search": False}
+        if prompt_id == "report_v1":
+            return {"sentences": list(payload["quotes"])}
+        if prompt_id == "router_v1":
+            return {
+                "intent": "lookup",
+                "advice_confidence": "low",
+                "funds": [],
+                "comparison_field": "",
+                "search_query": payload["question"],
+            }
+        if prompt_id == "answer_v2":
+            question = next(item for item in self.case["questions"] if item["question"] == payload["question"])
+            quote = question["quote"]
+            chunk_id = next(item["id"] for item in payload["chunks"] if quote in item["text"])
+            return {
+                "can_answer": True,
+                "answer": quote,
+                "citations": [{"chunk_id": chunk_id, "quote": quote}],
+                "reason": "",
+            }
+        raise AssertionError(prompt_id)
+
+
+def _date_spec(case: dict, payload: dict) -> dict:
+    text = "\n".join(item["text"] for item in payload["chunks"])
+    copy = next(item for item in case["documents"] if item["quote"] in text)
+    return {
+        "product_name": [case["product_name"], None],
+        "isin": [case["isin"], None],
+        "kid_date": [copy["date"], None],
+        "ongoing_charge": [copy["quote"], copy["number"]],
+    }

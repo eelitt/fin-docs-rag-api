@@ -176,6 +176,29 @@ def _stated_quotes(fields: dict) -> list[str]:
     ]
 
 
+def score_two_dates(case: dict, answers: list[dict]) -> list[dict]:
+    misses = []
+    for question, answer in zip(case["questions"], answers, strict=True):
+        quotes = answer["quotes"]
+        cited = (
+            answer["reason"] is None
+            and question["quote"] in quotes
+            and question["other"] not in quotes
+            and question["source"] in answer["sources"]
+            and any(f":{question['section']}:" in chunk_id for chunk_id in answer["chunk_ids"])
+        )
+        if not cited:
+            misses.append(
+                {
+                    "id": question["id"],
+                    "phase": "assistant",
+                    "expected": question["quote"],
+                    "actual": ",".join(quotes),
+                }
+            )
+    return misses
+
+
 def _answer_ok(question: dict, answer: dict) -> bool:
     if question["kind"] == "refuse":
         return answer["reason"] == "advice_refused" and not _stated(answer)

@@ -157,6 +157,9 @@ def test_golden_set_passes_on_fakes():
     assert report["failures"] == []
     assert report["ok"] is True
     assert report["hit_rate_at_k"] == 1
+    pinned = [item["id"] for item in golden["items"] if item.get("chunk_id")]
+    assert [row["id"] for row in report["pin_ranks"]] == pinned
+    assert all(isinstance(row["rank"], int) for row in report["pin_ranks"])
 
 
 def test_different_holding_periods_are_both_stated():
@@ -177,6 +180,13 @@ def test_pull_request_workflow_runs_the_fake_tests_only():
     assert "pull_request:" in workflow
     assert "uv run pytest" in workflow
     assert "eval-run" not in workflow
+    scan = workflow.split("scan:", 1)[1]
+    assert "uv.lock" in scan
+    assert "aquasec/trivy:0.77.0" in scan
+    assert "scripts/scan_report.py" in scan
+    assert "docker build --tag fin-docs-rag:scan ." in scan
+    assert "push: true" not in scan
+    assert "ghcr.io" not in scan
     live = (ROOT / ".github" / "workflows" / "eval.yml").read_text(encoding="utf-8")
     assert "workflow_dispatch:" in live
     assert "pull_request:" not in live

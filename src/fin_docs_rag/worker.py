@@ -1,3 +1,4 @@
+import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -35,6 +36,7 @@ from fin_docs_rag.steps.roles import EXTRA_SEARCHES, run_analysis, write_report
 _ATTEMPTS = 3
 _BACKOFF_S = 0.2
 _MAX_DELIVERY = 10
+_DEPENDENCY_KINDS = frozenset({"search", "timeout", "schema", "unavailable"})
 _ANALYSIS_STAGES = ("research", "analysis", "check", "report")
 logger = logging.getLogger(__name__)
 
@@ -158,7 +160,7 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker") -> No
         deps.jobs.add(stop_job(current(), deps.clock()))
         log.info("stopped")
 
-    def fail(name: str, code: str, message: str) -> None:
+    def fail(name: str, code: str, message: str, kind: str) -> None:
         now = deps.clock()
         row = document()
         if row is not None:
@@ -166,6 +168,7 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker") -> No
             if row.status != "deleted":
                 deps.documents.add(replace(row, status="failed", stage=name, updated=now))
         deps.jobs.add(fail_job(current(), code, message, now))
+        _failure_line(claimed, kind)
         log.info("failed %s", name)
 
     def finish(name: str) -> None:
@@ -202,17 +205,17 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker") -> No
             deps.documents.add(replace(row, status=status, stage=name, updated=deps.clock()))
             try:
                 work()
-            except DependencyFailure:
+            except DependencyFailure as error:
                 if attempt + 1 == _ATTEMPTS:
-                    fail(name, "unavailable", "unavailable")
+                    fail(name, "unavailable", "unavailable", _failure_kind(name, error))
                     return False
                 deps.sleep(_BACKOFF_S * 2**attempt)
                 continue
             except (NoTextLayer, ValueError):
-                fail(name, "rejected", "rejected")
+                fail(name, "rejected", "rejected", name)
                 return False
             except Exception:
-                fail(name, "unexpected", "unexpected")
+                fail(name, "unexpected", "unexpected", name)
                 return False
             finish(name)
             log.info("%s", name)
@@ -275,8 +278,26 @@ def _dead_letter(job: Job, deps: WorkerDeps) -> None:
         deps.jobs.save_stage(Stage(row.id, row.stage, "failed", None, now, now))
         if row.status != "deleted":
             deps.documents.add(replace(row, status="failed", stage=row.stage, updated=now))
+        _failure_line(job, row.stage)
     deps.jobs.add(fail_job(job, "dead_letter", "dead-lettered", now))
     _logger(job).info("dead-lettered")
+
+
+def _failure_kind(stage: str, error: DependencyFailure) -> str:
+    kind = str(error)
+    if kind in _DEPENDENCY_KINDS:
+        return kind
+    return stage
+
+
+def _failure_line(job: Job, kind: str) -> None:
+    _logger(job).info(
+        "%s",
+        json.dumps(
+            {"trace_id": job.trace_id, "job_id": job.id, "kind": kind, "status": "failed"},
+            ensure_ascii=False,
+        ),
+    )
 
 
 def _logger(job: Job) -> logging.LoggerAdapter:

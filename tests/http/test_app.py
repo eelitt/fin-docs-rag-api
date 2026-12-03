@@ -1,3 +1,4 @@
+import json
 import logging
 import uuid
 
@@ -209,6 +210,27 @@ def test_dependency_failure_is_unavailable_and_hides_the_trace():
     assert response.json() == {"error": "unavailable", "request_id": request_id}
     assert "hidden" not in response.text
     assert written == [{"request_id": request_id, "hidden": True}]
+
+
+def test_a_dependency_failure_writes_one_json_line(caplog):
+    request_id = str(uuid.uuid4())
+    question = "where is the secret fee"
+
+    def ask(_envelope):
+        raise DependencyFailure("search")
+
+    app, _calls = _client(ask=ask, write_trace=lambda _trace: None)
+    with caplog.at_level(logging.INFO, logger="fin_docs_rag.http.app"):
+        with TestClient(app) as client:
+            response = client.post("/ask", json={"question": question, "request_id": request_id})
+    assert response.status_code == 503
+    lines = [
+        json.loads(record.getMessage())
+        for record in caplog.records
+        if record.name == "fin_docs_rag.http.app" and record.getMessage().startswith("{")
+    ]
+    assert lines == [{"request_id": request_id, "kind": "search", "status": "unavailable"}]
+    assert question not in caplog.text
 
 
 def test_an_accepted_ask_is_traced_and_a_rejected_one_is_not(caplog):

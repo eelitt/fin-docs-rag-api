@@ -248,11 +248,16 @@
 }
 
 .board-page .kanban-column {
+  position: relative;
   min-width: 210px;
   background: #eef0f4;
   border: 1px solid #e9ebf0;
   border-radius: 9px;
   padding: 12px 10px;
+}
+
+.board-page .kanban-column:has(.traveling) {
+  z-index: 3;
 }
 
 .board-page .column-heading { padding: 3px 3px 14px; }
@@ -297,7 +302,17 @@
   gap: 10px;
 }
 
+.board-page .card-motion {
+  position: relative;
+  width: 100%;
+}
+
+.board-page .card-motion.traveling {
+  z-index: 4;
+}
+
 .board-page .document-card {
+  position: relative;
   display: block;
   width: 100%;
   text-align: left;
@@ -313,6 +328,10 @@
 .board-page .document-card:hover {
   box-shadow: 0 5px 14px #1d2b4112;
   transform: translateY(-2px);
+}
+
+.board-page .card-motion.traveling .document-card:hover {
+  transform: none;
 }
 
 .board-page .document-card-top {
@@ -388,6 +407,7 @@
 }
 
 .board-page .progress-track {
+  position: relative;
   height: 5px;
   background: #edf0f5;
   border-radius: 10px;
@@ -395,9 +415,53 @@
 }
 
 .board-page .progress-fill {
+  position: relative;
+  z-index: 1;
   height: 100%;
   border-radius: 10px;
   background: #718de1;
+  transition: width 0.35s ease;
+}
+
+.board-page .progress-shimmer-slot {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.board-page .progress-shimmer {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(113, 141, 225, 0.7), transparent);
+  background-size: 45% 100%;
+  background-repeat: no-repeat;
+  animation: progress-shimmer 1.2s linear infinite;
+}
+
+.board-page .stage-check {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.72);
+  border-radius: 8px;
+}
+
+.board-page .stage-check span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #55a17b;
+  color: #fff;
+  font-size: 14px;
+  animation: stage-check-in 400ms ease;
+}
+
+.board-page .document-card.attention {
+  animation: card-attention 450ms ease;
 }
 
 .board-page .document-card .error {
@@ -473,6 +537,35 @@
   height: 7px;
   background: #58ad7d;
   border-radius: 50%;
+}
+
+@keyframes progress-shimmer {
+  from { background-position: -40% 0; }
+  to { background-position: 140% 0; }
+}
+
+@keyframes stage-check-in {
+  0% { opacity: 0; transform: scale(0.6); }
+  45% { opacity: 1; transform: scale(1); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes card-attention {
+  0%, 100% { box-shadow: 0 2px 5px #1d2b4108; }
+  50% { box-shadow: 0 0 0 3px #e8b4b4; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-page .progress-fill,
+  .board-page .card-motion {
+    transition: none;
+  }
+
+  .board-page .progress-shimmer,
+  .board-page .stage-check span,
+  .board-page .document-card.attention {
+    animation: none;
+  }
 }
 
 @media (max-width: 1300px) {

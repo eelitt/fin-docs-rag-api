@@ -178,6 +178,7 @@ One adapter, one external system.
 | `eval/score.py` | Score routing, retrieval, grading, and answering separately. `by_path` is the final card by label and does not decide `ok` | Call a model |
 | `eval/run.py` | Load the golden file, call the pipeline, score, hand the summary to MLflow | Live inside the web process |
 | `eval/upload.py` | Score the upload phases for the Finnish fixtures. A miss in one phase stays. A non-zero count of answered-when-absent fails the suite | Call a model |
+| `eval/upload_live.py` | Run the upload golden against the configured model and index and write one MLflow run | Run during a user request |
 | `config.py` | Read the environment once into a settings object | Open an Azure client |
 | `composition.py` | Build settings, adapters, and the pipeline | Contain business rules |
 

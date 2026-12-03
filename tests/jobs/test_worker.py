@@ -401,6 +401,40 @@ def test_a_dead_letter_fails_the_job_on_that_stage():
     assert world.jobs.stage_rows[uploaded.json()["id"], "queued"].status == "failed"
 
 
+def _failure_lines(caplog) -> list[dict]:
+    lines = []
+    for record in caplog.records:
+        if record.name != "fin_docs_rag.worker":
+            continue
+        text = record.getMessage()
+        if text.startswith("{"):
+            lines.append(json.loads(text))
+    return lines
+
+
+def test_a_failed_stage_writes_one_failure_line(caplog):
+    caplog.set_level(logging.INFO, logger="fin_docs_rag.worker")
+    world = _world(MemoryIndex(always_fail=True))
+    _post(world)
+    handle(Delivery(world.queue.sent[0]), world.deps)
+    job = world.jobs.get(world.queue.sent[0])
+    assert _failure_lines(caplog) == [
+        {"trace_id": job.trace_id, "job_id": job.id, "kind": "search", "status": "failed"}
+    ]
+    assert "public synthetic" not in caplog.text
+
+
+def test_a_dead_letter_writes_the_stage_name(caplog):
+    caplog.set_level(logging.INFO, logger="fin_docs_rag.worker")
+    world = _world()
+    _post(world)
+    job = world.jobs.get(world.queue.sent[0])
+    handle(Delivery(job.id, delivery_count=10, dead=True), world.deps)
+    assert _failure_lines(caplog) == [
+        {"trace_id": job.trace_id, "job_id": job.id, "kind": "queued", "status": "failed"}
+    ]
+
+
 def test_the_worker_log_shares_the_enqueue_trace(caplog):
     caplog.set_level(logging.INFO, logger="fin_docs_rag.worker")
     world = _world()

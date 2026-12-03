@@ -1,6 +1,8 @@
 // Teardown, before 24 December 2026: delete Basic search, Postgres, and Service Bus,
-// put the public shelf back on the Free search service, and re-ingest it.
+// point ca-fin-docs-rag back at the Free search service, and re-ingest the shelf.
 // Private uploads end with that deletion. Basic search is about $74 a month while it exists.
+// psql-fin-docs-rag already exists. This file does not create it and does not set its admin password.
+// When containerImage is set, this file points ca-fin-docs-rag at Basic search, Postgres, and Service Bus.
 // This file does not create an Entra tenant, a sign-up flow, a redirect URL, or SMS.
 // It is not deployed by infra/main.bicep. Do not deploy it until the human asks.
 
@@ -16,11 +18,12 @@ param appInsightsName string = 'appi-fin-docs-rag'
 param webIdentityName string = 'id-fin-docs-rag-web'
 param workerIdentityName string = 'id-fin-docs-rag-worker'
 param workerAppName string = 'ca-fin-docs-rag-worker'
+param webAppName string = 'ca-fin-docs-rag'
 param searchName string = 'srch-fin-docs-rag-basic'
 param postgresName string = 'psql-fin-docs-rag'
 param postgresAdminLogin string = 'finadmin'
 @secure()
-@description('Postgres admin password. Supply at deploy. Do not commit it.')
+@description('Postgres admin password. Supply at deploy for the container secret. Do not commit it. This file does not set it on the server.')
 param postgresAdminPassword string
 param serviceBusName string = 'sb-fin-docs-rag'
 param queueName string = 'jobs'
@@ -88,28 +91,8 @@ resource search 'Microsoft.Search/searchServices@2024-06-01-preview' = {
   }
 }
 
-resource postgres 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = {
+resource postgres 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' existing = {
   name: postgresName
-  location: location
-  sku: {
-    name: 'Standard_B1ms'
-    tier: 'Burstable'
-  }
-  properties: {
-    version: '16'
-    administratorLogin: postgresAdminLogin
-    administratorLoginPassword: postgresAdminPassword
-    storage: {
-      storageSizeGB: 32
-    }
-    backup: {
-      backupRetentionDays: 7
-      geoRedundantBackup: 'Disabled'
-    }
-    highAvailability: {
-      mode: 'Disabled'
-    }
-  }
 }
 
 resource postgresDatabase 'Microsoft.DBforPostgreSQL/flexibleServers/databases@2024-08-01' = {
@@ -217,6 +200,16 @@ resource webServiceBusSender 'Microsoft.Authorization/roleAssignments@2022-04-01
   }
 }
 
+resource webUploadsContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(uploads.id, webIdentity.id, blobContributorRole)
+  scope: uploads
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', blobContributorRole)
+    principalId: webIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
 resource worker 'Microsoft.App/containerApps@2024-10-02-preview' = if (containerImage != '') {
   name: workerAppName
   location: location
@@ -295,6 +288,102 @@ resource worker 'Microsoft.App/containerApps@2024-10-02-preview' = if (container
     workerSearchContributor
     workerOpenAiUser
     workerServiceBusReceiver
+  ]
+}
+
+resource web 'Microsoft.App/containerApps@2024-03-01' = if (containerImage != '') {
+  name: webAppName
+  location: location
+  identity: {
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${webIdentity.id}': {}
+    }
+  }
+  properties: {
+    managedEnvironmentId: environment.id
+    configuration: {
+      activeRevisionsMode: 'Single'
+      ingress: {
+        external: true
+        targetPort: 8000
+        transport: 'auto'
+        allowInsecure: false
+      }
+      secrets: [
+        {
+          name: 'app-insights'
+          value: appInsights.properties.ConnectionString
+        }
+        {
+          name: 'postgres-password'
+          value: postgresAdminPassword
+        }
+      ]
+    }
+    template: {
+      containers: [
+        {
+          name: 'api'
+          image: containerImage
+          env: [
+            { name: 'AZURE_CLIENT_ID', value: webIdentity.properties.clientId }
+            { name: 'AZURE_OPENAI_ENDPOINT', value: 'https://${foundryName}.openai.azure.com/' }
+            { name: 'AZURE_OPENAI_CHAT_DEPLOYMENT', value: chatDeploymentName }
+            { name: 'AZURE_OPENAI_EMBEDDING_DEPLOYMENT', value: embeddingDeploymentName }
+            { name: 'AZURE_SEARCH_ENDPOINT', value: 'https://${searchName}.search.windows.net' }
+            { name: 'AZURE_STORAGE_ACCOUNT', value: storageName }
+            { name: 'AZURE_STORAGE_CONTAINER', value: shelfContainerName }
+            { name: 'AZURE_STORAGE_UPLOADS_CONTAINER', value: uploadsContainerName }
+            { name: 'AZURE_SERVICEBUS_NAMESPACE', value: serviceBusName }
+            { name: 'AZURE_SERVICEBUS_QUEUE', value: queueName }
+            { name: 'POSTGRES_HOST', value: postgres.properties.fullyQualifiedDomainName }
+            { name: 'POSTGRES_DATABASE', value: postgresDatabase.name }
+            { name: 'POSTGRES_USER', value: postgresAdminLogin }
+            { name: 'POSTGRES_PASSWORD', secretRef: 'postgres-password' }
+            { name: 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT', value: 'false' }
+            { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', secretRef: 'app-insights' }
+          ]
+          resources: {
+            cpu: json('0.5')
+            memory: '1Gi'
+          }
+          probes: [
+            {
+              type: 'Liveness'
+              httpGet: {
+                path: '/health'
+                port: 8000
+                scheme: 'HTTP'
+              }
+              initialDelaySeconds: 10
+              periodSeconds: 30
+              failureThreshold: 3
+            }
+            {
+              type: 'Readiness'
+              httpGet: {
+                path: '/ready'
+                port: 8000
+                scheme: 'HTTP'
+              }
+              initialDelaySeconds: 10
+              periodSeconds: 30
+              failureThreshold: 3
+            }
+          ]
+        }
+      ]
+      scale: {
+        minReplicas: 0
+        maxReplicas: 1
+      }
+    }
+  }
+  dependsOn: [
+    webSearchReader
+    webServiceBusSender
+    webUploadsContributor
   ]
 }
 

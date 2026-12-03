@@ -12,3 +12,17 @@ jobs:
           python-version: "3.12"
       - run: uv run python scripts/download_sources.py
       - run: uv run pytest
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan Python dependencies
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work aquasec/trivy:0.77.0 fs --scanners vuln --include-dev-deps --format json --output python-deps.json uv.lock
+          python3 scripts/scan_report.py python-deps.json
+      - name: Build the image
+        run: docker build --tag fin-docs-rag:scan .
+      - name: Scan the image
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/work" -w /work aquasec/trivy:0.77.0 image --scanners vuln --format json --output image.json fin-docs-rag:scan
+          python3 scripts/scan_report.py image.json

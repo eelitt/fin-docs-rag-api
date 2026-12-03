@@ -1,6 +1,6 @@
 # Implementation
 
-Updated: 2026-12-02
+Updated: 2026-12-03
 
 This is the procedure for building the system in `proposal.md`. Do not start a stage until the human names it. Finish that stage and stop. Do not start the next one in the same change.
 
@@ -239,7 +239,7 @@ Do not run the live model in this stage.
 
 The shelf file cannot see two copies of one fund. This stage adds that case to the upload suite, and it records the rank the shelf scorer already computes. The pass rule stays an empty failure list. Do not add a larger question set, Precision@K, MRR, or a model judge. CI stays on fakes and spends no tokens.
 
-Stop before writing the PDFs. The two dates, the two ongoing-cost quotes, and the question are not named. They are an open item. Do not invent them.
+Named 2026-12-03. The dates are `15.6.2025` and `15.6.2026`. Ongoing cost is `0,40 %` on the earlier date and `0,55 %` on the later date. Both copies print `Sijoitusrahasto Testirahasto Kaksi (A)` and `FI0001000002`. The question with both documents in scope is `Mikä on juokseva kulu 15.6.2025 päivätyssä avaintietoasiakirjassa?`.
 
 When they are named, add one upload fixture with two committed synthetic PDFs and one owner. Both print the same ISIN and the same product name. The KID dates differ. `ongoing_charge` differs, and the quotes are the ones the human named. The pair does not repeat the S10.1 leaf table. `data/pdfs` stays uncommitted. The shelf suite does not gain this pair. The public shelf stays one document per ISIN.
 
@@ -261,9 +261,13 @@ Do not run the live model in this stage.
 
 Run only after the human asks to deploy and to spend model tokens.
 
-Deploy from the S2 Bicep. Run the shelf suite live once and the upload suite live once. A prompt change is not done until the manual MLflow run for the suite that uses that prompt is stored. One live sample is the rule.
+Deploy `infra/upload.bicep` on its own, with the image set. That creates Basic search and Service Bus, starts the worker, and points `ca-fin-docs-rag` at Basic search, Postgres, and Service Bus. Do not add the file to `main.bicep`. Do not push `main` to switch this on. A push to `main` only replaces the image and leaves the app on Free search.
 
-Write the cost of Basic search, Postgres, and Service Bus next to the teardown date. Before 24 December 2026, remove those resources, put the public shelf back on the Free search service, and re-ingest it. Private uploads end with that removal.
+Re-ingest the shelf onto Basic, then point the workflow's `AZURE_SEARCH_*` secrets at that endpoint, then dispatch `live-eval` once on the commit that contains this code. `eval-run` is the shelf suite. `eval-upload` is the upload suite. It calls `run_document` in-process with the real model and index, refuses a dirty git tree, and deletes the fixture documents from the index when the run ends. The suites do not post to the public URL, so the 20-request limit is not part of the sample. The public site and the worker are the running path beside that sample.
+
+A prompt change is not done until the manual MLflow run for the suite that uses that prompt is stored. One live sample is the rule. A red run stays stored. Do not dispatch again to turn it green.
+
+Write the cost of Basic search, Postgres, and Service Bus next to the teardown date. Before 24 December 2026, delete Basic search, Postgres, and Service Bus, point `ca-fin-docs-rag` back at the Free search service, and re-ingest the shelf. Private uploads end with that removal. Entra stays the setup step named in S3.
 
 Done when both MLflow runs are stored, the shelf run includes the pin-rank rows from S10.2, and the teardown list names each resource and the re-ingest.
 

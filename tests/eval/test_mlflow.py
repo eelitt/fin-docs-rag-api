@@ -15,6 +15,7 @@ def test_log_run_records_the_hit_rate(tmp_path, monkeypatch):
         "k": 8,
         "items": 1,
         "hit_rate_at_k": 1.0,
+        "pin_ranks": [{"id": "ongoing", "rank": 1}, {"id": "missing", "rank": "absent"}],
         "failures": [],
         "phases": {
             "routing": {"passed": 1, "items": 1, "failures": []},
@@ -27,6 +28,9 @@ def test_log_run_records_the_hit_rate(tmp_path, monkeypatch):
     mlflow.set_tracking_uri(tmp_path.as_uri())
     runs = mlflow.search_runs(experiment_names=["fin-docs-rag"])
     assert runs.iloc[0]["metrics.hit_rate_at_k"] == 1
+    client = MlflowClient()
+    path = client.download_artifacts(runs.iloc[0]["run_id"], "pin_ranks.json")
+    assert json.loads(Path(path).read_text(encoding="utf-8")) == report["pin_ranks"]
     assert runs.iloc[0]["metrics.routing_passed"] == 1
     assert runs.iloc[0]["metrics.retrieval_passed"] == 1
     assert runs.iloc[0]["metrics.grading_passed"] == 1

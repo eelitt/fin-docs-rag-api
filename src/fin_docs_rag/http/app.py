@@ -25,6 +25,7 @@ _SCOPES = {"document", "owned", "owned_and_public"}
 _PRIVATE_TRACE = {"route", "kept", "draft"}
 _LIMIT = 20
 _WINDOW_S = 600
+_DEPENDENCY_KINDS = frozenset({"search", "timeout", "schema", "unavailable"})
 logger = logging.getLogger(__name__)
 _AUTO = object()
 _PAGE = """<!doctype html>
@@ -130,6 +131,7 @@ def create_app(
             answer = ask(envelope)
         except DependencyFailure as error:
             _record(record, error)
+            _dependency_line(envelope.request_id, error)
             return JSONResponse(
                 status_code=503,
                 content={"error": "unavailable", "request_id": envelope.request_id},
@@ -406,6 +408,19 @@ def _public_trace(trace: dict) -> dict:
 def _record(write_trace: Callable[[dict], None], error: DependencyFailure) -> None:
     if error.trace is not None:
         write_trace(_public_trace(error.trace))
+
+
+def _dependency_line(request_id: str, error: DependencyFailure) -> None:
+    kind = str(error)
+    if kind not in _DEPENDENCY_KINDS:
+        kind = "unavailable"
+    logger.info(
+        "%s",
+        json.dumps(
+            {"request_id": request_id, "kind": kind, "status": "unavailable"},
+            ensure_ascii=False,
+        ),
+    )
 
 
 def _built_page() -> Path | None:

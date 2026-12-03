@@ -1,6 +1,6 @@
 # Handoff
 
-Updated: 2026-12-02
+Updated: 2026-12-03
 
 `docs/prep-board/proposal.md` is what to build. `implementation.md` is the stage procedure and how to run it on this machine. `open-questions.md` is what is not decided. Numbered docs describe what is running. Do not edit them to match the plan. Update a numbered doc only when a change makes one of its sentences false. Update Now only when the running image or the live behavior changes.
 
@@ -20,6 +20,6 @@ Postgres `psql-fin-docs-rag` in `rg-fin-docs-rag` already exists. Database `fin_
 
 Branch `feature/agentic-document-process`. S0–S10.1 are in the working tree and are not committed. Do not repeat a finished stage.
 
-Next is S10.2. S11 stays after S10.2, and only after the human asks to deploy and to spend model tokens. The two KID dates for S10.2 are not named yet.
+S10.2 is in the working tree. Next is S11, and only after the human asks to deploy and to spend model tokens.
 
-Pytest on 2026-12-02: 139 passed, 1 skipped. The skip is the search integration test.
+Pytest on 2026-12-03: 146 passed, 1 skipped. The skip is the search integration test.

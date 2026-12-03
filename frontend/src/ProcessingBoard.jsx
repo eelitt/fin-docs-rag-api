@@ -1,13 +1,15 @@
 import { useRef } from "react";
 import { DocumentPanel } from "./DocumentPanel";
-import { isMoving } from "./fields";
+import { barWidth, isMoving, progressPercent, shimmerBand } from "./fields";
 import { COLUMNS } from "./labels";
+import { useBoardMotion } from "./useBoardMotion";
 import "./ProcessingBoard.css";
 
 const ACCENTS = ["#DCE9F9", "#E8E2F8", "#F8EBD9", "#DDF0E9", "#E4E9FB", "#EFE5FA", "#DDF0EA", "#E0F0E5"];
 
 export function ProcessingBoard({ documents, selected, onSelect, onUpload, uploadError }) {
   const fileRef = useRef(null);
+  const motion = useBoardMotion(documents);
   const inProgress = documents.filter(isMoving).length;
   const completed = documents.filter((item) => item.status === "completed").length;
   const attention = documents.filter((item) => item.status === "failed").length;
@@ -75,7 +77,7 @@ export function ProcessingBoard({ documents, selected, onSelect, onUpload, uploa
         </div>
         <div className="kanban-board">
           {COLUMNS.map(([id, title, subtitle, color]) => {
-            const cards = documents.filter((item) => item.column === id);
+            const cards = documents.filter((item) => motion.columnOf(item) === id);
             return (
               <section key={id} className="kanban-column">
                 <div className="column-heading">
@@ -88,7 +90,15 @@ export function ProcessingBoard({ documents, selected, onSelect, onUpload, uploa
                 </div>
                 <div className="column-cards">
                   {cards.map((item, index) => (
-                    <DocumentCard key={item.id} document={item} accent={ACCENTS[index % ACCENTS.length]} onOpen={() => onSelect(item.id)} />
+                    <DocumentCard
+                      key={item.id}
+                      document={item}
+                      shownColumn={motion.columnOf(item)}
+                      accent={ACCENTS[index % ACCENTS.length]}
+                      phase={motion.phaseOf(item)}
+                      nodeRef={motion.bindCard(item.id)}
+                      onOpen={() => onSelect(item.id)}
+                    />
                   ))}
                   <button type="button" className="add-card-placeholder" onClick={openPicker}>
                     <span>+</span>
@@ -124,10 +134,13 @@ function StatCard({ label, value, description, icon, tone }) {
   );
 }
 
-function DocumentCard({ document, accent, onOpen }) {
-  const percent = cardPercent(document);
+function DocumentCard({ document, shownColumn, accent, onOpen, phase, nodeRef }) {
+  const percent = progressPercent(document);
+  const width = barWidth(document);
+  const shimmer = isMoving(document) && phase !== "success" && phase !== "travel";
   return (
-    <button type="button" className="document-card" onClick={onOpen}>
+    <div ref={nodeRef} className={`card-motion${phase === "travel" ? " traveling" : ""}`}>
+    <button type="button" className={`document-card${phase === "pulse" ? " attention" : ""}`} onClick={onOpen}>
       <div className="document-card-top">
         <div className="document-file-icon" style={{ background: accent }}>
           <span>PDF</span>
@@ -142,47 +155,49 @@ function DocumentCard({ document, accent, onOpen }) {
       </div>
       <div className="card-divider" />
       <div className="progress-heading">
-        <span>{cardStatus(document)}</span>
+        <span aria-live="polite">{cardStatus(document, shownColumn)}</span>
         {percent == null ? null : <strong>{percent}%</strong>}
       </div>
-      {percent == null ? null : (
-        <div className="progress-track">
-          <div className="progress-fill" style={{ width: `${percent}%` }} />
-        </div>
-      )}
+      <div className="progress-track">
+        <div className="progress-fill" style={{ width: `${width}%` }} />
+        {shimmer ? (
+          <span className="progress-shimmer-slot" style={shimmerBand(document)}>
+            <span className="progress-shimmer" />
+          </span>
+        ) : null}
+      </div>
       {document.error ? <p className="error">{document.error}</p> : null}
       <div className="document-footer">
         <div className="agent-indicator">
           <span className="agent-dot" />
-          <span>{cardFooter(document)}</span>
+          <span>{cardFooter(document, shownColumn)}</span>
         </div>
         <div className="document-initials" style={{ background: accent }}>
           {initials(document.name)}
         </div>
       </div>
+      {phase === "success" ? (
+        <span className="stage-check" aria-hidden="true">
+          <span>✓</span>
+        </span>
+      ) : null}
     </button>
+    </div>
   );
 }
 
-function cardPercent(document) {
-  if (document.status === "completed") return 100;
-  if (typeof document.progress === "number") return Math.round(document.progress * 100);
-  if (document.status === "uploaded" || document.status === "queued") return 0;
-  return null;
-}
-
-function cardStatus(document) {
+function cardStatus(document, shownColumn) {
   if (document.status === "failed") return "Failed";
-  if (document.status === "completed") return "Report ready";
-  if (document.status === "uploaded" || document.status === "queued") return "Queued";
-  const column = COLUMNS.find(([id]) => id === document.column);
+  if (shownColumn === "Completed") return "Report ready";
+  if (shownColumn === "Uploaded") return "Queued";
+  const column = COLUMNS.find(([id]) => id === shownColumn);
   return column?.[1] || document.operation || "In progress";
 }
 
-function cardFooter(document) {
-  if (document.status === "completed") return "Processing complete";
+function cardFooter(document, shownColumn) {
+  if (shownColumn === "Completed") return "Processing complete";
   if (document.status === "failed") return "Needs attention";
-  if (document.status === "uploaded" || document.status === "queued") return "Waiting in queue";
+  if (shownColumn === "Uploaded") return "Waiting in queue";
   return "AI pipeline active";
 }
 

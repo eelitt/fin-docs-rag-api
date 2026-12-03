@@ -1042,5 +1042,46 @@
         }
       ]
     }
-  ]
+  ],
+  "two_dates": {
+    "id": "two-dates",
+    "product_name": "Sijoitusrahasto Testirahasto Kaksi (A)",
+    "isin": "FI0001000002",
+    "documents": [
+      {
+        "id": "two-dates-2025",
+        "file": "two-dates-2025.pdf",
+        "date": "15.6.2025",
+        "quote": "0,40 %",
+        "number": 0.4
+      },
+      {
+        "id": "two-dates-2026",
+        "file": "two-dates-2026.pdf",
+        "date": "15.6.2026",
+        "quote": "0,55 %",
+        "number": 0.55
+      }
+    ],
+    "questions": [
+      {
+        "id": "two-dates-both",
+        "question": "Mikä on juokseva kulu 15.6.2025 päivätyssä avaintietoasiakirjassa?",
+        "scope": "owned",
+        "source": "two-dates-2025",
+        "quote": "0,40 %",
+        "other": "0,55 %",
+        "section": "costs"
+      },
+      {
+        "id": "two-dates-one",
+        "question": "Mikä on juokseva kulu?",
+        "scope": "document",
+        "source": "two-dates-2026",
+        "quote": "0,55 %",
+        "other": "0,40 %",
+        "section": "costs"
+      }
+    ]
+  }
 }

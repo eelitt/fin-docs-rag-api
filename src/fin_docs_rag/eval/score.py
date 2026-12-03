@@ -40,6 +40,7 @@ def summarize(items: list[dict], answers: list[Answer], sheet: dict, k: int, ver
     hits = 0
     named = 0
     misses = []
+    pin_ranks = []
     routing_failures = []
     retrieval_failures = []
     grading_failures = []
@@ -75,6 +76,7 @@ def summarize(items: list[dict], answers: list[Answer], sheet: dict, k: int, ver
             hits += int(hit)
             if not hit:
                 misses.append(item["id"])
+            pin_ranks.append({"id": item["id"], "rank": _pin_rank(item["chunk_id"], answer)})
     phases = {
         "routing": _phase(len(items), routing_failures),
         "retrieval": _phase(retrieval_items, retrieval_failures),
@@ -90,6 +92,7 @@ def summarize(items: list[dict], answers: list[Answer], sheet: dict, k: int, ver
         "by_path": by_path,
         "phases": phases,
         "hit_rate_at_k": rate,
+        "pin_ranks": pin_ranks,
         "hits": hits,
         "hit_items": named,
         "retrieval_misses": misses,
@@ -180,6 +183,13 @@ def _routing(item: dict, answer: Answer) -> list[str]:
 
 def _miss(name: str, got, expected) -> str:
     return f"{name} is {got!r}, expected {expected!r}"
+
+
+def _pin_rank(chunk_id: str, answer: Answer):
+    ids = list(answer.trace.get("chunk_ids") or [])
+    if chunk_id not in ids:
+        return "absent"
+    return ids.index(chunk_id) + 1
 
 
 def _retrieval(item: dict, answer: Answer, k: int) -> list[str]:
