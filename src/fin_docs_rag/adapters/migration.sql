@@ -1,0 +1,86 @@
+CREATE TABLE IF NOT EXISTS users (
+    subject text PRIMARY KEY,
+    email text NOT NULL,
+    created timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS documents (
+    id text PRIMARY KEY,
+    owner text NOT NULL,
+    name text NOT NULL,
+    blob_location text NOT NULL,
+    type text NOT NULL,
+    size integer NOT NULL,
+    predefined boolean NOT NULL,
+    status text NOT NULL,
+    stage text NOT NULL,
+    created timestamptz NOT NULL,
+    updated timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS jobs (
+    id text PRIMARY KEY,
+    document_id text NOT NULL,
+    type text NOT NULL,
+    status text NOT NULL,
+    retry_count integer NOT NULL,
+    created timestamptz NOT NULL,
+    updated timestamptz NOT NULL,
+    error_code text NOT NULL,
+    error_message text NOT NULL,
+    owner text NOT NULL,
+    trace_id text NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS stages (
+    document_id text NOT NULL,
+    name text NOT NULL,
+    status text NOT NULL,
+    measured_progress double precision,
+    created timestamptz NOT NULL,
+    updated timestamptz NOT NULL,
+    PRIMARY KEY (document_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS events (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    document_id text NOT NULL,
+    stage text NOT NULL,
+    previous_status text NOT NULL,
+    new_status text NOT NULL,
+    message text NOT NULL,
+    time timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS analyses (
+    document_id text NOT NULL,
+    version integer NOT NULL,
+    status text NOT NULL,
+    structured_result jsonb NOT NULL,
+    time timestamptz NOT NULL,
+    PRIMARY KEY (document_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS reports (
+    document_id text NOT NULL,
+    analysis_version integer NOT NULL,
+    blob_location text NOT NULL,
+    version integer NOT NULL,
+    time timestamptz NOT NULL,
+    PRIMARY KEY (document_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS role_calls (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    job_id text NOT NULL,
+    role text NOT NULL,
+    prompt_version text NOT NULL,
+    tokens integer NOT NULL,
+    evidence_ids text[] NOT NULL,
+    status text NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS scorer_copies (
+    job_id text PRIMARY KEY,
+    copy jsonb NOT NULL
+);

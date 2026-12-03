@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 
 from fastapi.testclient import TestClient
 
+from fin_docs_rag.domain.jobs import mark_queued
 from fin_docs_rag.domain.models import Answer
 from fin_docs_rag.domain.records import Analysis, Document, Job, Report, Stage, User, document_for_caller
 from fin_docs_rag.http.app import create_app
@@ -89,8 +90,18 @@ class MemoryJobs:
     def for_document(self, document_id: str) -> list[Job]:
         return [job for job in self.jobs.values() if job.document_id == document_id]
 
-    def claim(self, job_id: str, worker_id: str, now: datetime) -> Job | None:
+    def claim(self, job_id: str, worker_id: str, now: datetime, redelivered: bool = False) -> Job | None:
         return None
+
+    def queue_if_unclaimed(self, job_id: str, now: datetime) -> Job | None:
+        current = self.jobs.get(job_id)
+        if current is None:
+            return None
+        updated = mark_queued(current, now)
+        if updated is None:
+            return None
+        self.jobs[job_id] = updated
+        return updated
 
     def stages(self, document_id: str) -> list[Stage]:
         return [stage for (doc_id, _name), stage in self.stage_rows.items() if doc_id == document_id]

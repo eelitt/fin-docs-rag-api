@@ -88,7 +88,9 @@ class JobStore(Protocol):
 
     def for_document(self, document_id: str) -> list[Job]: ...
 
-    def claim(self, job_id: str, worker_id: str, now: datetime) -> Job | None: ...
+    def claim(self, job_id: str, worker_id: str, now: datetime, redelivered: bool = False) -> Job | None: ...
+
+    def queue_if_unclaimed(self, job_id: str, now: datetime) -> Job | None: ...
 
     def stages(self, document_id: str) -> list[Stage]: ...
 
@@ -126,5 +128,5 @@ class Index(Protocol):
 @dataclass(frozen=True)
 class Delivery:
     job_id: str
-    delivery_count: int = 1
+    delivery_count: int = 0
     dead: bool = False

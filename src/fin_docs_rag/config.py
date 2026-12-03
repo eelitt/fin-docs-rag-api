@@ -21,6 +21,13 @@ class Settings:
     key_vault_url: str
     app_insights_connection_string: str
     index_name: str = "chunks"
+    postgres_host: str = ""
+    postgres_database: str = ""
+    postgres_user: str = ""
+    postgres_password: str = ""
+    servicebus_namespace: str = ""
+    servicebus_queue: str = ""
+    uploads_container: str = ""
 
 
 def load_env_file(path: Path) -> None:
@@ -53,4 +60,11 @@ def settings_from_env() -> Settings:
         storage_key=os.environ.get("AZURE_STORAGE_KEY", "").strip(),
         key_vault_url=os.environ.get("AZURE_KEY_VAULT_URL", "").strip(),
         app_insights_connection_string=os.environ.get("APPLICATIONINSIGHTS_CONNECTION_STRING", "").strip(),
+        postgres_host=os.environ.get("POSTGRES_HOST", "").strip(),
+        postgres_database=os.environ.get("POSTGRES_DATABASE", "").strip(),
+        postgres_user=os.environ.get("POSTGRES_USER", "").strip(),
+        postgres_password=os.environ.get("POSTGRES_PASSWORD", "").strip(),
+        servicebus_namespace=os.environ.get("AZURE_SERVICEBUS_NAMESPACE", "").strip(),
+        servicebus_queue=os.environ.get("AZURE_SERVICEBUS_QUEUE", "").strip(),
+        uploads_container=os.environ.get("AZURE_STORAGE_UPLOADS_CONTAINER", "").strip(),
     )

@@ -1,6 +1,6 @@
 # Code architecture
 
-Updated: 2026-12-02
+Updated: 2026-12-03
 
 How the Python code is split. Product behavior is in `02-product.md`. The model path is in `06-ai-architecture.md`. This file is the module map. Each module has one reason to change.
 
@@ -44,6 +44,7 @@ src/fin_docs_rag/
     jobs.py
   ports.py
   worker.py
+  worker_process.py
   steps/
     route.py
     retrieve.py
@@ -56,6 +57,8 @@ src/fin_docs_rag/
     openai_embed.py
     search.py
     blob_store.py
+    postgres.py
+    service_bus.py
     prompts.py
     telemetry.py
     mlflow_log.py
@@ -160,6 +163,8 @@ One adapter, one external system.
 | `adapters/openai_embed.py` | `text-embedding-3-small` | Index vectors |
 | `adapters/search.py` | Index create and hybrid query. `content` and `source_title` use the `fi.microsoft` analyzer. A stored title that is not searchable is deleted and created again on the next ingest | Embed, or grade |
 | `adapters/blob_store.py` | Upload original PDFs and `sheet.json` to the private `documents` container, and read `sheet.json` back | Parse a PDF, or verify a cell |
+| `adapters/postgres.py` | The user, document, and job rows, including stages, analyses, reports, role calls, and the scorer copy. `claim` is one conditional update. The migration runs when the connection opens. A role row stores the role, the prompt version, the tokens, the evidence ids, and the status | Store the prompt, the completion, or chunk text |
+| `adapters/service_bus.py` | The Service Bus client. The port stays `send` and `renew`. The worker receives, completes, and abandons on this client | Choose the next stage |
 | `adapters/prompts.py` | Read `prompts/` by id | Edit wording in code |
 | `adapters/telemetry.py` | Send the spans from `trace.py` to Application Insights, with GenAI content capture off | Add prompt text, completion text, or the raw envelope |
 | `adapters/mlflow_log.py` | Write one shelf eval run, or one upload eval run with the git SHA, prompt hashes, deployment, model version, golden hash, chunker version, phase counts, tokens per role, and a miss artifact | Run during a user request |
@@ -171,6 +176,7 @@ One adapter, one external system.
 | `mcp_server.py` | Local stdio MCP server. Tools `retrieve` and `compare_sentence` call `steps/retrieve.py` and `domain/calculate.py`. `compare_sentence` reads the stored sheet and fills the template. `main` builds the adapters through `composition.py` | Mount a route on the public app, accept an expression, or run a second search query |
 | `http/app.py` | Serve `frontend/dist` at `GET /` when that build exists. Otherwise serve the short disclaimer page. `GET /sheet`, `GET /compare`, `POST /ask`, `GET /health`, `GET /ready`. The bodies and the `/ask` check order are in `02-product.md`. Assign `request_id` only after those checks pass. A caller other than `demo` is HTTP 401 in v1, with no secret header. Count only accepted `/ask` calls toward the process limit of 20 per 10 minutes. The next one is HTTP 429 and is not traced. Map an `Answer` to status 200 and a dependency failure to 503 `{ "error": "unavailable", "request_id": "…" }`, with the trace in the log only. Access logs omit the body. `POST /upload`, `DELETE /documents/{id}`, `GET /board`, and a document that is not on the shelf require a signed-in subject. `POST /upload` stores a PDF of at most 15 MB. A larger file, a non-PDF, a password-protected file, and a corrupt file are refused before a document row and before a job row. When a job store and a queue are provided, the handler writes the job, puts the job id on the queue, sets the document to `queued`, and returns. It does not run the worker and it does not call a model. Without those ports the document stays `uploaded`. Delete marks the owner's document `deleted`, then removes that PDF, its chunks, and its report. A shelf delete is refused. A deleted document is left off the board. The board and document responses include the stage, the operation, the start, the last update, the error when the document failed, and the report when one is stored. `POST /documents/{id}/retry` requeues that same failed job. `POST /documents/{id}/analysis` enqueues a new analysis when the document is completed. The page tells the person to upload a public or synthetic PDF. `GET /sheet`, `GET /compare`, and `POST /ask` with no `scope` stay open with no subject. `POST /ask` with `scope` requires that subject and searches only the scope in `domain/scope.py` | Call Azure from a route handler, branch on intent, build the sheet, log a body or a secret, treat the request limit as a spend cap, store a password, validate an Entra token, or run the upload worker inside the request |
 | `worker.py` | `enqueue_upload` writes the job and sends the job id. `enqueue_analysis` starts a finished document again at research and does not clear the index stage. `handle` claims the job, then `run_document` runs intake, parse, extraction assist, index, analysis, and report. A finished stage is skipped. A transient failure retries inside the stage, then the job stays failed. A second delivery does not start an owned job. The lock is renewed while a stage runs. A dead-lettered delivery fails the job. The worker log line carries the job id and the enqueue trace id. Uploaded PDFs are chunked as KID sections. The public trace has one root and one child per role call | Open Service Bus from this module, or run the assistant. The queue port is the bus. The role functions call the model |
+| `worker_process.py` | Receive one message, renew its lock, call `handle` once, and complete it. The worker container runs this instead of uvicorn | Serve HTTP |
 | `frontend/` | The Vite React page: public document board, comparison, follow-up, disclaimer, and the processing board after sign-in. Calls same-origin `/sheet`, `/compare`, `/ask`, `/board`, `/upload`, and the document routes | Contain a second copy of the refusal rules, call a model, or offer the original PDF |
 | `ingest/parse_pdf.py` | PDF bytes to pages of text, including table text in reading order | Chunk, embed, upload, or call Document Intelligence |
 | `ingest/upload_pdf.py` | Reject an upload that is over 15 MB, not a PDF, password-protected, or corrupt | Call a model, store a blob, or open a job |
@@ -180,7 +186,7 @@ One adapter, one external system.
 | `eval/upload.py` | Score the upload phases for the Finnish fixtures. A miss in one phase stays. A non-zero count of answered-when-absent fails the suite | Call a model |
 | `eval/upload_live.py` | Run the upload golden against the configured model and index and write one MLflow run | Run during a user request |
 | `config.py` | Read the environment once into a settings object | Open an Azure client |
-| `composition.py` | Build settings, adapters, and the pipeline | Contain business rules |
+| `composition.py` | Build settings, adapters, and the pipeline. When `POSTGRES_HOST` is set, pass the user store, the document store, the job store, and the queue into the app | Contain business rules |
 
 `GET /health` does not construct the chat client and does not call a port. `GET /ready` calls the blob and search ports. It does not call the model, and it does not import a vendor SDK.
 
@@ -192,10 +198,10 @@ One adapter, one external system.
 | `tests/steps/` | One step | A fake of the one port that step calls |
 | `tests/pipeline/` | The five question types in `02-product.md`, and a sheet-column question that does not call extract | Fake steps or fake ports, never Azure |
 | `tests/eval/` | The golden file on fakes, the path and refusal gate, the upload fixtures on fakes, and the MLflow logs | Fake ports, never Azure |
-| `tests/http/` | Status codes, the error object in `02-product.md`, a 400 that does not advance the rate limit, `question_too_long`, `GET /compare` for an ISIN that is not a row, `GET /sheet` making no model call, an envelope with a forbidden field returning 400 without a model call, a signed-in subject accepted on `POST /upload`, a missing subject rejected there, `GET /sheet` with no subject, a rejected upload with no job, a stored PDF, an owner delete, a refused shelf delete, a failed card's column, a retry of that job, a second analysis, and a later status read | The pipeline, the sheet, the blob, and the signed-in subject replaced with fakes. No model call |
-| `tests/jobs/` | A repeated index leaves one chunk set, a second delivery does not start an owned job, a deleted document stops the worker, a failed stage stays failed, a dead letter fails the job, the worker log shares the enqueue trace id, a stated field, a not-stated field, a not-extracted field, a summary sentence dropped because it is not a passed quote, a search past two extra searches, a second analysis that does not re-index, and intake and extraction assist making no model call | A fake queue, blob, index, search, and chat. No Azure |
+| `tests/jobs/` | A repeated index leaves one chunk set, a second delivery does not start an owned job, a deleted document stops the worker, a failed stage stays failed, a dead letter fails the job, the worker log shares the enqueue trace id, a stated field, a not-stated field, a not-extracted field, a summary sentence dropped because it is not a passed quote, a search past two extra searches, a second analysis that does not re-index, intake and extraction assist making no model call, and the worker process calling `handle` once for one message | A fake queue, blob, index, search, and chat. No Azure |
+| `tests/http/` | Status codes, the error object in `02-product.md`, a 400 that does not advance the rate limit, `question_too_long`, `GET /compare` for an ISIN that is not a row, `GET /sheet` making no model call, an envelope with a forbidden field returning 400 without a model call, a signed-in subject accepted on `POST /upload`, a missing subject rejected there, `GET /sheet` with no subject, a rejected upload with no job, a stored PDF, an owner delete, a refused shelf delete, a failed card's column, a retry of that job, a second analysis, a later status read, and `build_app` passing the stores only when `POSTGRES_HOST` is set | The pipeline, the sheet, the blob, and the signed-in subject replaced with fakes. No model call |
 | `tests/mcp/` | Tool names and schemas, one local client call, and the public app having no MCP route | Fake embedder, search, and sheet. Never Azure |
-| `tests/integration/` | Ingest and one live question | Azure credentials. Skipped when the credentials are absent |
+| `tests/integration/` | Ingest and one live question, and a second claim of an owned job changing no row | Azure credentials. Skipped when the credentials are absent |
 
 A test that needs two vendor services is an integration test. A unit test that imports `openai` or `azure` is in the wrong folder.
 

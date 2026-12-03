@@ -212,6 +212,6 @@ Nothing is open.
 - Intake and extraction assist stay in the order and do not call the model in this version. A later model call goes inside those functions. Seven names can still hide the loop if the other roles stop being one function.
 - A processing board can show ingest status and still leave a person with nothing they can use. The result has to help someone read a document. S10.1 widens the report past ongoing cost, risk indicator, and holding period. The quote check stays.
 - The ask limit is 20 accepted requests per 10 minutes, per replica. It is accepted as a demo limit and is not changed.
-- Postgres is new. The schema is the record list in `proposal.md`. There is no database in the repo to copy.
+- Postgres is the existing `psql-fin-docs-rag`. The schema is `src/fin_docs_rag/adapters/migration.sql`. This stage does not deploy it.
 - `proposal.md`, `implementation.md`, and `open-questions.md` are tracked. The mockups are not. Tracked product docs still describe the shelf. Do not edit those docs to match this plan until a stage makes a sentence in them false.
 - Public-shelf PDFs stay uncommitted. The license to redistribute them is unclear. User uploads are someone else's documents and do not belong in git.

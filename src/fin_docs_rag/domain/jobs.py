@@ -6,10 +6,12 @@ from fin_docs_rag.domain.records import Document, Job, Stage
 _RUNNABLE = {"queued", "failed"}
 
 
-def claim_job(job: Job, worker_id: str, now: datetime) -> Job | None:
-    if job.owner or job.status not in _RUNNABLE:
+def claim_job(job: Job, worker_id: str, now: datetime, redelivered: bool = False) -> Job | None:
+    fresh = not job.owner and job.status in _RUNNABLE
+    resumed = redelivered and job.status == "running"
+    if not fresh and not resumed:
         return None
-    retry_count = job.retry_count + 1 if job.status == "failed" else job.retry_count
+    retry_count = job.retry_count + 1 if job.status == "failed" or resumed else job.retry_count
     return replace(job, owner=worker_id, status="running", retry_count=retry_count, updated=now)
 
 
@@ -29,6 +31,12 @@ def requeue_job(job: Job, now: datetime) -> Job | None:
     if job.status != "failed":
         return None
     return replace(job, owner="", status="queued", error_code="", error_message="", updated=now)
+
+
+def mark_queued(job: Job, now: datetime) -> Job | None:
+    if job.owner or job.status != "failed":
+        return None
+    return replace(job, status="queued", error_code="", error_message="", updated=now)
 
 
 def stage_finished(stages: list[Stage], name: str) -> bool:

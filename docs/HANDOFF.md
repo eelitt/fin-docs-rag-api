@@ -18,8 +18,10 @@ Postgres `psql-fin-docs-rag` in `rg-fin-docs-rag` already exists. Database `fin_
 
 ## Stage
 
-Branch `feature/agentic-document-process`. S0–S10.1 are in the working tree and are not committed. Do not repeat a finished stage.
+Branch `feature/agentic-document-process`. S0–S10.3 are in the working tree and are not committed. Do not repeat a finished stage.
 
-S10.2 is in the working tree. Next is S11, and only after the human asks to deploy and to spend model tokens.
+Next is S11, and only after the human asks to deploy and to spend model tokens.
 
-Pytest on 2026-12-03: 146 passed, 1 skipped. The skip is the search integration test.
+The migration is applied on `fin_docs_rag`. Firewall rule `s10-3-dev` allows `88.148.223.158`. The live app is unchanged.
+
+Pytest on 2026-12-03: 153 passed, 2 skipped without `POSTGRES_HOST` and `AZURE_SEARCH_API_KEY`. The Postgres claim test passed against `psql-fin-docs-rag`.

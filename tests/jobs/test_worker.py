@@ -1,5 +1,7 @@
 import json
 import logging
+import threading
+import time
 from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -7,7 +9,7 @@ from types import SimpleNamespace
 import pymupdf
 from fastapi.testclient import TestClient
 
-from fin_docs_rag.domain.jobs import claim_job
+from fin_docs_rag.domain.jobs import claim_job, mark_queued
 from fin_docs_rag.domain.models import REPORT_FIELDS, Answer, Chunk
 from fin_docs_rag.domain.records import Document, User, document_for_caller
 from fin_docs_rag.domain.scope import chunk_index_key
@@ -85,15 +87,25 @@ class MemoryJobs:
     def for_document(self, document_id: str) -> list:
         return [job for job in self.jobs.values() if job.document_id == document_id]
 
-    def claim(self, job_id: str, worker_id: str, now: datetime):
+    def claim(self, job_id: str, worker_id: str, now: datetime, redelivered: bool = False):
         current = self.jobs.get(job_id)
         if current is None:
             return None
-        updated = claim_job(current, worker_id, now)
+        updated = claim_job(current, worker_id, now, redelivered)
         if updated is None:
             return None
         stored = self.jobs[job_id]
         if stored.status != current.status or stored.owner != current.owner:
+            return None
+        self.jobs[job_id] = updated
+        return updated
+
+    def queue_if_unclaimed(self, job_id: str, now: datetime):
+        current = self.jobs.get(job_id)
+        if current is None:
+            return None
+        updated = mark_queued(current, now)
+        if updated is None:
             return None
         self.jobs[job_id] = updated
         return updated
@@ -139,8 +151,11 @@ class MemoryQueue:
     def __init__(self) -> None:
         self.sent: list[str] = []
         self.renewed: list[str] = []
+        self.fail_send = False
 
     def send(self, job_id: str) -> None:
+        if self.fail_send:
+            raise RuntimeError("bus")
         self.sent.append(job_id)
 
     def renew(self, job_id: str) -> None:
@@ -387,6 +402,194 @@ def test_a_failed_stage_is_still_failed_after_the_handler_returns():
     assert world.jobs.get(job.id).status == "failed"
 
 
+def test_the_lock_is_renewed_during_a_stage(monkeypatch):
+    monkeypatch.setattr("fin_docs_rag.worker._RENEW_S", 0.01)
+    world = _world()
+    index = world.index
+    original = index.replace_document
+
+    def replace_document(doc_id, documents):
+        opened = len(world.queue.renewed)
+        deadline = time.monotonic() + 2
+        while len(world.queue.renewed) == opened:
+            if time.monotonic() > deadline:
+                raise AssertionError(opened)
+            time.sleep(0.005)
+        original(doc_id, documents)
+
+    index.replace_document = replace_document
+    _post(world)
+    handle(Delivery(world.queue.sent[0]), world.deps)
+    assert world.jobs.get(world.queue.sent[0]).status == "completed"
+
+
+def test_a_first_delivery_does_not_take_a_running_job():
+    world = _world()
+    _post(world)
+    job = world.jobs.get(world.queue.sent[0])
+    world.jobs.add(replace(job, status="running", owner="other"))
+    handle(Delivery(job.id), world.deps)
+    kept = world.jobs.get(job.id)
+    assert world.index.calls == 0
+    assert kept.owner == "other"
+    assert kept.status == "running"
+    assert kept.retry_count == job.retry_count
+
+
+def test_a_repeat_delivery_takes_a_running_job():
+    world = _world()
+    _post(world)
+    job = world.jobs.get(world.queue.sent[0])
+    world.jobs.add(replace(job, status="running", owner="other", retry_count=0))
+    handle(Delivery(job.id, delivery_count=1), world.deps)
+    taken = world.jobs.get(job.id)
+    assert world.index.calls > 0
+    assert taken.status == "completed"
+    assert taken.owner == ""
+    assert taken.retry_count == 1
+
+
+def test_the_last_delivery_fails_the_job_without_running():
+    world = _world()
+    uploaded = _post(world)
+    job = world.jobs.get(world.queue.sent[0])
+    handle(Delivery(job.id, delivery_count=9), world.deps)
+    failed = world.jobs.get(job.id)
+    assert world.index.calls == 0
+    assert failed.status == "failed"
+    assert failed.error_code == "dead_letter"
+    assert world.jobs.stage_rows[uploaded.json()["id"], "queued"].status == "failed"
+
+
+def test_a_delivery_before_the_last_still_runs():
+    world = _world()
+    _post(world)
+    job = world.jobs.get(world.queue.sent[0])
+    handle(Delivery(job.id, delivery_count=8), world.deps)
+    assert world.index.calls > 0
+    assert world.jobs.get(job.id).status == "completed"
+
+
+def test_a_failed_send_leaves_the_upload_failed():
+    world = _world()
+    world.queue.fail_send = True
+    uploaded = _post(world)
+    document_id = uploaded.json()["id"]
+    assert uploaded.json()["status"] == "failed"
+    job = world.jobs.for_document(document_id)[0]
+    assert job.status == "failed"
+    assert job.owner == ""
+    world.queue.fail_send = False
+    with TestClient(world.app) as client:
+        response = client.post(f"/documents/{document_id}/retry", headers=_HEADERS)
+    assert response.json()["status"] == "queued"
+    assert world.queue.sent == [job.id]
+
+
+def test_a_failed_retry_send_leaves_the_document_failed():
+    world = _world()
+    world.queue.fail_send = True
+    uploaded = _post(world)
+    document_id = uploaded.json()["id"]
+    with TestClient(world.app) as client:
+        response = client.post(f"/documents/{document_id}/retry", headers=_HEADERS)
+    assert response.json()["status"] == "failed"
+    assert world.queue.sent == []
+    assert world.jobs.for_document(document_id)[0].status == "failed"
+    assert world.docs.load(document_id).status == "failed"
+
+
+def test_a_failed_analysis_send_leaves_the_document_completed():
+    world = _world()
+    uploaded = _post(world)
+    document_id = uploaded.json()["id"]
+    handle(Delivery(world.queue.sent[0]), world.deps)
+    row = world.docs.load(document_id)
+    world.queue.fail_send = True
+    enqueue_analysis(row, world.jobs, world.queue, world.docs, WHEN, world.traces.append, "job-2", "trace-2")
+    assert world.docs.load(document_id).status == "completed"
+    assert world.jobs.stage_rows[document_id, "analysis"].status == "finished"
+    assert world.jobs.stage_rows[document_id, "report"].status == "finished"
+    failed = world.jobs.get("job-2")
+    assert failed.status == "failed"
+    assert failed.owner == ""
+
+
+def test_the_job_stays_failed_until_the_send_returns():
+    world = _world()
+    seen: dict = {}
+    original = world.queue.send
+
+    def send(job_id: str) -> None:
+        job = world.jobs.get(job_id)
+        row = world.docs.load(job.document_id)
+        seen["job"] = job.status
+        seen["owner"] = job.owner
+        seen["document"] = row.status
+        original(job_id)
+
+    world.queue.send = send
+    uploaded = _post(world)
+    assert seen == {"job": "failed", "owner": "", "document": "failed"}
+    assert uploaded.json()["status"] == "queued"
+    assert world.jobs.for_document(uploaded.json()["id"])[0].status == "queued"
+
+
+def test_a_worker_that_takes_the_job_during_send_keeps_it():
+    world = _world()
+    original = world.queue.send
+
+    def send(job_id: str) -> None:
+        original(job_id)
+        world.jobs.claim(job_id, "worker", WHEN)
+
+    world.queue.send = send
+    uploaded = _post(world)
+    document_id = uploaded.json()["id"]
+    job = world.jobs.for_document(document_id)[0]
+    assert job.status == "running"
+    assert job.owner == "worker"
+    assert uploaded.json()["status"] != "queued"
+    assert world.docs.load(document_id).status != "queued"
+
+
+def test_a_renew_finishes_before_the_next_receiver_call(monkeypatch):
+    monkeypatch.setattr("fin_docs_rag.worker._RENEW_S", 0.01)
+    world = _world()
+    state = {"active": 0, "max": 0}
+    lock = threading.Lock()
+    original = world.queue.renew
+
+    def renew(job_id: str) -> None:
+        with lock:
+            state["active"] += 1
+            state["max"] = max(state["max"], state["active"])
+        try:
+            time.sleep(0.05)
+            original(job_id)
+        finally:
+            with lock:
+                state["active"] -= 1
+
+    world.queue.renew = renew
+    index = world.index
+    replace = index.replace_document
+
+    def replace_document(doc_id, documents):
+        deadline = time.monotonic() + 2
+        while state["active"] == 0:
+            if time.monotonic() > deadline:
+                raise AssertionError("renew did not start")
+            time.sleep(0.005)
+        replace(doc_id, documents)
+
+    index.replace_document = replace_document
+    _post(world)
+    handle(Delivery(world.queue.sent[0]), world.deps)
+    assert state["max"] == 1
+    assert world.jobs.get(world.queue.sent[0]).status == "completed"
+
+
 def test_a_dead_letter_fails_the_job_on_that_stage():
     world = _world()
     uploaded = _post(world)
@@ -521,7 +724,7 @@ def test_a_second_analysis_does_not_reindex():
     indexed = world.index.calls
     searched = world.search.calls
     row = world.docs.load(document_id)
-    world.docs.add(enqueue_analysis(row, world.jobs, world.queue, WHEN, world.traces.append, "job-2", "trace-2"))
+    enqueue_analysis(row, world.jobs, world.queue, world.docs, WHEN, world.traces.append, "job-2", "trace-2")
     handle(Delivery("job-2"), world.deps)
     assert world.index.calls == indexed
     assert world.search.calls == searched + 1

@@ -1,0 +1,449 @@
+import threading
+from pathlib import Path
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+from fin_docs_rag.domain.records import (
+    Analysis,
+    Document,
+    Job,
+    Report,
+    RoleCall,
+    Stage,
+    User,
+    document_for_caller,
+)
+
+
+class Database:
+    def __init__(self, conn) -> None:
+        self.conn = conn
+        self._lock = threading.Lock()
+
+    def migrate(self) -> None:
+        sql = Path(__file__).with_name("migration.sql").read_text(encoding="utf-8")
+        with self._lock:
+            for statement in _statements(sql):
+                self.conn.execute(statement)
+            self.conn.commit()
+
+    def one(self, sql: str, params: tuple = ()) -> dict | None:
+        with self._lock:
+            row = self.conn.execute(sql, params).fetchone()
+            self.conn.commit()
+            return row
+
+    def many(self, sql: str, params: tuple = ()) -> list[dict]:
+        with self._lock:
+            rows = self.conn.execute(sql, params).fetchall()
+            self.conn.commit()
+            return rows
+
+    def run(self, sql: str, params: tuple = ()) -> None:
+        with self._lock:
+            self.conn.execute(sql, params)
+            self.conn.commit()
+
+
+class Stores:
+    def __init__(self, db: Database, users, documents, jobs) -> None:
+        self.db = db
+        self.users = users
+        self.documents = documents
+        self.jobs = jobs
+
+
+def connect_stores(host: str, database: str, user: str, password: str) -> Stores:
+    conn = psycopg.connect(
+        host=host,
+        dbname=database,
+        user=user,
+        password=password,
+        sslmode="require",
+        connect_timeout=10,
+        row_factory=dict_row,
+    )
+    db = Database(conn)
+    db.migrate()
+    return Stores(db, PostgresUsers(db), PostgresDocuments(db), PostgresJobs(db))
+
+
+class PostgresUsers:
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    def add(self, user: User) -> None:
+        self._db.run(
+            """
+            INSERT INTO users (subject, email, created)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (subject) DO UPDATE SET email = EXCLUDED.email, created = EXCLUDED.created
+            """,
+            (user.subject, user.email, user.created),
+        )
+
+    def get(self, subject: str) -> User | None:
+        row = self._db.one("SELECT subject, email, created FROM users WHERE subject = %s", (subject,))
+        if row is None:
+            return None
+        return User(row["subject"], row["email"], row["created"])
+
+
+class PostgresDocuments:
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    def add(self, document: Document) -> None:
+        self._db.run(
+            """
+            INSERT INTO documents (
+                id, owner, name, blob_location, type, size, predefined, status, stage, created, updated
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (id) DO UPDATE SET
+                owner = EXCLUDED.owner,
+                name = EXCLUDED.name,
+                blob_location = EXCLUDED.blob_location,
+                type = EXCLUDED.type,
+                size = EXCLUDED.size,
+                predefined = EXCLUDED.predefined,
+                status = EXCLUDED.status,
+                stage = EXCLUDED.stage,
+                created = EXCLUDED.created,
+                updated = EXCLUDED.updated
+            """,
+            _document_values(document),
+        )
+
+    def get(self, document_id: str, caller_id: str | None) -> Document | None:
+        found = self.load(document_id)
+        if found is None:
+            return None
+        return document_for_caller(found, caller_id)
+
+    def owned(self, caller_id: str) -> list[Document]:
+        rows = self._db.many(
+            """
+            SELECT id, owner, name, blob_location, type, size, predefined, status, stage, created, updated
+            FROM documents
+            WHERE owner = %s AND predefined = false
+            """,
+            (caller_id,),
+        )
+        return [_document(row) for row in rows]
+
+    def load(self, document_id: str) -> Document | None:
+        row = self._db.one(
+            """
+            SELECT id, owner, name, blob_location, type, size, predefined, status, stage, created, updated
+            FROM documents WHERE id = %s
+            """,
+            (document_id,),
+        )
+        if row is None:
+            return None
+        return _document(row)
+
+
+class PostgresJobs:
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    def add(self, job: Job) -> None:
+        self._db.run(
+            """
+            INSERT INTO jobs (
+                id, document_id, type, status, retry_count, created, updated,
+                error_code, error_message, owner, trace_id
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (id) DO UPDATE SET
+                document_id = EXCLUDED.document_id,
+                type = EXCLUDED.type,
+                status = EXCLUDED.status,
+                retry_count = EXCLUDED.retry_count,
+                created = EXCLUDED.created,
+                updated = EXCLUDED.updated,
+                error_code = EXCLUDED.error_code,
+                error_message = EXCLUDED.error_message,
+                owner = EXCLUDED.owner,
+                trace_id = EXCLUDED.trace_id
+            """,
+            (
+                job.id,
+                job.document_id,
+                job.type,
+                job.status,
+                job.retry_count,
+                job.created,
+                job.updated,
+                job.error_code,
+                job.error_message,
+                job.owner,
+                job.trace_id,
+            ),
+        )
+
+    def get(self, job_id: str) -> Job | None:
+        row = self._db.one(
+            """
+            SELECT id, document_id, type, status, retry_count, created, updated,
+                   error_code, error_message, owner, trace_id
+            FROM jobs WHERE id = %s
+            """,
+            (job_id,),
+        )
+        if row is None:
+            return None
+        return _job(row)
+
+    def for_document(self, document_id: str) -> list[Job]:
+        rows = self._db.many(
+            """
+            SELECT id, document_id, type, status, retry_count, created, updated,
+                   error_code, error_message, owner, trace_id
+            FROM jobs WHERE document_id = %s
+            """,
+            (document_id,),
+        )
+        return [_job(row) for row in rows]
+
+    def claim(self, job_id: str, worker_id: str, now, redelivered: bool = False) -> Job | None:
+        row = self._db.one(
+            """
+            UPDATE jobs
+            SET owner = %s,
+                status = 'running',
+                retry_count = CASE
+                    WHEN status IN ('failed', 'running') THEN retry_count + 1
+                    ELSE retry_count
+                END,
+                updated = %s
+            WHERE id = %s AND (
+                (owner = '' AND status IN ('queued', 'failed'))
+                OR (%s AND status = 'running')
+            )
+            RETURNING id, document_id, type, status, retry_count, created, updated,
+                      error_code, error_message, owner, trace_id
+            """,
+            (worker_id, now, job_id, redelivered),
+        )
+        if row is None:
+            return None
+        return _job(row)
+
+    def queue_if_unclaimed(self, job_id: str, now) -> Job | None:
+        row = self._db.one(
+            """
+            UPDATE jobs
+            SET status = 'queued',
+                error_code = '',
+                error_message = '',
+                updated = %s
+            WHERE id = %s AND status = 'failed' AND owner = ''
+            RETURNING id, document_id, type, status, retry_count, created, updated,
+                      error_code, error_message, owner, trace_id
+            """,
+            (now, job_id),
+        )
+        if row is None:
+            return None
+        return _job(row)
+
+    def stages(self, document_id: str) -> list:
+        rows = self._db.many(
+            """
+            SELECT document_id, name, status, measured_progress, created, updated
+            FROM stages WHERE document_id = %s
+            """,
+            (document_id,),
+        )
+        return [_stage(row) for row in rows]
+
+    def save_stage(self, stage) -> None:
+        self._db.run(
+            """
+            INSERT INTO stages (document_id, name, status, measured_progress, created, updated)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            ON CONFLICT (document_id, name) DO UPDATE SET
+                status = EXCLUDED.status,
+                measured_progress = EXCLUDED.measured_progress,
+                created = EXCLUDED.created,
+                updated = EXCLUDED.updated
+            """,
+            (
+                stage.document_id,
+                stage.name,
+                stage.status,
+                stage.measured_progress,
+                stage.created,
+                stage.updated,
+            ),
+        )
+
+    def drop_stages(self, document_id: str, names: tuple[str, ...]) -> None:
+        self._db.run(
+            "DELETE FROM stages WHERE document_id = %s AND name = ANY(%s)",
+            (document_id, list(names)),
+        )
+
+    def save_role(self, job_id: str, call: RoleCall) -> None:
+        self._db.run(
+            """
+            INSERT INTO role_calls (job_id, role, prompt_version, tokens, evidence_ids, status)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            """,
+            (job_id, call.role, call.prompt_version, call.tokens, list(call.evidence_ids), call.status),
+        )
+
+    def roles(self, job_id: str) -> list[RoleCall]:
+        rows = self._db.many(
+            """
+            SELECT role, prompt_version, tokens, evidence_ids, status
+            FROM role_calls WHERE job_id = %s ORDER BY id
+            """,
+            (job_id,),
+        )
+        return [
+            RoleCall(row["role"], row["prompt_version"], row["tokens"], tuple(row["evidence_ids"]), row["status"])
+            for row in rows
+        ]
+
+    def save_analysis(self, analysis: Analysis) -> None:
+        self._db.run(
+            """
+            INSERT INTO analyses (document_id, version, status, structured_result, time)
+            VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (document_id, version) DO UPDATE SET
+                status = EXCLUDED.status,
+                structured_result = EXCLUDED.structured_result,
+                time = EXCLUDED.time
+            """,
+            (
+                analysis.document_id,
+                analysis.version,
+                analysis.status,
+                Jsonb(analysis.structured_result),
+                analysis.time,
+            ),
+        )
+
+    def analyses(self, document_id: str) -> list[Analysis]:
+        rows = self._db.many(
+            """
+            SELECT document_id, version, status, structured_result, time
+            FROM analyses WHERE document_id = %s
+            """,
+            (document_id,),
+        )
+        return [
+            Analysis(row["document_id"], row["version"], row["status"], row["structured_result"], row["time"])
+            for row in rows
+        ]
+
+    def save_report(self, report: Report) -> None:
+        self._db.run(
+            """
+            INSERT INTO reports (document_id, analysis_version, blob_location, version, time)
+            VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (document_id, version) DO UPDATE SET
+                analysis_version = EXCLUDED.analysis_version,
+                blob_location = EXCLUDED.blob_location,
+                time = EXCLUDED.time
+            """,
+            (report.document_id, report.analysis_version, report.blob_location, report.version, report.time),
+        )
+
+    def reports(self, document_id: str) -> list[Report]:
+        rows = self._db.many(
+            """
+            SELECT document_id, analysis_version, blob_location, version, time
+            FROM reports WHERE document_id = %s
+            """,
+            (document_id,),
+        )
+        return [
+            Report(row["document_id"], row["analysis_version"], row["blob_location"], row["version"], row["time"])
+            for row in rows
+        ]
+
+    def save_scorer(self, job_id: str, copy: dict) -> None:
+        self._db.run(
+            """
+            INSERT INTO scorer_copies (job_id, copy)
+            VALUES (%s, %s)
+            ON CONFLICT (job_id) DO UPDATE SET copy = EXCLUDED.copy
+            """,
+            (job_id, Jsonb(copy)),
+        )
+
+    def scorer(self, job_id: str) -> dict | None:
+        row = self._db.one("SELECT copy FROM scorer_copies WHERE job_id = %s", (job_id,))
+        if row is None:
+            return None
+        return row["copy"]
+
+
+def _statements(sql: str) -> list[str]:
+    return [part.strip() for part in sql.split(";") if part.strip()]
+
+
+def _document_values(document: Document) -> tuple:
+    return (
+        document.id,
+        document.owner,
+        document.name,
+        document.blob_location,
+        document.type,
+        document.size,
+        document.predefined,
+        document.status,
+        document.stage,
+        document.created,
+        document.updated,
+    )
+
+
+def _document(row: dict) -> Document:
+    return Document(
+        id=row["id"],
+        owner=row["owner"],
+        name=row["name"],
+        blob_location=row["blob_location"],
+        type=row["type"],
+        size=row["size"],
+        predefined=row["predefined"],
+        status=row["status"],
+        stage=row["stage"],
+        created=row["created"],
+        updated=row["updated"],
+    )
+
+
+def _job(row: dict) -> Job:
+    return Job(
+        id=row["id"],
+        document_id=row["document_id"],
+        type=row["type"],
+        status=row["status"],
+        retry_count=row["retry_count"],
+        created=row["created"],
+        updated=row["updated"],
+        error_code=row["error_code"],
+        error_message=row["error_message"],
+        owner=row["owner"],
+        trace_id=row["trace_id"],
+    )
+
+
+def _stage(row: dict) -> Stage:
+    return Stage(
+        document_id=row["document_id"],
+        name=row["name"],
+        status=row["status"],
+        measured_progress=row["measured_progress"],
+        created=row["created"],
+        updated=row["updated"],
+    )

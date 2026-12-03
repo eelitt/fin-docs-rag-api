@@ -29,7 +29,7 @@ Do not add LangChain, LangGraph, LlamaIndex, Semantic Kernel, a graph runtime, a
 | S0 | A reuse note. No code. | |
 | S1 | Records, ports, fakes, ownership rules | S0 |
 | S2 | Bicep for the new resources. No deploy. No Entra tenant. | S1 |
-| S3 | Entra sign-in and the local user row | S1. A real tenant is a setup step before deploy. |
+| S3 | Fake signed-in subject and the local user row | S1. The live tenant is S12. |
 | S4 | Upload, reject, delete | S1, S3 |
 | S5 | Owner filter and chunk identity | S1 |
 | S6 | Queue, worker, index stage, retry | S4, S5 |
@@ -39,9 +39,13 @@ Do not add LangChain, LangGraph, LlamaIndex, Semantic Kernel, a graph runtime, a
 | S10 | The decided screens | S4, S6, S8 |
 | S10.1 | Wider KID fields and the upload golden figures | S7, S9, S10 |
 | S10.2 | Two KID dates, pin rank, failure log, and a dependency scan | S8, S9, S10.1 |
-| S11 | Live eval and the teardown note | S9, S10.2, and a deploy the human asked for |
+| S10.3 | Postgres stores, the queue sender, and the worker process | S6, S10.2 |
+| S11 | Live eval and the teardown note | S9, S10.3, and a deploy the human asked for |
+| S12 | Live Entra sign-in and the account menu | S11, and the tenant the human has created |
 
-S5 can be done before S4. S10 waits until the API it renders exists. S10.1 waits until S10 is in the tree. S10.2 waits until S10.1 is in the tree.
+S0–S10.3 are in the working tree. Do not repeat them. Read a finished stage only when the stage you were named tells you to. Next is S11. S11 waits until the human asks to deploy and to spend model tokens. S12 waits until S11 is done and the human names S12.
+
+S5 can be done before S4. S10 waits until the API it renders exists. S10.1 waits until S10 is in the tree. S10.2 waits until S10.1 is in the tree. S10.3 waits until S10.2 is in the tree. S11 waits until S10.3 is in the tree.
 
 ## S0. Read
 
@@ -257,18 +261,52 @@ Done when the wrong-date citation fails the fixture, every pinned shelf item has
 
 Do not run the live model in this stage.
 
+## S10.3. Stores and the worker process
+
+This is the first stage that opens a Postgres connection. The migration is in this change. `psql-fin-docs-rag` already exists. Do not create a server. Do not deploy. Do not set the admin password. CI does not start Postgres and does not spend tokens.
+
+Read `src/fin_docs_rag/ports.py`, `src/fin_docs_rag/domain/records.py`, `src/fin_docs_rag/worker.py`, `src/fin_docs_rag/composition.py`, `src/fin_docs_rag/http/app.py`, and `infra/upload.bicep`. The ports and the fake-queue tests stay. This stage adds the adapters those ports have been standing in for.
+
+The rows are the records in `domain/records.py`. A role row stores the role, the prompt version, the tokens, the evidence ids, and the status. It does not store the prompt or the completion. The scorer's copy is its own row. Search keeps the chunk text.
+
+`claim` is one conditional update. A second claim of an owned job changes no row. `add` writes the document row again. The stores follow the ports. Do not add a method the ports do not have.
+
+`JobQueue` stays `send` and `renew`. The Service Bus adapter owns the client. A worker process receives one message, renews the lock, and calls `handle`. On the worker container that process replaces `uvicorn`. The web container stays `uvicorn`. Set that command in `infra/upload.bicep`. Do not add the file to `main.bicep`.
+
+`build_app` passes the user store, the document store, the job store, and the queue into `create_app` when `POSTGRES_HOST` is set. When it is unset, the app stays the shelf app and the public routes keep their current behavior. Domain functions do not open a connection.
+
+Done when a test shows a second claim changes no row, a test shows the worker process calls `handle` once for one message, a test shows `build_app` passes the stores and the queue when `POSTGRES_HOST` is set and omits them when it is unset, the migration is in the change, both suites pass on fakes, and this stage makes no live model call.
+
+Do not deploy. Do not run the live model in this stage.
+
 ## S11. Live proof and teardown
 
-Run only after the human asks to deploy and to spend model tokens.
+Run only after S10.3 is in the tree and the human asks to deploy and to spend model tokens.
 
 Deploy `infra/upload.bicep` on its own, with the image set. That creates Basic search and Service Bus, starts the worker, and points `ca-fin-docs-rag` at Basic search, Postgres, and Service Bus. Do not add the file to `main.bicep`. Do not push `main` to switch this on. A push to `main` only replaces the image and leaves the app on Free search.
 
-Re-ingest the shelf onto Basic, then point the workflow's `AZURE_SEARCH_*` secrets at that endpoint, then dispatch `live-eval` once on the commit that contains this code. `eval-run` is the shelf suite. `eval-upload` is the upload suite. It calls `run_document` in-process with the real model and index, refuses a dirty git tree, and deletes the fixture documents from the index when the run ends. The suites do not post to the public URL, so the 20-request limit is not part of the sample. The public site and the worker are the running path beside that sample.
+Re-ingest the shelf onto Basic, then point the workflow's `AZURE_SEARCH_*` secrets at that endpoint, then dispatch `live-eval` once on the commit that contains this code. `eval-run` is the shelf suite. `eval-upload` is the upload suite. It calls `run_document` in-process with the real model and index, refuses a dirty git tree, and deletes the fixture documents from the index when the run ends. The suites do not post to the public URL, so the 20-request limit is not part of the sample. S10.3 is the running path beside that sample. The sample stays in-process. After both runs are stored, one PDF posted to the deployed API with a subject header leaves `uploaded`. That upload is not a second `live-eval` and it does not change a stored run.
 
 A prompt change is not done until the manual MLflow run for the suite that uses that prompt is stored. One live sample is the rule. A red run stays stored. Do not dispatch again to turn it green.
 
-Write the cost of Basic search, Postgres, and Service Bus next to the teardown date. Before 24 December 2026, delete Basic search, Postgres, and Service Bus, point `ca-fin-docs-rag` back at the Free search service, and re-ingest the shelf. Private uploads end with that removal. Entra stays the setup step named in S3.
+Write the cost of Basic search, Postgres, and Service Bus next to the teardown date. Before 24 December 2026, delete Basic search, Postgres, and Service Bus, point `ca-fin-docs-rag` back at the Free search service, and re-ingest the shelf. Private uploads end with that removal. Entra stays S12.
 
-Done when both MLflow runs are stored, the shelf run includes the pin-rank rows from S10.2, and the teardown list names each resource and the re-ingest.
+Done when both MLflow runs are stored, the shelf run includes the pin-rank rows from S10.2, the teardown list names each resource and the re-ingest, and one uploaded PDF has left `uploaded`.
 
 Do not leave Basic search running past that date.
+
+## S12. Live sign-in
+
+Run only after S11 is done and the human names this stage. The human creates the Entra External ID tenant, the sign-up flow, and the redirect URL before this stage changes the running app. Do not create them in Bicep. Do not turn on SMS.
+
+Read `proposal.md` (Accounts), `frontend/src/session.js`, `frontend/src/App.jsx`, `frontend/src/Sidebar.jsx`, `frontend/src/ProcessingBoard.jsx`, and `src/fin_docs_rag/http/app.py`. S3 already accepts a subject and an email and writes the user row. Tests keep sending that pair on `x-subject` and `x-email`. This stage does not replace those tests with a live token.
+
+The browser stops storing the fake subject in `sessionStorage`. Sign-in starts at Entra and comes back with the subject and the email. A missing or rejected sign-in leaves the person on the public board. Upload, the processing board, delete, retry, and another user's documents still require the signed-in subject. The public board, `POST /ask` with no scope, and `GET /compare` stay open with no account.
+
+The account control sits at the top right of the signed-in pages. It shows the email. Opening it offers sign out. Sign out clears the session and returns to the public board. The sidebar no longer has Sign in or Sign out. The header does not invent a person's name. There is no password form, no profile page, and no notifications menu.
+
+A failed card, Retry, and the question box stay as they are. Questions stay on the public board and in the document panel. Do not add a chat page.
+
+Done when a test still accepts the header subject, a test still rejects a missing subject on an upload, the public sheet still responds with no subject, and the signed-in screen shows the email and signs out to the public board. The human checks the live login on the deployed app after the tenant exists.
+
+Do not spend model tokens in this stage. Do not dispatch `live-eval` again.

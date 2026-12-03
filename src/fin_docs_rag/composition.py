@@ -1,11 +1,15 @@
 import json
 from pathlib import Path
 
+from collections.abc import Mapping
+
 from fin_docs_rag.adapters.blob_store import AzureBlobStore
 from fin_docs_rag.adapters.openai_chat import OpenAIChat
 from fin_docs_rag.adapters.openai_embed import OpenAIEmbedder
+from fin_docs_rag.adapters.postgres import connect_stores
 from fin_docs_rag.adapters.prompts import FilePrompts
 from fin_docs_rag.adapters.search import AzureSearch
+from fin_docs_rag.adapters.service_bus import ServiceBusQueue
 from fin_docs_rag.adapters.telemetry import Telemetry
 from fin_docs_rag.config import ConfigError, Settings
 from fin_docs_rag.http.app import create_app
@@ -112,10 +116,99 @@ def build_app(settings: Settings):
             AskDeps(chat=chat, embedder=embedder, search=search, sheet=read_sheet()),
         )
 
+    ports = {}
+    if settings.postgres_host:
+        stores = _stores(settings)
+        ports = {
+            "users": stores.users,
+            "documents": stores.documents,
+            "jobs": stores.jobs,
+            "queue": _queue(settings),
+            "uploads": _uploads(settings),
+            "sign_in": _header_subject,
+        }
     return create_app(
         read_sheet=read_sheet,
         ping=ping,
         ask=ask,
         write_trace=Telemetry(settings.app_insights_connection_string).write,
         check_pdf=upload_error,
+        **ports,
     )
+
+
+def build_worker(settings: Settings):
+    import time
+    from datetime import datetime, timezone
+
+    from fin_docs_rag.worker import WorkerDeps
+
+    if not settings.postgres_host:
+        raise ConfigError("POSTGRES_HOST is not set")
+    _shelf, embedder, search = build_ingest(settings)
+    chat = build_chat(settings)
+    stores = _stores(settings)
+    queue = _queue(settings)
+    return WorkerDeps(
+        documents=stores.documents,
+        jobs=stores.jobs,
+        blobs=_uploads(settings),
+        embedder=embedder,
+        index=search,
+        queue=queue,
+        clock=lambda: datetime.now(timezone.utc),
+        sleep=time.sleep,
+        write_trace=Telemetry(settings.app_insights_connection_string).write,
+        search=search,
+        chat=chat,
+    ), queue
+
+
+def _stores(settings: Settings):
+    missing = [
+        name
+        for name, value in (
+            ("POSTGRES_DATABASE", settings.postgres_database),
+            ("POSTGRES_USER", settings.postgres_user),
+            ("POSTGRES_PASSWORD", settings.postgres_password),
+        )
+        if not value
+    ]
+    if missing:
+        raise ConfigError(f"{', '.join(missing)} is not set")
+    return connect_stores(
+        settings.postgres_host,
+        settings.postgres_database,
+        settings.postgres_user,
+        settings.postgres_password,
+    )
+
+
+def _queue(settings: Settings) -> ServiceBusQueue:
+    if not settings.servicebus_namespace or not settings.servicebus_queue:
+        raise ConfigError(
+            "AZURE_SERVICEBUS_NAMESPACE and AZURE_SERVICEBUS_QUEUE are required when POSTGRES_HOST is set"
+        )
+    return ServiceBusQueue(settings.servicebus_namespace, settings.servicebus_queue, _bus_credential())
+
+
+def _bus_credential():
+    from azure.identity import DefaultAzureCredential
+
+    return DefaultAzureCredential(exclude_interactive_browser_credential=True)
+
+
+def _uploads(settings: Settings) -> AzureBlobStore:
+    container = settings.uploads_container or settings.storage_container
+    if settings.storage_key:
+        credential: str | object = settings.storage_key
+    else:
+        credential = _login()
+    return AzureBlobStore(settings.storage_account, container, credential)
+
+
+def _header_subject(headers: Mapping[str, str]) -> tuple[str, str] | None:
+    subject = headers.get("x-subject")
+    if subject is None or subject == "":
+        return None
+    return subject, headers.get("x-email") or ""

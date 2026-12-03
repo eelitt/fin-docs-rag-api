@@ -14,7 +14,6 @@ from fastapi.staticfiles import StaticFiles
 from fin_docs_rag.domain.board import document_view
 from fin_docs_rag.domain.calculate import ongoing_comparison
 from fin_docs_rag.domain.isin import is_isin
-from fin_docs_rag.domain.jobs import requeue_job
 from fin_docs_rag.domain.models import Answer, RequestEnvelope
 from fin_docs_rag.domain.records import Document, User, mark_deleted, resolve_user
 from fin_docs_rag.ports import BlobStore, DependencyFailure, DocumentStore, JobQueue, JobStore, UserStore
@@ -181,12 +180,12 @@ def create_app(
                 document,
                 jobs,
                 queue,
+                documents,
                 created,
                 record,
                 str(uuid.uuid4()),
                 str(uuid.uuid4()),
             )
-            documents.add(document)
         return {"id": document.id, "status": document.status, "name": document.name}
 
     @app.get("/board")
@@ -223,11 +222,13 @@ def create_app(
             return JSONResponse(status_code=409, content={"error": "not_failed"})
         job = max(failed, key=lambda item: item.updated)
         now = (clock or _clock)()
-        queued = requeue_job(job, now)
-        if queued is None:
-            return JSONResponse(status_code=409, content={"error": "not_failed"})
-        jobs.add(queued)
-        queue.send(queued.id)
+        try:
+            queue.send(job.id)
+        except Exception:
+            return _view(found)
+        if jobs.queue_if_unclaimed(job.id, now) is None:
+            current = documents.load(found.id)
+            return _view(current or found)
         updated = replace(found, status="queued", stage="queued", updated=now)
         documents.add(updated)
         return _view(updated)
@@ -249,12 +250,12 @@ def create_app(
             found,
             jobs,
             queue,
+            documents,
             now,
             record,
             str(uuid.uuid4()),
             str(uuid.uuid4()),
         )
-        documents.add(updated)
         return _view(updated)
 
     @app.delete("/documents/{document_id}")

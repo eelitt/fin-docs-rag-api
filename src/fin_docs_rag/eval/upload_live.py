@@ -54,11 +54,11 @@ class _Jobs:
     def for_document(self, document_id: str) -> list[Job]:
         return [job for job in self.jobs.values() if job.document_id == document_id]
 
-    def claim(self, job_id: str, worker_id: str, now: datetime):
+    def claim(self, job_id: str, worker_id: str, now: datetime, redelivered: bool = False):
         current = self.jobs.get(job_id)
         if current is None:
             return None
-        updated = claim_job(current, worker_id, now)
+        updated = claim_job(current, worker_id, now, redelivered)
         if updated is None:
             return None
         self.jobs[job_id] = updated

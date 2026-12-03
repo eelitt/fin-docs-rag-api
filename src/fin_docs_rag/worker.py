@@ -1,5 +1,6 @@
 import json
 import logging
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -35,10 +36,19 @@ from fin_docs_rag.steps.roles import EXTRA_SEARCHES, run_analysis, write_report
 
 _ATTEMPTS = 3
 _BACKOFF_S = 0.2
+_RENEW_S = 20
 _MAX_DELIVERY = 10
 _DEPENDENCY_KINDS = frozenset({"search", "timeout", "schema", "unavailable"})
 _ANALYSIS_STAGES = ("research", "analysis", "check", "report")
 logger = logging.getLogger(__name__)
+
+
+def _keep_lock(queue: JobQueue, job_id: str, done: threading.Event) -> None:
+    while not done.wait(_RENEW_S):
+        try:
+            queue.renew(job_id)
+        except Exception:
+            logger.exception("renew failed")
 
 
 @dataclass
@@ -60,73 +70,88 @@ def enqueue_upload(
     document: Document,
     jobs: JobStore,
     queue: JobQueue,
+    documents: DocumentStore,
     now: datetime,
     write_trace: Callable[[dict], None],
     job_id: str,
     trace_id: str,
 ) -> Document:
-    job = Job(
-        id=job_id,
-        document_id=document.id,
-        type="index",
-        status="queued",
-        retry_count=0,
-        created=now,
-        updated=now,
-        error_code="",
-        error_message="",
-        owner="",
-        trace_id=trace_id,
-    )
+    job = _held_job(job_id, document.id, "index", now, trace_id)
     jobs.add(job)
-    write_trace({"trace_id": trace_id, "job_id": job_id, "name": "enqueue"})
-    queue.send(job_id)
-    return replace(document, status="queued", stage="queued", updated=now)
+    holding = replace(document, status="failed", stage="queued", updated=now)
+    documents.add(holding)
+    return _after_send(job, holding, jobs, queue, documents, now, write_trace, trace_id)
 
 
 def enqueue_analysis(
     document: Document,
     jobs: JobStore,
     queue: JobQueue,
+    documents: DocumentStore,
     now: datetime,
     write_trace: Callable[[dict], None],
     job_id: str,
     trace_id: str,
 ) -> Document:
-    jobs.drop_stages(document.id, _ANALYSIS_STAGES)
-    job = Job(
+    job = _held_job(job_id, document.id, "analyse", now, trace_id)
+    jobs.add(job)
+    return _after_send(job, document, jobs, queue, documents, now, write_trace, trace_id)
+
+
+def _held_job(job_id: str, document_id: str, job_type: str, now: datetime, trace_id: str) -> Job:
+    return Job(
         id=job_id,
-        document_id=document.id,
-        type="analyse",
-        status="queued",
+        document_id=document_id,
+        type=job_type,
+        status="failed",
         retry_count=0,
         created=now,
         updated=now,
-        error_code="",
-        error_message="",
+        error_code="unavailable",
+        error_message="unavailable",
         owner="",
         trace_id=trace_id,
     )
-    jobs.add(job)
-    write_trace({"trace_id": trace_id, "job_id": job_id, "name": "enqueue"})
-    queue.send(job_id)
-    return replace(document, status="queued", stage="queued", updated=now)
+
+
+def _after_send(
+    job: Job,
+    document: Document,
+    jobs: JobStore,
+    queue: JobQueue,
+    documents: DocumentStore,
+    now: datetime,
+    write_trace: Callable[[dict], None],
+    trace_id: str,
+) -> Document:
+    write_trace({"trace_id": trace_id, "job_id": job.id, "name": "enqueue"})
+    try:
+        queue.send(job.id)
+    except Exception:
+        return document
+    if jobs.queue_if_unclaimed(job.id, now) is None:
+        return documents.load(document.id) or document
+    queued = replace(document, status="queued", stage="queued", updated=now)
+    documents.add(queued)
+    return queued
 
 
 def handle(delivery: Delivery, deps: WorkerDeps, worker_id: str = "worker") -> None:
     job = deps.jobs.get(delivery.job_id)
     if job is None:
         return
-    if delivery.dead or delivery.delivery_count > _MAX_DELIVERY:
+    if delivery.dead or delivery.delivery_count >= _MAX_DELIVERY - 1:
         _dead_letter(job, deps)
         return
-    run_document(delivery.job_id, deps, worker_id)
+    run_document(delivery.job_id, deps, worker_id, delivery.delivery_count > 0)
 
 
-def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker") -> None:
-    claimed = deps.jobs.claim(job_id, worker_id, deps.clock())
+def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redelivered: bool = False) -> None:
+    claimed = deps.jobs.claim(job_id, worker_id, deps.clock(), redelivered)
     if claimed is None:
         return
+    if claimed.type == "analyse":
+        deps.jobs.drop_stages(claimed.document_id, _ANALYSIS_STAGES)
     log = _logger(claimed)
     deps.write_trace({"trace_id": claimed.trace_id, "job_id": claimed.id, "name": "worker"})
     document_id = claimed.document_id
@@ -203,6 +228,9 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker") -> No
                 return False
             deps.queue.renew(job_id)
             deps.documents.add(replace(row, status=status, stage=name, updated=deps.clock()))
+            done = threading.Event()
+            renewer = threading.Thread(target=_keep_lock, args=(deps.queue, job_id, done), daemon=True)
+            renewer.start()
             try:
                 work()
             except DependencyFailure as error:
@@ -217,6 +245,9 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker") -> No
             except Exception:
                 fail(name, "unexpected", "unexpected", name)
                 return False
+            finally:
+                done.set()
+                renewer.join()
             finish(name)
             log.info("%s", name)
             return True
