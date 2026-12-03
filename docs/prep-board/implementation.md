@@ -43,7 +43,7 @@ Do not add LangChain, LangGraph, LlamaIndex, Semantic Kernel, a graph runtime, a
 | S11 | Live eval and the teardown note | S9, S10.3, and a deploy the human asked for |
 | S12 | Live Entra sign-in and the account menu | S11, and the tenant the human has created |
 
-S0–S10.3 are in the working tree. Do not repeat them. Read a finished stage only when the stage you were named tells you to. Next is S11. S11 waits until the human asks to deploy and to spend model tokens. S12 waits until S11 is done and the human names S12.
+S0–S10.3 are in the tree. S11 has deployed `infra/upload.bicep`, re-ingested the shelf onto Basic, and one upload has left `uploaded`. The one `live-eval` dispatch on `778927cc5eba48c3643f8f72c13f6da67a864736` failed before a model call because `AZURE_OPENAI_ENDPOINT` is not a repository secret. Do not dispatch it again unless the human asks. Do not deploy `upload.bicep` again. S12 waits until the human names it.
 
 S5 can be done before S4. S10 waits until the API it renders exists. S10.1 waits until S10 is in the tree. S10.2 waits until S10.1 is in the tree. S10.3 waits until S10.2 is in the tree. S11 waits until S10.3 is in the tree.
 

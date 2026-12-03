@@ -1,6 +1,6 @@
 # AI architecture
 
-Updated: 2026-12-01
+Updated: 2026-12-03
 
 Detail behind the workflow in `03-architecture.md`. The system map stays there. This file is the model path: which call runs, what Python decides, and which libraries stay out.
 
@@ -153,7 +153,7 @@ One list. Other docs point here instead of restating it.
 | Two cost figures assume different holding periods | The sentence states both periods and does not rank the funds. |
 | A sheet cell fails its check | `not_extracted`. The claimed value is not stored. |
 | Ingest fails after a good `sheet.json` already exists | The previous file stays. The new file is written only when that run finishes its checks. |
-| The Free search service is removed while idle | Run ingest again. It must rebuild the index and the sheet. |
+| Basic search is removed before 24 December 2026 | Point the app back at the Free search service and re-ingest the shelf. Private uploads end with that removal. |
 
 ## Eval
 

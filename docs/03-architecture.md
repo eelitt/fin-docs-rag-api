@@ -1,6 +1,6 @@
 # Architecture
 
-Updated: 2026-12-02
+Updated: 2026-12-03
 
 ## Stack
 
@@ -9,10 +9,10 @@ Updated: 2026-12-02
 | Language | Python 3.12 | The service, the tests, and ingest are one Python package. |
 | API | FastAPI | Small, typed, easy to containerize. |
 | Documents | Blob Storage | Original files stay out of git. The manifest stays in git. |
-| Retrieval | Azure AI Search dedicated Free tier, hybrid keyword + vector | 15 KIDs fit in the 50 MB free quota. Semantic ranker is off because it is not available on this tier. |
+| Retrieval | Azure AI Search Basic until 24 December 2026, hybrid keyword + vector | The shelf is on `srch-fin-docs-rag-basic`. The Free service stays for the return that day. The semantic ranker is off. |
 | Models | Azure OpenAI, standard pay-as-you-go. Chat: GPT-4.1-mini global. Embeddings: text-embedding-3-small global. | These two models embed chunks and write or refuse answers. PDF parsing stays in Python. No provisioned throughput. |
 | Secrets | Key Vault, local `.env` for dev | No keys in the repo. |
-| Host | One Container App, Consumption, min replicas 0 | The public demo URL. Serves the API and the page. |
+| Host | Two Container Apps, Consumption, min replicas 0 | `ca-fin-docs-rag` serves the API and the page. `ca-fin-docs-rag-worker` runs an upload job and scales with the queue. |
 | IaC | Bicep | One language for the resource group. |
 | CI | GitHub Actions | Tests on every push. Live eval is a separate workflow so a pull request does not spend tokens. |
 | Traces | OpenTelemetry to Application Insights | One root span per `/ask`, one child span per model call. Latency, tokens, result type, retrieved ids. |
@@ -50,7 +50,7 @@ The question path is one Python function. It is not several chat models choosing
 
 ## Deploy and demo
 
-One Container App in `rg-fin-docs-rag`, Sweden Central, name `ca-fin-docs-rag`. The environment is Consumption. Minimum replicas stay 0. The first request after idle can take several seconds.
+Two Container Apps in `rg-fin-docs-rag`, Sweden Central. `ca-fin-docs-rag` serves the page and the API. `ca-fin-docs-rag-worker` runs an upload job. The environment is Consumption. Minimum replicas stay 0. The first request after idle can take several seconds.
 
 The same process serves:
 
@@ -61,7 +61,7 @@ The same process serves:
 - `GET /health` — liveness. The process is up. It does not touch Azure.
 - `GET /ready` — readiness. It reads `sheet.json` and pings search. It does not call a model. A missing sheet or a missing index is HTTP 503.
 
-The Container App liveness probe is `/health`. The readiness probe is `/ready`. A deleted Free search service then stops traffic without a restart loop.
+The web app liveness probe is `/health`. The readiness probe is `/ready`. An unavailable Basic search service then stops traffic without a restart loop. Before 24 December 2026, delete Basic search, Postgres, and Service Bus, point `ca-fin-docs-rag` back at the Free search service, and re-ingest the shelf.
 
 The UI is a Vite React app in `frontend/`. The image build produces static files, and FastAPI serves them at `/` on the same origin. There is no Node process in production, no Static Web Apps site, and no second host. The page is a demo client.
 
@@ -111,19 +111,19 @@ Retail prices below are USD, Sweden Central, from the Azure Retail Prices API on
 | Chat, GPT-4.1-mini global | $0.40 / 1M input tokens, $1.60 / 1M output tokens | About $0.004 per follow-up question, and one extract call per KID when the sheet is built. A 40-question live eval is about $0.20. Loading the sheet is not a model call. A month of demos and reruns stays around $1–5. |
 | Embeddings, text-embedding-3-small global | $0.02 / 1M tokens | Indexing this corpus once is under $0.01. Re-indexing during development stays under $0.10. |
 | Azure AI Search Free | $0 / hour, 50 MB, one service per subscription | $0. The service can be removed after long inactivity, so the ingest command must be repeatable. |
-| Azure AI Search Basic | $0.101 / hour, about $74 / month while the service exists | Do not create this. It is the cost that would dominate. |
+| Azure AI Search Basic | $0.101 / hour, about $74 / month while the service exists | Running as `srch-fin-docs-rag-basic` until 24 December 2026, then delete it. |
 | Container Apps consumption | Per-second vCPU and memory. Monthly grant: 180,000 vCPU-seconds, 360,000 GiB-seconds, 2M requests. Scale to zero has no compute charge. | $0 if `minReplicas` is 0 and traffic stays in the grant. |
 | Blob, Hot LRS | $0.0184 / GB-month | Cents. The PDFs are megabytes. |
 | Key Vault operations | $0.03 / 10,000 operations | Cents. |
 | Log Analytics ingestion | $0 for the first 5 GB / month, then $2.99 / GB | $0 if traces stay small. Set a daily cap. |
 
-Proof budget: set an Azure budget alert at $20. Expected spend for a careful month is a few dollars, almost all of it tokens. Delete the resource group when the demo is idle for a long stretch:
+Proof budget: set an Azure budget alert at $20. Basic search is about $74 a month while it exists. Postgres Standard_B1ms is $0.0199 an hour (about $15 a month) plus 32 GB at $0.1369 a GB-month (about $4), from the Azure Retail Prices API on 2026-12-03. Service Bus Basic is $0.05 per million operations and has no monthly base fee. Remove those three before 24 December 2026. Delete the resource group when the demo is idle for a long stretch:
 
 ```
 az group delete --name rg-fin-docs-rag --yes --no-wait
 ```
 
-Do not create: Search Basic or higher, semantic ranker on a paid plan, provisioned throughput, Azure Container Registry Basic, Document Intelligence, or a live eval inside pull-request CI. A forgotten Search Basic service costs about $74 for every month it exists, whether or not anyone asks a question.
+Do not create: a search sku above Basic, a semantic ranker on a paid plan, provisioned throughput, Azure Container Registry Basic, Document Intelligence, or a live eval inside pull-request CI. Basic search is running until 24 December 2026. A forgotten Search Basic service costs about $74 for every month it exists, whether or not anyone asks a question.
 
 ## Out of v1
 
