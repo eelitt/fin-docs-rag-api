@@ -1,6 +1,10 @@
-// Teardown, before 24 December 2026: delete Basic search, Postgres, and Service Bus,
-// point ca-fin-docs-rag back at the Free search service, and re-ingest the shelf.
-// Private uploads end with that deletion. Basic search is about $74 a month while it exists.
+// Teardown, before 24 December 2026: delete srch-fin-docs-rag-basic, psql-fin-docs-rag,
+// and sb-fin-docs-rag, point ca-fin-docs-rag back at the Free search service, and re-ingest the shelf.
+// Private uploads end with that removal.
+// Retail USD, Sweden Central, Azure Retail Prices API on 2026-12-03, beside that date:
+// Basic search is about $74 a month ($0.101 an hour) while the service exists.
+// Postgres Standard_B1ms is $0.0199 an hour (about $15 a month) plus 32 GB at $0.1369 a GB-month (about $4).
+// Service Bus Basic is $0.05 per million operations and has no monthly base fee.
 // psql-fin-docs-rag already exists. This file does not create it and does not set its admin password.
 // When containerImage is set, this file points ca-fin-docs-rag at Basic search, Postgres, and Service Bus.
 // This file does not create an Entra tenant, a sign-up flow, a redirect URL, or SMS.
