@@ -4,6 +4,7 @@ import { fundName, productSentence, publicFields } from "./fields";
 import { EXAMPLES } from "./labels";
 
 export function PublicBoard({
+  account,
   funds,
   total,
   query,
@@ -40,6 +41,7 @@ export function PublicBoard({
             bank or fund company. Do not type personal holdings, amounts, or other personal data.
           </p>
         </div>
+        {account}
       </header>
       <div className="toolbar">
         <input

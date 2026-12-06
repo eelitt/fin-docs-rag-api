@@ -54,6 +54,8 @@ def create_app(
     remove_report: Callable[[str], None] | None = None,
     jobs: JobStore | None = None,
     queue: JobQueue | None = None,
+    entra_client_id: str = "",
+    entra_authority: str = "",
 ) -> FastAPI:
     record = write_trace or _log_trace
     app = FastAPI()
@@ -75,6 +77,12 @@ def create_app(
         @app.get("/")
         def home() -> HTMLResponse:
             return HTMLResponse(_PAGE)
+
+    @app.get("/sign-in/config")
+    def sign_in_config():
+        if not entra_client_id or not entra_authority:
+            return JSONResponse(status_code=404, content={"error": "not_found"})
+        return {"client_id": entra_client_id, "authority": entra_authority}
 
     @app.get("/health")
     def health() -> dict:

@@ -2,6 +2,7 @@ import json
 
 from fin_docs_rag.domain.models import REPORT_FIELDS
 from fin_docs_rag.domain.records import Analysis, Document, Report, RoleCall
+from fin_docs_rag.domain.scope import document_scope
 from fin_docs_rag.domain.verify import checked_report, kept_sentences, stated_quotes, walk_leaves
 from fin_docs_rag.ports import DependencyFailure
 from fin_docs_rag.steps.grade import grade
@@ -67,7 +68,13 @@ def write_report(document: Document, deps, job_id: str, children: list[dict]) ->
 def _research(document: Document, deps):
     vector = deps.embedder.embed(_QUERY)
     try:
-        chunks = deps.search.hybrid(_QUERY, vector, None, [document.id])
+        chunks = deps.search.hybrid(
+            _QUERY,
+            vector,
+            None,
+            [document.id],
+            document_scope(document.owner, document.id),
+        )
     except DependencyFailure:
         raise
     except Exception as error:

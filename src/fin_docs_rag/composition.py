@@ -1,9 +1,8 @@
 import json
 from pathlib import Path
 
-from collections.abc import Mapping
-
 from fin_docs_rag.adapters.blob_store import AzureBlobStore
+from fin_docs_rag.adapters.entra import entra_sign_in
 from fin_docs_rag.adapters.openai_chat import OpenAIChat
 from fin_docs_rag.adapters.openai_embed import OpenAIEmbedder
 from fin_docs_rag.adapters.postgres import connect_stores
@@ -125,7 +124,9 @@ def build_app(settings: Settings):
             "jobs": stores.jobs,
             "queue": _queue(settings),
             "uploads": _uploads(settings),
-            "sign_in": _header_subject,
+            "sign_in": lambda headers: entra_sign_in(
+                headers, settings.entra_client_id, settings.entra_authority
+            ),
         }
     return create_app(
         read_sheet=read_sheet,
@@ -133,6 +134,8 @@ def build_app(settings: Settings):
         ask=ask,
         write_trace=Telemetry(settings.app_insights_connection_string).write,
         check_pdf=upload_error,
+        entra_client_id=settings.entra_client_id,
+        entra_authority=settings.entra_authority,
         **ports,
     )
 
@@ -207,8 +210,3 @@ def _uploads(settings: Settings) -> AzureBlobStore:
     return AzureBlobStore(settings.storage_account, container, credential)
 
 
-def _header_subject(headers: Mapping[str, str]) -> tuple[str, str] | None:
-    subject = headers.get("x-subject")
-    if subject is None or subject == "":
-        return None
-    return subject, headers.get("x-email") or ""

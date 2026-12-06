@@ -1,42 +1,46 @@
 import { useState } from "react";
+import { AccountMenu } from "./AccountMenu";
 import { ProcessingBoard } from "./ProcessingBoard";
 import { PublicBoard } from "./PublicBoard";
 import { Sidebar } from "./Sidebar";
-import { readUser, useSession } from "./session";
+import { useSession } from "./session";
 import { useDocuments } from "./useDocuments";
 import { usePublicSheet } from "./usePublicSheet";
 
 export function App() {
-  const { user, signIn, signOut } = useSession();
-  const [view, setView] = useState(() => (readUser() ? "home" : "public"));
+  const session = useSession();
+  const [view, setView] = useState(null);
   const sheet = usePublicSheet();
-  const board = useDocuments(user);
+  const board = useDocuments(session.ready ? session.user : null);
 
-  function enter() {
-    signIn();
-    setView("home");
+  if (!session.ready) {
+    return <div className="shell" />;
   }
+
+  const shown = view ?? (session.user ? "home" : "public");
+  const showPublic = shown === "public" || !session.user;
 
   function leave() {
-    signOut();
     setView("public");
+    session.signOut();
   }
 
-  const showPublic = view === "public" || !user;
+  const account = (
+    <AccountMenu email={session.user?.email} problem={session.problem} onSignIn={session.signIn} onSignOut={leave} />
+  );
 
   return (
     <div className="shell">
       <Sidebar
-        user={user}
-        view={view}
+        user={session.user}
+        view={shown}
         documentCount={board.documents.length}
         onView={setView}
-        onSignIn={enter}
-        onSignOut={leave}
       />
       <div className="workspace">
         {showPublic ? (
           <PublicBoard
+            account={account}
             funds={sheet.funds}
             total={sheet.total}
             query={sheet.query}
@@ -61,6 +65,7 @@ export function App() {
           />
         ) : (
           <ProcessingBoard
+            account={account}
             documents={board.documents}
             selected={board.selected}
             onSelect={board.setSelectedId}

@@ -129,7 +129,6 @@ Do not create: a search sku above Basic, a semantic ranker on a paid plan, provi
 
 - Databricks, Spark, Delta Lake.
 - Azure API Management.
-- Entra ID login for end users.
 - Multi-index tenancy.
 - Automatic reranking beyond what Azure AI Search hybrid provides in the basic setup.
 - A second host for the frontend, including Static Web Apps or a Node server in production.

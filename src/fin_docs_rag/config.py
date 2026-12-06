@@ -28,6 +28,8 @@ class Settings:
     servicebus_namespace: str = ""
     servicebus_queue: str = ""
     uploads_container: str = ""
+    entra_client_id: str = ""
+    entra_authority: str = ""
 
 
 def load_env_file(path: Path) -> None:
@@ -67,4 +69,6 @@ def settings_from_env() -> Settings:
         servicebus_namespace=os.environ.get("AZURE_SERVICEBUS_NAMESPACE", "").strip(),
         servicebus_queue=os.environ.get("AZURE_SERVICEBUS_QUEUE", "").strip(),
         uploads_container=os.environ.get("AZURE_STORAGE_UPLOADS_CONTAINER", "").strip(),
+        entra_client_id=os.environ.get("ENTRA_CLIENT_ID", "").strip(),
+        entra_authority=os.environ.get("ENTRA_AUTHORITY", "").strip(),
     )

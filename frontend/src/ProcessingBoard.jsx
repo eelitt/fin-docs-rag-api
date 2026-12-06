@@ -7,7 +7,7 @@ import "./ProcessingBoard.css";
 
 const ACCENTS = ["#DCE9F9", "#E8E2F8", "#F8EBD9", "#DDF0E9", "#E4E9FB", "#EFE5FA", "#DDF0EA", "#E0F0E5"];
 
-export function ProcessingBoard({ documents, selected, onSelect, onUpload, uploadError }) {
+export function ProcessingBoard({ account, documents, selected, onSelect, onUpload, uploadError }) {
   const fileRef = useRef(null);
   const motion = useBoardMotion(documents);
   const inProgress = documents.filter(isMoving).length;
@@ -41,6 +41,7 @@ export function ProcessingBoard({ documents, selected, onSelect, onUpload, uploa
           <button type="button" className="icon-button" aria-label="Notifications">
             ♧
           </button>
+          {account}
         </div>
       </header>
       <div className="page-content">

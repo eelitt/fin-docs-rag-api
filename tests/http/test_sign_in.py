@@ -1,7 +1,10 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
+import jwt
+from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
+from fin_docs_rag.adapters.entra import entra_sign_in
 from fin_docs_rag.domain.models import Answer
 from fin_docs_rag.domain.records import Document, User, document_for_caller
 from fin_docs_rag.http.app import create_app
@@ -155,3 +158,88 @@ def test_board_delete_and_another_users_document_require_a_subject():
     assert missing_delete.status_code == 404
     assert documents.get("own-doc", "user-a") == own
     assert documents.get("shelf-doc", None) == shelf
+
+
+def test_sign_in_config_is_public_and_missing_when_unset():
+    app = _app(MemoryUserStore(), MemoryDocumentStore())
+    with TestClient(app) as client:
+        missing = client.get("/sign-in/config")
+        sheet = client.get("/sheet")
+    assert missing.status_code == 404
+    assert sheet.status_code == 200
+    configured = create_app(
+        read_sheet=lambda: {"funds": []},
+        ping=lambda: None,
+        ask=_ask,
+        static_dir=None,
+        entra_client_id="client-id",
+        entra_authority="https://contoso.ciamlogin.com/tenant",
+    )
+    with TestClient(configured) as client:
+        found = client.get("/sign-in/config")
+        sheet = client.get("/sheet")
+    assert found.status_code == 200
+    assert found.json() == {
+        "client_id": "client-id",
+        "authority": "https://contoso.ciamlogin.com/tenant",
+    }
+    assert sheet.status_code == 200
+
+
+def test_a_live_token_is_accepted_once_and_a_header_subject_is_not(monkeypatch):
+    private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    issuer = "https://tenant-id.ciamlogin.com/tenant-id/v2.0"
+    monkeypatch.setattr(
+        "fin_docs_rag.adapters.entra._metadata",
+        lambda authority: (issuer, "https://keys.example/jwks"),
+    )
+    monkeypatch.setattr(
+        "fin_docs_rag.adapters.entra._key",
+        lambda jwks_uri, token: private.public_key(),
+    )
+    token = jwt.encode(
+        {
+            "oid": "oid-1",
+            "email": "a@example.com",
+            "aud": "client-id",
+            "iss": issuer,
+            "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
+        },
+        private,
+        algorithm="RS256",
+    )
+    users = MemoryUserStore()
+    documents = MemoryDocumentStore()
+    app = create_app(
+        read_sheet=lambda: {"funds": []},
+        ping=lambda: None,
+        ask=_ask,
+        sign_in=lambda headers: entra_sign_in(
+            headers, "client-id", "https://contoso.ciamlogin.com/tenant"
+        ),
+        users=users,
+        documents=documents,
+        clock=lambda: WHEN,
+        uploads=MemoryBlob(),
+        check_pdf=lambda _data: None,
+        static_dir=None,
+    )
+    pdf = {"file": ("a.pdf", b"%PDF-1.4", "application/pdf")}
+    with TestClient(app) as client:
+        missing = client.post("/upload")
+        header = client.post(
+            "/upload",
+            headers={"x-subject": "s11-live", "x-email": "live@example.com"},
+            files=pdf,
+        )
+        accepted = client.post("/upload", headers={"Authorization": f"Bearer {token}"}, files=pdf)
+        again = client.post("/upload", headers={"Authorization": f"Bearer {token}"}, files=pdf)
+        sheet = client.get("/sheet")
+    assert missing.status_code == 401
+    assert header.status_code == 401
+    assert users.get("s11-live") is None
+    assert accepted.status_code == 200
+    assert again.status_code == 200
+    assert users.get("oid-1") == User("oid-1", "a@example.com", WHEN)
+    assert sheet.status_code == 200
+    assert sheet.json() == {"funds": []}

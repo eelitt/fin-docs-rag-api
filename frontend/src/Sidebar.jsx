@@ -1,4 +1,4 @@
-export function Sidebar({ user, view, documentCount, onView, onSignIn, onSignOut }) {
+export function Sidebar({ user, view, documentCount, onView }) {
   const onBoard = Boolean(user) && view === "home";
   return (
     <aside className="sidebar">
@@ -20,17 +20,6 @@ export function Sidebar({ user, view, documentCount, onView, onSignIn, onSignOut
           Public documents
         </button>
       </nav>
-      <div className="sidebar-bottom">
-        {user ? (
-          <button type="button" className="nav-item" onClick={onSignOut}>
-            Sign out
-          </button>
-        ) : (
-          <button type="button" className="nav-item" onClick={onSignIn}>
-            Sign in
-          </button>
-        )}
-      </div>
     </aside>
   );
 }
