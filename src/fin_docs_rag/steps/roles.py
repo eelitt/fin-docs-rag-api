@@ -8,26 +8,62 @@ from fin_docs_rag.ports import DependencyFailure
 from fin_docs_rag.steps.grade import grade
 
 EXTRA_SEARCHES = 2
+_EMPTY_TRIES = 3
 _QUERY = "costs risks scenarios ongoing charge entry cost exit cost transaction cost performance fee risk indicator holding period"
+_GAP_TERMS = {
+    "product_name": "tuote product",
+    "manufacturer": "valmistaja manufacturer",
+    "isin": "ISIN",
+    "kid_date": "avaimetietoasiakirja",
+    "share_class": "osuuslaji",
+    "benchmark": "vertailuindeksi",
+    "intended_investor": "sijoittajatyyppi",
+    "depositary": "säilytysyhteisö",
+    "investor_compensation": "sijoittajien korvausrahasto",
+    "minimum_return": "vähimmäistuotto",
+    "sri": "riski-indikaattori",
+    "holding_period": "suositeltu sijoitusaika",
+    "ongoing_charge": "hallinnolliset maksut",
+    "entry_cost": "osallistumiskulut",
+    "exit_cost": "irtautumiskulut",
+    "transaction_cost": "liiketoimikulut",
+    "performance_fee": "tulosperusteiset palkkiot",
+}
 
 
 def run_analysis(document: Document, deps, job_id: str, children: list[dict]) -> int:
     version = _next_version(deps, document.id)
     passes = 0
     dropped: list[dict] = []
+    held: list = []
+    stored = None
+    rejected: list[dict] = []
+    empty = 0
     while passes < 1 + EXTRA_SEARCHES:
+        query = _QUERY if stored is None else _gap_query(stored)
+        fresh, call = _research(document, deps, query)
+        if not fresh and stored is None:
+            empty += 1
+            if empty == _EMPTY_TRIES:
+                raise DependencyFailure("search")
+            deps.sleep(1)
+            continue
         passes += 1
-        chunks, call = _research(document, deps)
-        _wrote(deps, job_id, children, "research", call.prompt_id, call, [chunk.id for chunk in chunks], passes)
+        if call is not None:
+            _wrote(deps, job_id, children, "research", call.prompt_id, call, [chunk.id for chunk in fresh], passes)
+        if not fresh:
+            break
+        chunks = _union(held, fresh)
+        held = chunks
         calls = []
 
-        def once(found):
+        def once(found, prior):
             if calls:
                 raise ValueError("analysis")
             calls.append(True)
-            return _analyse(found, deps)
+            return _analyse(found, deps, prior)
 
-        data, call = once(chunks)
+        data, call = once(chunks, rejected)
         _wrote(deps, job_id, children, "analysis", call.prompt_id, call, _claim_ids(data), passes)
         stored, rejected = checked_report(data, chunks)
         dropped = dropped + rejected
@@ -65,11 +101,25 @@ def write_report(document: Document, deps, job_id: str, children: list[dict]) ->
     _wrote(deps, job_id, children, "report", call.prompt_id, call, [], None)
 
 
-def _research(document: Document, deps):
-    vector = deps.embedder.embed(_QUERY)
+def _gap_query(stored: dict) -> str:
+    missing = {path.split(".")[0] for path, cell in walk_leaves(stored) if cell.get("state") != "stated"}
+    words = [_GAP_TERMS[name] for name in REPORT_FIELDS if name in missing]
+    if "performance_scenarios" in missing:
+        words.append("tuottoskenaariot")
+    return " ".join(words) or _QUERY
+
+
+def _union(prior, fresh):
+    seen = {chunk.id for chunk in prior}
+    return list(prior) + [chunk for chunk in fresh if chunk.id not in seen]
+
+
+def _research(document: Document, deps, query: str | None = None):
+    query = _QUERY if query is None else query
+    vector = deps.embedder.embed(query)
     try:
         chunks = deps.search.hybrid(
-            _QUERY,
+            query,
             vector,
             None,
             [document.id],
@@ -79,17 +129,24 @@ def _research(document: Document, deps):
         raise
     except Exception as error:
         raise DependencyFailure("search") from error
-    return grade(_QUERY, [], chunks, deps.chat)
+    if not chunks:
+        return [], None
+    return grade(query, [], chunks, deps.chat)
 
 
-def _analyse(chunks, deps):
-    data = deps.chat.complete(
-        "analysis_v1",
-        {
-            "fields": list(REPORT_FIELDS),
-            "chunks": [{"id": chunk.id, "text": chunk.text} for chunk in chunks],
-        },
-    )
+def _analyse(chunks, deps, rejected: list[dict] | None = None):
+    payload = {
+        "fields": list(REPORT_FIELDS),
+        "chunks": [{"id": chunk.id, "text": chunk.text} for chunk in chunks],
+    }
+    prior = [
+        {"field": claim["field"], "quote": claim["quote"]}
+        for claim in rejected or []
+        if claim.get("field") and claim.get("quote")
+    ]
+    if prior:
+        payload["rejected"] = prior
+    data = deps.chat.complete("analysis_v1", payload)
     call = deps.chat.last_call
     if call is None:
         raise DependencyFailure("analysis")

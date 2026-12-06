@@ -1,11 +1,11 @@
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
-from fin_docs_rag.domain.models import Chunk
+from fin_docs_rag.domain.models import REPORT_FIELDS, Chunk
 from fin_docs_rag.domain.records import Document
 from fin_docs_rag.domain.scope import document_scope, scope_allows, shelf_scope
 from fin_docs_rag.ports import ModelCall
-from fin_docs_rag.steps.roles import _research
+from fin_docs_rag.steps.roles import _QUERY, run_analysis, _research
 
 WHEN = datetime(2026, 12, 3, tzinfo=timezone.utc)
 
@@ -67,3 +67,120 @@ def test_research_reads_the_owners_chunks():
     assert chunks == [chunk]
     assert search.scope == document_scope("user-a", "doc-1")
     assert call.prompt_id == "grade_v2"
+
+
+class _Jobs:
+    def __init__(self) -> None:
+        self.rows = []
+        self.calls = []
+
+    def analyses(self, document_id):
+        return [row for row in self.rows if row.document_id == document_id]
+
+    def save_analysis(self, analysis) -> None:
+        self.rows.append(analysis)
+
+    def save_scorer(self, job_id, copy) -> None:
+        return None
+
+    def save_role(self, job_id, call) -> None:
+        self.calls.append(call)
+
+
+class _GapChat:
+    def __init__(self) -> None:
+        self.last_call = None
+        self.payloads = []
+        self.checks = 0
+
+    def complete(self, prompt_id: str, payload: dict) -> dict:
+        self.last_call = ModelCall(prompt_id, "fake", "fake", 1, 1, 1)
+        self.payloads.append((prompt_id, payload))
+        if prompt_id == "grade_v2":
+            return {"chunks": [{"id": item["id"], "relevant": True} for item in payload["chunks"]]}
+        if prompt_id == "check_v1":
+            self.checks += 1
+            return {"search": self.checks == 1}
+        if prompt_id == "analysis_v1":
+            seen = {item["id"] for item in payload["chunks"]}
+            fields = []
+            for field in REPORT_FIELDS:
+                if field == "isin" and "doc-1:product:1:0" in seen:
+                    fields.append(
+                        {
+                            "field": field,
+                            "status": "present",
+                            "chunk_id": "doc-1:product:1:0",
+                            "quote": "FI0008801733",
+                            "number": None,
+                        }
+                    )
+                elif field == "ongoing_charge" and "doc-1:costs:2:0" in seen:
+                    fields.append(
+                        {
+                            "field": field,
+                            "status": "present",
+                            "chunk_id": "doc-1:costs:2:0",
+                            "quote": "0,19 %",
+                            "number": 0.19,
+                        }
+                    )
+                else:
+                    fields.append(
+                        {"field": field, "status": "absent", "chunk_id": "", "quote": "", "number": None}
+                    )
+            return {"fields": fields}
+        raise AssertionError(prompt_id)
+
+
+class _GapSearch:
+    def __init__(self, costs: Chunk, product: Chunk) -> None:
+        self.costs = costs
+        self.product = product
+        self.queries = []
+
+    def hybrid(self, query, vector, isin_filter, doc_ids=None, scope=None) -> list[Chunk]:
+        self.queries.append(query)
+        if query == _QUERY:
+            return [self.costs]
+        return [self.product]
+
+
+def test_a_follow_up_search_reads_the_section_the_first_pass_missed():
+    costs = Chunk("doc-1:costs:2:0", "doc-1", "costs", 2, 0, "Liiketoimikulut 0,19 %")
+    product = Chunk("doc-1:product:1:0", "doc-1", "product", 1, 0, "ISIN FI0008801733")
+    search = _GapSearch(costs, product)
+    chat = _GapChat()
+    document = Document(
+        "doc-1",
+        "user-a",
+        "kid.pdf",
+        "doc-1.pdf",
+        "pdf",
+        1,
+        False,
+        "indexing",
+        "index",
+        WHEN,
+        WHEN,
+    )
+    jobs = _Jobs()
+    run_analysis(
+        document,
+        SimpleNamespace(
+            embedder=Embedder(),
+            search=search,
+            chat=chat,
+            jobs=jobs,
+            clock=lambda: WHEN,
+            sleep=lambda _seconds: None,
+        ),
+        "job-1",
+        [],
+    )
+    assert search.queries[0] == _QUERY
+    assert "ISIN" in search.queries[1]
+    assert jobs.rows[-1].structured_result["isin"]["state"] == "stated"
+    assert jobs.rows[-1].structured_result["isin"]["quote"] == "FI0008801733"
+    analysis_payloads = [payload for prompt_id, payload in chat.payloads if prompt_id == "analysis_v1"]
+    assert analysis_payloads[1]["rejected"][0]["field"] == "ongoing_charge"

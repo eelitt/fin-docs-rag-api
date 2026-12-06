@@ -3,7 +3,10 @@ on:
   workflow_dispatch:
   push:
     branches: [feature/agentic-document-process]
-    paths: [.github/workflows/worker-image.yml]
+    paths:
+      - .github/workflows/worker-image.yml
+      - src/fin_docs_rag/steps/roles.py
+      - prompts/analysis_v1.md
 permissions:
   contents: read
   packages: write
