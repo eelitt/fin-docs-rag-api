@@ -253,13 +253,16 @@ def test_the_board_shows_the_failed_column_and_a_later_read_sees_the_retry():
     assert rows["done-doc"]["report"]["summary"] == ["1,25 %"]
     assert retry.status_code == 200
     assert retry.json()["status"] == "queued"
-    assert retry.json()["column"] == "Uploaded"
+    assert retry.json()["stage"] == "index"
+    assert retry.json()["column"] == "Preparation and indexing"
     assert "error" not in retry.json()
     assert queue.sent[0] == "job-failed"
     assert jobs.get("job-failed").status == "queued"
     assert again.json()["status"] == "queued"
     assert second.status_code == 200
     assert second.json()["status"] == "queued"
+    assert second.json()["stage"] == "analysis"
+    assert second.json()["column"] == "Analysis"
     assert jobs.for_document("done-doc")[-1].type == "analyse"
     assert queue.sent[-1] == jobs.for_document("done-doc")[-1].id
     assert queue.sent[-1] != "job-failed"

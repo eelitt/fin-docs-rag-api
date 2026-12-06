@@ -13,12 +13,16 @@ export function motionIntents({ previous, documents, view, busy, reduced }) {
 
   const movers = [];
   const pulse = [];
+  const follow = [];
   for (const document of documents) {
     if (!(document.id in view)) {
       nextView[document.id] = document.column;
       continue;
     }
-    if (busy.has(document.id)) continue;
+    if (busy.has(document.id)) {
+      follow.push({ id: document.id, to: document.column });
+      continue;
+    }
     const from = view[document.id];
     const prior = previous.find((item) => item.id === document.id);
     const becameFailed = document.status === "failed" && (!prior || prior.status !== "failed");
@@ -43,6 +47,7 @@ export function motionIntents({ previous, documents, view, busy, reduced }) {
   return {
     view: nextView,
     pulse,
+    follow,
     start: movers.map((move, index) => ({ ...move, delay: index * STAGGER_MS })),
   };
 }

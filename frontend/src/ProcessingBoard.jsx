@@ -1,16 +1,28 @@
 import { useRef } from "react";
 import { DocumentPanel } from "./DocumentPanel";
-import { barWidth, isMoving, progressPercent, shimmerBand } from "./fields";
-import { COLUMNS } from "./labels";
+import { barWidth, isMoving, isWaiting, progressPercent, shimmerBand } from "./fields";
+import { COLUMNS, failureGuide } from "./labels";
 import { useBoardMotion } from "./useBoardMotion";
 import "./ProcessingBoard.css";
 
 const ACCENTS = ["#DCE9F9", "#E8E2F8", "#F8EBD9", "#DDF0E9", "#E4E9FB", "#EFE5FA", "#DDF0EA", "#E0F0E5"];
 
-export function ProcessingBoard({ account, documents, selected, onSelect, onUpload, uploadError }) {
+export function ProcessingBoard({
+  account,
+  documents,
+  selected,
+  onSelect,
+  onUpload,
+  uploadError,
+  uploadingName,
+  onRetry,
+  onDelete,
+  actionNotice,
+  retryingId,
+}) {
   const fileRef = useRef(null);
   const motion = useBoardMotion(documents);
-  const inProgress = documents.filter(isMoving).length;
+  const inProgress = documents.filter((item) => isMoving(item) && !isWaiting(item)).length;
   const completed = documents.filter((item) => item.status === "completed").length;
   const attention = documents.filter((item) => item.status === "failed").length;
 
@@ -21,6 +33,7 @@ export function ProcessingBoard({ account, documents, selected, onSelect, onUplo
   }
 
   function openPicker() {
+    if (uploadingName) return;
     fileRef.current?.click();
   }
 
@@ -53,9 +66,17 @@ export function ProcessingBoard({ account, documents, selected, onSelect, onUplo
           </div>
           <div className="upload-slot">
             <input ref={fileRef} type="file" accept="application/pdf,.pdf" onChange={chooseFile} />
-            <button type="button" className="upload-button" onClick={openPicker}>
-              <span>＋</span> Upload document
+            <button
+              type="button"
+              className="upload-button"
+              onClick={openPicker}
+              disabled={Boolean(uploadingName)}
+              aria-busy={Boolean(uploadingName)}
+            >
+              {uploadingName ? "Uploading…" : <><span>＋</span> Upload document</>}
             </button>
+            <p className="upload-note">PDF only, up to 15 MB. Upload a public or synthetic document.</p>
+            <p className="upload-note" aria-live="polite">{uploadingName ? `${uploadingName} — upload started. Checking and storing the PDF. The card appears when that finishes. A large PDF can take about a minute.` : ""}</p>
             {uploadError ? <p className="error">{uploadError}</p> : null}
           </div>
         </div>
@@ -63,7 +84,7 @@ export function ProcessingBoard({ account, documents, selected, onSelect, onUplo
           <StatCard label="Total documents" value={documents.length} description="Across your workspace" icon="▤" tone="blue" />
           <StatCard label="In progress" value={inProgress} description="Currently being processed" icon="◷" tone="purple" />
           <StatCard label="Completed" value={completed} description="Successfully processed" icon="✓" tone="green" />
-          <StatCard label="Needs attention" value={attention} description="Requires your review" icon="!" tone="orange" />
+          <StatCard label="Needs attention" value={attention} description="Retry or delete" icon="!" tone="orange" />
         </div>
         <div className="board-toolbar">
           <div>
@@ -117,7 +138,16 @@ export function ProcessingBoard({ account, documents, selected, onSelect, onUplo
           <span>Last updated {latestUpdate(documents)}</span>
         </div>
       </div>
-      {selected ? <DocumentPanel document={selected} onClose={() => onSelect("")} /> : null}
+      {selected ? (
+        <DocumentPanel
+          document={selected}
+          onClose={() => onSelect("")}
+          onRetry={onRetry}
+          onDelete={onDelete}
+          actionNotice={actionNotice}
+          retrying={retryingId === selected.id}
+        />
+      ) : null}
     </main>
   );
 }
@@ -138,7 +168,8 @@ function StatCard({ label, value, description, icon, tone }) {
 function DocumentCard({ document, shownColumn, accent, onOpen, phase, nodeRef }) {
   const percent = progressPercent(document);
   const width = barWidth(document);
-  const shimmer = isMoving(document) && phase !== "success" && phase !== "travel";
+  const guide = failureGuide(document);
+  const shimmer = isMoving(document) && !isWaiting(document) && phase !== "success" && phase !== "travel";
   return (
     <div ref={nodeRef} className={`card-motion${phase === "travel" ? " traveling" : ""}`}>
     <button type="button" className={`document-card${phase === "pulse" ? " attention" : ""}`} onClick={onOpen}>
@@ -167,7 +198,7 @@ function DocumentCard({ document, shownColumn, accent, onOpen, phase, nodeRef })
           </span>
         ) : null}
       </div>
-      {document.error ? <p className="error">{document.error}</p> : null}
+      {guide ? <p className="error">{guide.short}</p> : null}
       <div className="document-footer">
         <div className="agent-indicator">
           <span className="agent-dot" />
@@ -189,16 +220,17 @@ function DocumentCard({ document, shownColumn, accent, onOpen, phase, nodeRef })
 
 function cardStatus(document, shownColumn) {
   if (document.status === "failed") return "Failed";
+  if (isWaiting(document)) return "Queued";
   if (shownColumn === "Completed") return "Report ready";
-  if (shownColumn === "Uploaded") return "Queued";
   const column = COLUMNS.find(([id]) => id === shownColumn);
   return column?.[1] || document.operation || "In progress";
 }
 
 function cardFooter(document, shownColumn) {
+  const guide = failureGuide(document);
+  if (guide) return guide.footer;
   if (shownColumn === "Completed") return "Processing complete";
-  if (document.status === "failed") return "Needs attention";
-  if (shownColumn === "Uploaded") return "Waiting in queue";
+  if (isWaiting(document)) return "Waiting in queue";
   return "AI pipeline active";
 }
 

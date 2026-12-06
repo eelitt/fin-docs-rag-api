@@ -470,12 +470,14 @@ def test_a_delivery_before_the_last_still_runs():
     assert world.jobs.get(job.id).status == "completed"
 
 
-def test_a_failed_send_leaves_the_upload_failed():
+def test_a_failed_send_leaves_the_upload_failed(caplog):
+    caplog.set_level(logging.ERROR, logger="fin_docs_rag.worker")
     world = _world()
     world.queue.fail_send = True
     uploaded = _post(world)
     document_id = uploaded.json()["id"]
     assert uploaded.json()["status"] == "failed"
+    assert "enqueue send failed" in caplog.text
     job = world.jobs.for_document(document_id)[0]
     assert job.status == "failed"
     assert job.owner == ""

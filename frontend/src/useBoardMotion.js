@@ -9,8 +9,10 @@ export function useBoardMotion(documents) {
   const previousRef = useRef([]);
   const latestRef = useRef(documents);
   const busyRef = useRef(new Set());
+  const inflightRef = useRef(new Map());
+  const queueRef = useRef(new Map());
   const nodesRef = useRef(new Map());
-  const rectsRef = useRef(new Map());
+  const flipRef = useRef(null);
   const appliedRef = useRef(new Set());
   const timersRef = useRef(new Set());
   const bindersRef = useRef(new Map());
@@ -22,27 +24,6 @@ export function useBoardMotion(documents) {
     return timer;
   }
 
-  function finish(id) {
-    busyRef.current.delete(id);
-    appliedRef.current.delete(id);
-    setPhases((current) => {
-      if (!(id in current)) return current;
-      const next = { ...current };
-      delete next[id];
-      return next;
-    });
-    const document = latestRef.current.find((item) => item.id === id);
-    if (!document) return;
-    const at = viewRef.current[id];
-    if (document.status === "failed") {
-      if (at !== document.column) setView((current) => ({ ...current, [id]: document.column }));
-      setPhases((current) => ({ ...current, [id]: "pulse" }));
-      remember(setTimeout(() => clearPhase(id, "pulse"), 450));
-      return;
-    }
-    if (at !== document.column) beginTravel(id);
-  }
-
   function clearPhase(id, phase) {
     setPhases((current) => {
       if (current[id] !== phase) return current;
@@ -52,36 +33,100 @@ export function useBoardMotion(documents) {
     });
   }
 
-  function beginTravel(id) {
+  function dropMotion(id) {
+    busyRef.current.delete(id);
+    inflightRef.current.delete(id);
+    queueRef.current.delete(id);
+    appliedRef.current.delete(id);
+  }
+
+  function failInPlace(id) {
+    dropMotion(id);
+    const document = latestRef.current.find((item) => item.id === id);
+    if (!document) return;
+    setView((current) => ({ ...current, [id]: document.column }));
+    setPhases((current) => ({ ...current, [id]: "pulse" }));
+    remember(setTimeout(() => clearPhase(id, "pulse"), 450));
+  }
+
+  function noteFollowUp(id, column) {
+    const dest = inflightRef.current.get(id);
+    const queue = queueRef.current.get(id) || [];
+    const last = queue.length ? queue[queue.length - 1] : dest;
+    if (!last || column === last) return;
+    queueRef.current.set(id, [...queue, column]);
+  }
+
+  function playNext(id) {
     const document = latestRef.current.find((item) => item.id === id);
     if (!document || document.status === "failed") {
-      finish(id);
+      failInPlace(id);
       return;
     }
-    const node = nodesRef.current.get(id);
-    if (node) rectsRef.current.set(id, node.getBoundingClientRect());
-    else rectsRef.current.delete(id);
-    setView((current) => ({ ...current, [id]: document.column }));
+    const queue = queueRef.current.get(id) || [];
+    while (queue.length && queue[0] === viewRef.current[id]) queue.shift();
+    if (!queue.length) {
+      queueRef.current.delete(id);
+      busyRef.current.delete(id);
+      inflightRef.current.delete(id);
+      setPhases((current) => {
+        if (!(id in current)) return current;
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
+      return;
+    }
+    const to = queue.shift();
+    if (queue.length) queueRef.current.set(id, queue);
+    else queueRef.current.delete(id);
+    begin(id, to, 0);
+  }
+
+  function capture() {
+    const rects = new Map();
+    for (const [id, node] of nodesRef.current) {
+      if (appliedRef.current.has(id)) continue;
+      rects.set(id, node.getBoundingClientRect());
+    }
+    return rects;
+  }
+
+  function travel(id, to) {
+    const document = latestRef.current.find((item) => item.id === id);
+    if (!document || document.status === "failed") {
+      failInPlace(id);
+      return;
+    }
+    flipRef.current = { traveler: id, rects: capture() };
+    setView((current) => ({ ...current, [id]: to }));
     setPhases((current) => ({ ...current, [id]: "travel" }));
   }
 
-  function runMove(move) {
-    const document = latestRef.current.find((item) => item.id === move.id);
-    if (!document || document.status === "failed") {
-      finish(move.id);
+  function begin(id, to, delay) {
+    const from = viewRef.current[id];
+    if (from === to) {
+      playNext(id);
       return;
     }
-    const from = viewRef.current[document.id] ?? move.from;
-    if (from === document.column) {
-      finish(document.id);
-      return;
-    }
-    if (columnIndex(document.column) > columnIndex(from)) {
-      setPhases((current) => ({ ...current, [document.id]: "success" }));
-      remember(setTimeout(() => beginTravel(document.id), SUCCESS_MS));
-      return;
-    }
-    beginTravel(document.id);
+    inflightRef.current.set(id, to);
+    busyRef.current.add(id);
+    const forward = columnIndex(to) > columnIndex(from);
+    const run = () => {
+      const document = latestRef.current.find((item) => item.id === id);
+      if (!document || document.status === "failed") {
+        failInPlace(id);
+        return;
+      }
+      if (forward) {
+        setPhases((current) => ({ ...current, [id]: "success" }));
+        remember(setTimeout(() => travel(id, to), SUCCESS_MS));
+        return;
+      }
+      travel(id, to);
+    };
+    if (delay) remember(setTimeout(run, delay));
+    else run();
   }
 
   useEffect(() => {
@@ -94,32 +139,20 @@ export function useBoardMotion(documents) {
       reduced,
     });
     previousRef.current = documents;
-    setView(intents.view);
+    for (const item of intents.follow) noteFollowUp(item.id, item.to);
     for (const id of intents.pulse) {
+      dropMotion(id);
       setPhases((current) => ({ ...current, [id]: "pulse" }));
       remember(setTimeout(() => clearPhase(id, "pulse"), 450));
     }
-    let cancelled = false;
-    const pending = new Set();
-    const localTimers = [];
-    for (const move of intents.start) {
-      busyRef.current.add(move.id);
-      pending.add(move.id);
-      const timer = setTimeout(() => {
-        pending.delete(move.id);
-        if (cancelled) {
-          busyRef.current.delete(move.id);
-          return;
-        }
-        runMove(move);
-      }, move.delay);
-      localTimers.push(timer);
-    }
-    return () => {
-      cancelled = true;
-      for (const timer of localTimers) clearTimeout(timer);
-      for (const id of pending) busyRef.current.delete(id);
-    };
+    for (const move of intents.start) begin(move.id, move.to, move.delay);
+    setView((current) => {
+      const next = { ...intents.view };
+      for (const id of busyRef.current) {
+        if (id in current) next[id] = current[id];
+      }
+      return next;
+    });
   }, [documents]);
 
   useEffect(() => {
@@ -130,22 +163,19 @@ export function useBoardMotion(documents) {
   }, []);
 
   useLayoutEffect(() => {
-    for (const [id, phase] of Object.entries(phases)) {
-      if (phase !== "travel" || appliedRef.current.has(id)) continue;
-      appliedRef.current.add(id);
+    const flip = flipRef.current;
+    if (!flip) return;
+    flipRef.current = null;
+    const animated = [];
+    for (const [id, first] of flip.rects) {
       const node = nodesRef.current.get(id);
-      const first = rectsRef.current.get(id);
-      if (!node || !first) {
-        remember(setTimeout(() => finish(id), 0));
-        continue;
-      }
+      if (!node || !first) continue;
       const last = node.getBoundingClientRect();
       const dx = first.left - last.left;
       const dy = first.top - last.top;
-      if (Math.hypot(dx, dy) < 1) {
-        remember(setTimeout(() => finish(id), 0));
-        continue;
-      }
+      if (Math.hypot(dx, dy) < 1) continue;
+      appliedRef.current.add(id);
+      animated.push({ id, node });
       node.style.transition = "none";
       node.style.transform = `translate(${dx}px, ${dy}px)`;
       requestAnimationFrame(() => {
@@ -155,14 +185,18 @@ export function useBoardMotion(documents) {
           node.style.transform = "translate(0px, 0px)";
         });
       });
-      remember(
-        setTimeout(() => {
-          node.style.transition = "";
-          node.style.transform = "";
-          finish(id);
-        }, TRAVEL_MS + 50),
-      );
     }
+    remember(
+      setTimeout(() => {
+        for (const item of animated) {
+          item.node.style.transition = "";
+          item.node.style.transform = "";
+          appliedRef.current.delete(item.id);
+        }
+        inflightRef.current.delete(flip.traveler);
+        playNext(flip.traveler);
+      }, TRAVEL_MS + 50),
+    );
   }, [phases, view]);
 
   return {

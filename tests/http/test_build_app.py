@@ -54,6 +54,38 @@ def test_build_app_passes_stores_and_queue_when_postgres_host_is_set(monkeypatch
     assert seen["sign_in"]({"x-subject": "s11-live", "x-email": "live@example.com"}) is None
 
 
+def test_bus_credential_uses_the_cli_tenant_when_no_client_id_is_set(monkeypatch):
+    seen = {}
+
+    class Cli:
+        def __init__(self, tenant_id):
+            seen["tenant"] = tenant_id
+
+    monkeypatch.setenv("AZURE_TENANT_ID", "8d597974-8d44-4890-b636-e0347b7a38ae")
+    monkeypatch.delenv("AZURE_CLIENT_ID", raising=False)
+    monkeypatch.setattr("azure.identity.AzureCliCredential", Cli)
+    from fin_docs_rag.composition import _bus_credential
+
+    assert isinstance(_bus_credential(), Cli)
+    assert seen["tenant"] == "8d597974-8d44-4890-b636-e0347b7a38ae"
+
+
+def test_bus_credential_keeps_the_default_when_a_client_id_is_set(monkeypatch):
+    seen = {}
+
+    class Default:
+        def __init__(self, exclude_interactive_browser_credential):
+            seen["exclude"] = exclude_interactive_browser_credential
+
+    monkeypatch.setenv("AZURE_TENANT_ID", "8d597974-8d44-4890-b636-e0347b7a38ae")
+    monkeypatch.setenv("AZURE_CLIENT_ID", "web-identity")
+    monkeypatch.setattr("azure.identity.DefaultAzureCredential", Default)
+    from fin_docs_rag.composition import _bus_credential
+
+    assert isinstance(_bus_credential(), Default)
+    assert seen["exclude"] is True
+
+
 def test_build_app_omits_stores_and_queue_when_postgres_host_is_unset(monkeypatch):
     seen: dict = {}
     _patch(monkeypatch, seen)

@@ -139,9 +139,26 @@
   box-shadow: 0 3px 8px #5478d82a;
 }
 
+.board-page .upload-button:disabled {
+  opacity: 0.7;
+}
+
 .board-page .upload-button span {
   font-size: 16px;
   margin-right: 5px;
+}
+
+.board-page .upload-note {
+  margin: 0;
+  max-width: 280px;
+  color: #8993a3;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: right;
+}
+
+.board-page .upload-note:empty {
+  display: none;
 }
 
 .board-page .stats-grid {
@@ -738,7 +755,8 @@
 
 .document-panel .detail-status.completed { background: #e9f4ed; color: #57936d; }
 .document-panel .detail-status.active { background: #edf1ff; color: #637fd0; }
-.document-panel .detail-status.pending { background: #f0f1f4; color: #909aa8; }
+.document-panel .detail-status.pending,
+.document-panel .detail-status.queued { background: #f0f1f4; color: #909aa8; }
 .document-panel .detail-status.failed { background: #fbecec; color: #c76c6c; }
 
 .document-panel .detail-section {
@@ -826,7 +844,8 @@
   color: #617ed2;
   border: 1px solid #cbd6ff;
 }
-.document-panel .timeline-stage.pending .timeline-marker {
+.document-panel .timeline-stage.pending .timeline-marker,
+.document-panel .timeline-stage.queued .timeline-marker {
   background: #f1f2f5;
   border: 1px solid #e0e4ea;
 }
@@ -972,6 +991,7 @@
   padding: 15px 25px;
   border-top: 1px solid #edf0f4;
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
   background: #fff;
@@ -990,6 +1010,24 @@
   background: #5578d8;
   border: none;
   color: white;
+}
+
+.document-panel .panel-primary-button:disabled {
+  opacity: 0.7;
+}
+
+.document-panel .panel-quiet-button {
+  background: #fff;
+  border: 1px solid #e6e9ef;
+  color: #69758a;
+}
+
+.document-panel .panel-confirm {
+  flex: 1 0 100%;
+  margin: 0;
+  color: #c76c6c;
+  font-size: 11px;
+  line-height: 1.4;
 }
 
 @media (max-width: 600px) {

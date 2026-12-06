@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { fieldEntries, minimumReturn, scenarioGroups, stateLabel } from "./fields";
-import { COLUMNS, STAGE_LABELS } from "./labels";
+import { fieldEntries, isWaiting, minimumReturn, scenarioGroups, stateLabel } from "./fields";
+import { COLUMNS, STAGE_LABELS, failureGuide } from "./labels";
 
 const STAGE_COLUMN = {
   uploaded: "Uploaded",
@@ -13,9 +13,16 @@ const STAGE_COLUMN = {
   report: "Review",
 };
 
-export function DocumentPanel({ document, onClose }) {
+export function DocumentPanel({ document, onClose, onRetry, onDelete, actionNotice, retrying }) {
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [seenId, setSeenId] = useState(document?.id);
   const analysisRef = useRef(null);
+  if (document?.id !== seenId) {
+    setSeenId(document?.id);
+    setDetailsOpen(false);
+    setConfirmingDelete(false);
+  }
   useEffect(() => {
     if (detailsOpen) analysisRef.current?.scrollIntoView({ block: "nearest" });
   }, [detailsOpen]);
@@ -29,6 +36,7 @@ export function DocumentPanel({ document, onClose }) {
   const minimum = minimumReturn(reportFields);
   const summary = document.report?.summary || [];
   const hasAnalysis = fields.length > 0 || summary.length > 0 || groups.length > 0 || Boolean(minimum);
+  const guide = failureGuide(document);
 
   return (
     <>
@@ -57,7 +65,7 @@ export function DocumentPanel({ document, onClose }) {
             <StatusBadge status={badge} />
             <span>{uploadedLine(document.started)}</span>
           </div>
-          {document.error ? <p className="detail-error">{document.error}</p> : null}
+          {guide ? <p className="detail-error">{guide.detail}</p> : null}
           <section className="detail-section">
             <SectionHeading title="Overall progress" action={progress == null ? "" : `${progress}%`} />
             <div className="detail-progress-track">
@@ -161,12 +169,44 @@ export function DocumentPanel({ document, onClose }) {
           ) : null}
         </div>
         <footer className="panel-footer">
+          {confirmingDelete ? (
+            <p className="panel-confirm">
+              {`Delete ${document.name}? This removes the PDF and any report.`}
+            </p>
+          ) : null}
+          {actionNotice ? <p className="panel-confirm">{actionNotice}</p> : null}
+          {guide?.retry ? (
+            <button
+              type="button"
+              className="panel-primary-button"
+              onClick={() => onRetry(document.id)}
+              disabled={retrying}
+            >
+              {retrying ? "Retrying…" : "Retry"}
+            </button>
+          ) : null}
+          {hasAnalysis ? (
+            <button
+              type="button"
+              className={guide?.retry ? "panel-quiet-button" : "panel-primary-button"}
+              onClick={() => setDetailsOpen(true)}
+            >
+              View full details →
+            </button>
+          ) : null}
           <button
             type="button"
-            className="panel-primary-button"
-            onClick={() => setDetailsOpen(true)}
+            className="panel-quiet-button"
+            disabled={retrying}
+            onClick={() => {
+              if (!confirmingDelete) {
+                setConfirmingDelete(true);
+                return;
+              }
+              onDelete(document.id);
+            }}
           >
-            View full details →
+            Delete
           </button>
         </footer>
       </aside>
@@ -178,6 +218,7 @@ function StatusBadge({ status }) {
   const labels = {
     completed: "Completed",
     active: "In progress",
+    queued: "Queued",
     pending: "Pending",
     failed: "Failed",
   };
@@ -215,8 +256,10 @@ function panelProgress(document) {
 }
 
 function progressCaption(document) {
-  if (document.status === "failed") return "Needs attention";
+  const guide = failureGuide(document);
+  if (guide) return guide.caption;
   if (document.status === "completed") return "Processing complete";
+  if (isWaiting(document)) return "Waiting to be processed";
   const column = COLUMNS.find(([id]) => id === document.column);
   return column?.[2] || "Processing document";
 }
@@ -231,7 +274,11 @@ function stageState(document, columnId) {
   const index = ids.indexOf(columnId);
   if (document.status === "completed") return "completed";
   if (index < current) return "completed";
-  if (index === current) return document.status === "failed" ? "failed" : "active";
+  if (index === current) {
+    if (document.status === "failed") return "failed";
+    if (isWaiting(document)) return "queued";
+    return "active";
+  }
   return "pending";
 }
 
@@ -243,7 +290,7 @@ function marker(state) {
 }
 
 function stageWhen(document, columnId, state) {
-  if (state === "pending") return "Waiting";
+  if (state === "pending" || state === "queued") return "Waiting";
   const stamp = stampFor(document, columnId);
   if (stamp) return formatClock(stamp);
   if (state === "active") return "In progress";
@@ -275,7 +322,7 @@ function activityItems(document) {
   return rows.map((item) => ({
     status: item.status === "failed" ? "failed" : item.status === "running" ? "active" : "completed",
     title: activityTitle(item),
-    detail: item.status === "failed" ? document.error || "" : "",
+    detail: item.status === "failed" ? failureGuide(document)?.short || "" : "",
     time: item.updated,
   }));
 }

@@ -12,6 +12,9 @@ export function useDocuments(user) {
   const [documents, setDocuments] = useState([]);
   const [selectedId, setSelectedId] = useState("");
   const [uploadError, setUploadError] = useState("");
+  const [uploadingName, setUploadingName] = useState("");
+  const [retryingId, setRetryingId] = useState("");
+  const [actionNotice, setActionNotice] = useState("");
   const [docQuestion, setDocQuestion] = useState("");
   const [docScope, setDocScope] = useState("document");
   const [docAnswer, setDocAnswer] = useState(null);
@@ -52,43 +55,75 @@ export function useDocuments(user) {
     };
   }, [user]);
 
-  async function uploadFile(file) {
-    setUploadError("");
-    const body = new FormData();
-    body.append("file", file);
-    const response = await fetch("/upload", { method: "POST", headers: authHeaders(user), body });
-    const payload = await response.json();
-    if (!response.ok) {
-      setUploadError(UPLOAD_ERRORS[payload.error] || payload.error || "unavailable");
-      return;
-    }
-    setSelectedId(payload.id);
-    const board = await fetch("/board", { headers: authHeaders(user) });
-    const listed = await board.json();
-    setDocuments(listed.documents || []);
+  function selectDocument(id) {
+    setActionNotice("");
+    setSelectedId(id);
   }
 
-  function deleteDocument(id) {
+  async function uploadFile(file) {
+    setUploadError("");
+    setActionNotice("");
+    setUploadingName(file.name);
+    let stored = null;
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const response = await fetch("/upload", { method: "POST", headers: authHeaders(user), body });
+      const payload = await response.json();
+      if (!response.ok) {
+        setUploadError(UPLOAD_ERRORS[payload.error] || payload.error || "unavailable");
+        return;
+      }
+      stored = payload;
+      const board = await fetch("/board", { headers: authHeaders(user) });
+      const listed = await board.json();
+      setDocuments(listed.documents || []);
+    } catch {
+      if (!stored) setUploadError(UPLOAD_ERRORS.unavailable);
+    } finally {
+      setUploadingName("");
+    }
+    if (stored) setSelectedId(stored.status === "failed" ? stored.id : "");
+  }
+
+  async function deleteDocument(id) {
+    setActionNotice("");
     if (isPreviewId(id)) {
       setDocuments((current) => current.filter((item) => item.id !== id));
       setSelectedId("");
       return;
     }
-    return changeDocument(`/documents/${id}`, "DELETE");
+    try {
+      const result = await changeDocument(`/documents/${id}`, "DELETE");
+      if (!result.ok) setActionNotice("This document could not be deleted.");
+    } catch {
+      setActionNotice("This document could not be deleted.");
+    }
   }
 
-  function retryDocument(id) {
-    if (isPreviewId(id)) {
-      const updated = new Date().toISOString();
-      setDocuments((current) =>
-        current.map((item) =>
-          item.id === id ? { ...item, status: "extracting", error: "", updated } : item,
-        ),
-      );
-      setSelectedId(id);
-      return;
+  async function retryDocument(id) {
+    setActionNotice("");
+    setRetryingId(id);
+    try {
+      if (isPreviewId(id)) {
+        const updated = new Date().toISOString();
+        setDocuments((current) =>
+          current.map((item) =>
+            item.id === id ? { ...item, status: "extracting", error: "", updated } : item,
+          ),
+        );
+        setSelectedId(id);
+        return;
+      }
+      const result = await changeDocument(`/documents/${id}/retry`, "POST");
+      if (!result.ok || result.payload?.status === "failed") {
+        setActionNotice("Retry did not start processing.");
+      }
+    } catch {
+      setActionNotice("Retry did not start processing.");
+    } finally {
+      setRetryingId("");
     }
-    return changeDocument(`/documents/${id}/retry`, "POST");
   }
 
   function analyseDocument(id) {
@@ -109,15 +144,16 @@ export function useDocuments(user) {
 
   async function changeDocument(path, method) {
     const response = await fetch(path, { method, headers: authHeaders(user) });
-    const payload = await response.json();
-    if (!response.ok) return;
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || !payload) return { ok: false, payload };
     if (payload.status === "deleted") {
       setDocuments((current) => current.filter((item) => item.id !== payload.id));
       setSelectedId("");
-      return;
+      return { ok: true, payload };
     }
     setDocuments((current) => current.map((item) => (item.id === payload.id ? payload : item)));
     setSelectedId(payload.id);
+    return { ok: true, payload };
   }
 
   async function submitDocumentQuestion(event) {
@@ -151,9 +187,12 @@ export function useDocuments(user) {
   return {
     documents,
     selected: documents.find((item) => item.id === selectedId),
-    setSelectedId,
+    setSelectedId: selectDocument,
     uploadFile,
     uploadError,
+    uploadingName,
+    actionNotice,
+    retryingId,
     deleteDocument,
     retryDocument,
     analyseDocument,

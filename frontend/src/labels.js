@@ -66,6 +66,42 @@ export const UPLOAD_ERRORS = {
   unavailable: "Upload is unavailable.",
 };
 
+const RETRY = { retry: true, footer: "Open to retry", caption: "Retry" };
+const DELETE_FILE = {
+  retry: false,
+  footer: "Open to delete",
+  caption: "Delete this file",
+  short: "This file cannot be read.",
+  detail: "This file cannot be read. Delete it and upload a different PDF.",
+};
+
+export function failureGuide(document) {
+  if (!document || document.status !== "failed") return null;
+  const error = document.error || "";
+  if (error === "unavailable" && document.column === "Uploaded") {
+    return {
+      ...RETRY,
+      short: "Processing did not start.",
+      detail: "The file is stored. Processing did not start. Retry to send it again.",
+    };
+  }
+  if (error === "unavailable") {
+    return {
+      ...RETRY,
+      short: "A required service did not respond.",
+      detail: "This stage stopped because a service it needs did not respond. Retry continues from the last finished stage.",
+    };
+  }
+  if (error === "unexpected" || !error) {
+    return {
+      ...RETRY,
+      short: "This stage stopped unexpectedly.",
+      detail: "This stage stopped unexpectedly. Retry once. If it stops again, delete the document and upload it again.",
+    };
+  }
+  return DELETE_FILE;
+}
+
 export const EXAMPLES = [
   {
     label: "A passage in the longer report",

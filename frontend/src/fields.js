@@ -76,6 +76,10 @@ export function matchesFund(fund, query) {
   return `${statedValue(fund.product)} ${fund.isin || ""}`.toLowerCase().includes(needle);
 }
 
+export function isWaiting(document) {
+  return document.status === "uploaded" || document.status === "queued";
+}
+
 export function isMoving(document) {
   return document.status !== "completed" && document.status !== "failed";
 }

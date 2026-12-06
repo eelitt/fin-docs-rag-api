@@ -71,6 +71,11 @@ export function App() {
             onSelect={board.setSelectedId}
             onUpload={board.uploadFile}
             uploadError={board.uploadError}
+            uploadingName={board.uploadingName}
+            onRetry={board.retryDocument}
+            onDelete={board.deleteDocument}
+            actionNotice={board.actionNotice}
+            retryingId={board.retryingId}
           />
         )}
       </div>

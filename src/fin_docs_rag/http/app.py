@@ -237,7 +237,7 @@ def create_app(
         if jobs.queue_if_unclaimed(job.id, now) is None:
             current = documents.load(found.id)
             return _view(current or found)
-        updated = replace(found, status="queued", stage="queued", updated=now)
+        updated = replace(found, status="queued", updated=now)
         documents.add(updated)
         return _view(updated)
 

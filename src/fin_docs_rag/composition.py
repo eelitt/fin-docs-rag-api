@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 from fin_docs_rag.adapters.blob_store import AzureBlobStore
@@ -196,8 +197,11 @@ def _queue(settings: Settings) -> ServiceBusQueue:
 
 
 def _bus_credential():
-    from azure.identity import DefaultAzureCredential
+    from azure.identity import AzureCliCredential, DefaultAzureCredential
 
+    tenant = os.environ.get("AZURE_TENANT_ID", "").strip()
+    if tenant and not os.environ.get("AZURE_CLIENT_ID", "").strip():
+        return AzureCliCredential(tenant_id=tenant)
     return DefaultAzureCredential(exclude_interactive_browser_credential=True)
 
 

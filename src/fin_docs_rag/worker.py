@@ -95,7 +95,7 @@ def enqueue_analysis(
 ) -> Document:
     job = _held_job(job_id, document.id, "analyse", now, trace_id)
     jobs.add(job)
-    return _after_send(job, document, jobs, queue, documents, now, write_trace, trace_id)
+    return _after_send(job, document, jobs, queue, documents, now, write_trace, trace_id, "analysis")
 
 
 def _held_job(job_id: str, document_id: str, job_type: str, now: datetime, trace_id: str) -> Job:
@@ -123,15 +123,17 @@ def _after_send(
     now: datetime,
     write_trace: Callable[[dict], None],
     trace_id: str,
+    stage: str = "queued",
 ) -> Document:
     write_trace({"trace_id": trace_id, "job_id": job.id, "name": "enqueue"})
     try:
         queue.send(job.id)
     except Exception:
+        _logger(job).exception("enqueue send failed")
         return document
     if jobs.queue_if_unclaimed(job.id, now) is None:
         return documents.load(document.id) or document
-    queued = replace(document, status="queued", stage="queued", updated=now)
+    queued = replace(document, status="queued", stage=stage, updated=now)
     documents.add(queued)
     return queued
 
@@ -243,6 +245,7 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
                 fail(name, "rejected", "rejected", name)
                 return False
             except Exception:
+                log.exception("unexpected %s", name)
                 fail(name, "unexpected", "unexpected", name)
                 return False
             finally:
