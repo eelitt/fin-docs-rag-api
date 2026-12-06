@@ -24,7 +24,7 @@ _STAGE_COLUMN = {
 def board_column(status: str, stage: str) -> str:
     if status == "completed":
         return "Completed"
-    if status == "failed":
+    if status in {"failed", "queued"}:
         return _STAGE_COLUMN.get(stage, "Uploaded")
     return _STATUS_COLUMN.get(status, _STAGE_COLUMN.get(stage, "Uploaded"))
 

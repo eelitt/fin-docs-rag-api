@@ -1,0 +1,36 @@
+name: worker-image
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/agentic-document-process]
+    paths: [.github/workflows/worker-image.yml]
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+jobs:
+  deploy-worker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: names
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.names.outputs.image }}
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/cli@v2
+        with:
+          inlineScript: |
+            az containerapp update --name ca-fin-docs-rag-worker --resource-group rg-fin-docs-rag --image ${{ steps.names.outputs.image }} --output none
