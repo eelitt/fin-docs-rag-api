@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AccountMenu } from "./AccountMenu";
+import { EvalPage } from "./EvalPage";
 import { ProcessingBoard } from "./ProcessingBoard";
 import { PublicBoard } from "./PublicBoard";
 import { Sidebar } from "./Sidebar";
@@ -18,6 +19,7 @@ export function App() {
   }
 
   const shown = view ?? (session.user ? "home" : "public");
+  const showEval = session.role === "admin";
   const showPublic = shown === "public" || !session.user;
 
   function leave() {
@@ -28,6 +30,8 @@ export function App() {
   const account = (
     <AccountMenu email={session.user?.email} problem={session.problem} onSignIn={session.signIn} onSignOut={leave} />
   );
+  const crumb =
+    shown === "eval" && showEval ? "Evaluation" : showPublic ? "Public documents" : "Processing board";
 
   return (
     <div className="shell">
@@ -38,9 +42,25 @@ export function App() {
         onView={setView}
       />
       <div className="workspace">
-        {showPublic ? (
+        <header className="topbar">
+          <div className="breadcrumb">
+            <span>Workspace</span>
+            <span className="breadcrumb-separator">/</span>
+            <strong>{crumb}</strong>
+          </div>
+          <div className="topbar-actions">
+            {showEval && shown !== "eval" ? (
+              <button type="button" className="eval-link" onClick={() => setView("eval")}>
+                Evaluation
+              </button>
+            ) : null}
+            {account}
+          </div>
+        </header>
+        {shown === "eval" && showEval ? (
+          <EvalPage user={session.user} />
+        ) : showPublic ? (
           <PublicBoard
-            account={account}
             funds={sheet.funds}
             total={sheet.total}
             query={sheet.query}
@@ -65,7 +85,6 @@ export function App() {
           />
         ) : (
           <ProcessingBoard
-            account={account}
             documents={board.documents}
             selected={board.selected}
             onSelect={board.setSelectedId}
