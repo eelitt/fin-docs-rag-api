@@ -102,7 +102,46 @@ button, input, select, textarea { font: inherit; }
   color: #fff;
 }
 
-.workspace { min-width: 0; }
+.workspace {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  min-height: 70px;
+  background: #fff;
+  border-bottom: 1px solid #e9ebef;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 36px;
+  flex-wrap: wrap;
+}
+
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font-size: 12px;
+  color: #8993a3;
+}
+
+.breadcrumb strong {
+  color: #344156;
+  font-weight: 600;
+}
+
+.breadcrumb-separator { color: #c1c7d0; }
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-left: auto;
+}
 
 .public-page { padding: 1.5rem 1.6rem 2.5rem; }
 
@@ -261,9 +300,52 @@ button.tab.active { background: #e8f1ff; }
   color: #344156;
   padding: 0.4rem 0.7rem;
   font-size: 12px;
+  max-width: 100%;
+}
+
+.eval-link {
+  background: #fff;
+  border: 1px solid #e7eaf0;
+  border-radius: 7px;
+  color: #344156;
+  padding: 0.4rem 0.7rem;
+  font-size: 12px;
 }
 
 .account-control { position: relative; }
+
+.eval-page { padding: 1.5rem 1.6rem 2.5rem; }
+
+.eval-page table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.eval-page th,
+.eval-page td {
+  text-align: left;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid #e7eaf0;
+  vertical-align: top;
+}
+
+.eval-page .back {
+  background: #fff;
+  border: 1px solid #e7eaf0;
+  border-radius: 7px;
+  color: #344156;
+  padding: 0.35rem 0.6rem;
+  margin-bottom: 0.8rem;
+}
+
+.eval-json {
+  white-space: pre-wrap;
+  font-size: 12px;
+  background: #f7f9fc;
+  padding: 0.6rem;
+  border-radius: 8px;
+}
 
 .account-menu {
   position: absolute;
@@ -292,6 +374,10 @@ button.tab.active { background: #e8f1ff; }
 @media (max-width: 800px) {
   .shell { flex-direction: column; }
   .sidebar { width: auto; min-width: 0; flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .topbar { padding: 10px 16px; }
+  .public-page, .eval-page { padding: 1.1rem 1rem 2rem; }
+  .toolbar { flex-wrap: wrap; }
   .public-layout, .pair { display: grid; grid-template-columns: 1fr; }
   .drawer { width: 100%; }
+  .eval-page table { display: block; overflow-x: auto; }
 }

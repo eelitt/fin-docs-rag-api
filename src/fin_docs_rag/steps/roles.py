@@ -31,14 +31,24 @@ _GAP_TERMS = {
 }
 
 
-def run_analysis(document: Document, deps, job_id: str, children: list[dict]) -> int:
+def run_analysis(document: Document, deps, job_id: str, children: list[dict], on_progress=None) -> int:
     version = _next_version(deps, document.id)
     passes = 0
+    beats = 0
+    ceiling = (1 + EXTRA_SEARCHES) * 3
     dropped: list[dict] = []
     held: list = []
     stored = None
     rejected: list[dict] = []
     empty = 0
+
+    def noted(*args) -> None:
+        nonlocal beats
+        _wrote(*args)
+        beats += 1
+        if on_progress is not None:
+            on_progress(beats / ceiling)
+
     while passes < 1 + EXTRA_SEARCHES:
         query = _QUERY if stored is None else _gap_query(stored)
         fresh, call = _research(document, deps, query)
@@ -50,7 +60,7 @@ def run_analysis(document: Document, deps, job_id: str, children: list[dict]) ->
             continue
         passes += 1
         if call is not None:
-            _wrote(deps, job_id, children, "research", call.prompt_id, call, [chunk.id for chunk in fresh], passes)
+            noted(deps, job_id, children, "research", call.prompt_id, call, [chunk.id for chunk in fresh], passes)
         if not fresh:
             break
         chunks = _union(held, fresh)
@@ -64,20 +74,20 @@ def run_analysis(document: Document, deps, job_id: str, children: list[dict]) ->
             return _analyse(found, deps, prior)
 
         data, call = once(chunks, rejected)
-        _wrote(deps, job_id, children, "analysis", call.prompt_id, call, _claim_ids(data), passes)
+        noted(deps, job_id, children, "analysis", call.prompt_id, call, _claim_ids(data), passes)
         stored, rejected = checked_report(data, chunks)
         dropped = dropped + rejected
         deps.jobs.save_scorer(job_id, {"analysis": data, "dropped": dropped})
         deps.jobs.save_analysis(Analysis(document.id, version, "checked", stored, deps.clock()))
         evidence = _stated_ids(data, stored)
         if not _gaps(stored) or passes == 1 + EXTRA_SEARCHES:
-            _wrote(deps, job_id, children, "check", "", None, evidence, passes)
+            noted(deps, job_id, children, "check", "", None, evidence, passes)
             break
         data = deps.chat.complete("check_v1", {"fields": _states(stored)})
         call = deps.chat.last_call
         if call is None:
             raise DependencyFailure("check")
-        _wrote(deps, job_id, children, "check", call.prompt_id, call, evidence, passes)
+        noted(deps, job_id, children, "check", call.prompt_id, call, evidence, passes)
         if not data.get("search"):
             break
     return passes
@@ -231,7 +241,10 @@ def _stated_horizon(value, prefix: str, stated: set[str]) -> list[str]:
 def _wrote(deps, job_id, children, role, prompt_id, call, evidence, pass_number) -> None:
     tokens = 0 if call is None else call.input_tokens + call.output_tokens
     latency = 0 if call is None else call.latency_ms
-    deps.jobs.save_role(job_id, RoleCall(role, prompt_id, tokens, tuple(evidence), "ok"))
+    deps.jobs.save_role(
+        job_id,
+        RoleCall(role, prompt_id, tokens, tuple(evidence), "ok", latency, pass_number),
+    )
     child = {
         "role": role,
         "prompt_id": prompt_id,

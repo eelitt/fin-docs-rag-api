@@ -18,7 +18,7 @@ Before 24 December 2026, delete `srch-fin-docs-rag-basic`, `psql-fin-docs-rag`, 
 
 ## Stage
 
-Branch `feature/agentic-document-process`. S12 is on the worker. The website image is still `778927cc5eba48c3643f8f72c13f6da67a864736` and still accepts `x-subject`. A new image is required before the live login check, and that deploy waits until the human asks. Do not deploy `infra/upload.bicep` again. Do not push `main`.
+Branch `feature/agentic-document-process`. S12 is on the worker. The website image is still `778927cc5eba48c3643f8f72c13f6da67a864736` and still accepts `x-subject`. A new image is required before the live login check, and that deploy waits until the human asks. Do not deploy `infra/upload.bicep` again. Do not push `main`. The admin evaluation page is in this tree and is not deployed. `flrepds@gmail.com` is admin. The live image is unchanged.
 
 External ID tenant `findocsrag` is in `rg-fin-docs-rag`. Tenant id `e25aeb93-3d5c-488f-8d7e-71590f1be894`. Domain `findocsrag.onmicrosoft.com`. The sign-up flow is email and password, linked to app `152e645e-9c1b-4240-a4db-a3f04dedaa85`. SMS is off. The SPA redirect is `https://ca-fin-docs-rag.thankfulflower-24c321f8.swedencentral.azurecontainerapps.io/`. Do not turn on Container Apps authentication. When the human asks to deploy, set `ENTRA_CLIENT_ID` to `152e645e-9c1b-4240-a4db-a3f04dedaa85` and `ENTRA_AUTHORITY` to `https://findocsrag.ciamlogin.com/e25aeb93-3d5c-488f-8d7e-71590f1be894` on `ca-fin-docs-rag` only. Do not set them on the worker. The document owned by `s11-live` stays on that subject.
 

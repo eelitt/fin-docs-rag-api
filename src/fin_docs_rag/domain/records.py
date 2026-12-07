@@ -2,6 +2,9 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 
 
+ADMIN_EMAIL = "flrepds@gmail.com"
+
+
 @dataclass(frozen=True)
 class User:
     subject: str
@@ -84,6 +87,14 @@ class RoleCall:
     tokens: int
     evidence_ids: tuple[str, ...]
     status: str
+    latency_ms: int = 0
+    pass_number: int | None = None
+
+
+def role_of(email: str) -> str:
+    if email.casefold() == ADMIN_EMAIL:
+        return "admin"
+    return "basic"
 
 
 def resolve_user(

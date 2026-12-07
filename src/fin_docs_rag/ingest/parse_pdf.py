@@ -13,13 +13,16 @@ class PdfPage:
     text: str
 
 
-def parse_pdf(data: bytes) -> list[PdfPage]:
+def parse_pdf(data: bytes, on_page=None) -> list[PdfPage]:
     document = pymupdf.open(stream=data, filetype="pdf")
+    total = document.page_count
     pages = []
     for index, page in enumerate(document, start=1):
         text = _page_text(page)
         if text:
             pages.append(PdfPage(number=index, text=text))
+        if on_page is not None and total:
+            on_page(index, total)
     if not pages:
         raise NoTextLayer("PDF has no text layer")
     return pages

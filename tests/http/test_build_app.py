@@ -7,6 +7,7 @@ class _Stores:
         self.users = object()
         self.documents = object()
         self.jobs = object()
+        self.eval = object()
 
 
 def _settings(postgres_host: str, entra_client_id: str = "", entra_authority: str = "") -> Settings:
@@ -50,6 +51,7 @@ def test_build_app_passes_stores_and_queue_when_postgres_host_is_set(monkeypatch
     assert seen["users"] is stores.users
     assert seen["documents"] is stores.documents
     assert seen["jobs"] is stores.jobs
+    assert seen["eval_log"] is stores.eval
     assert seen["queue"] is queue
     assert seen["sign_in"]({"x-subject": "s11-live", "x-email": "live@example.com"}) is None
 
@@ -99,6 +101,7 @@ def test_build_app_omits_stores_and_queue_when_postgres_host_is_unset(monkeypatc
     assert "users" not in seen
     assert "documents" not in seen
     assert "jobs" not in seen
+    assert "eval_log" not in seen
     assert "queue" not in seen
     assert "sign_in" not in seen
     assert seen["entra_client_id"] == ""

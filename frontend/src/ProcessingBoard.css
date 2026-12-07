@@ -1,81 +1,11 @@
 @import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap");
 
 .board-page {
-  min-height: 100vh;
+  min-width: 0;
+  flex: 1;
   background: #f5f6f8;
   color: #202b3c;
   font-family: "DM Sans", "Segoe UI", sans-serif;
-}
-
-.board-page .topbar {
-  height: 70px;
-  background: #fff;
-  border-bottom: 1px solid #e9ebef;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 36px;
-}
-
-.board-page .breadcrumb {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  font-size: 12px;
-  color: #8993a3;
-}
-
-.board-page .breadcrumb strong {
-  color: #344156;
-  font-weight: 600;
-}
-
-.board-page .breadcrumb-separator { color: #c1c7d0; }
-
-.board-page .topbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-}
-
-.board-page .search-box {
-  height: 36px;
-  width: 235px;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 0 11px;
-  border: 1px solid #e7eaf0;
-  border-radius: 7px;
-  color: #a0a9b7;
-  font-size: 11px;
-  background: #fff;
-}
-
-.board-page .search-box input {
-  width: 100%;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: #344156;
-  font-size: 11px;
-}
-
-.board-page .search-box input:focus { outline: none; }
-
-.board-page .search-box kbd {
-  border: 1px solid #e7eaf0;
-  border-radius: 4px;
-  padding: 2px 4px;
-  font-size: 9px;
-}
-
-.board-page .icon-button {
-  background: #fff;
-  border: 0;
-  color: #69758a;
-  font-size: 20px;
-  padding: 0;
 }
 
 .board-page .page-content {
@@ -256,16 +186,17 @@
 }
 
 .board-page .kanban-board {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(210px, 1fr));
+  display: flex;
   gap: 13px;
-  align-items: start;
+  align-items: flex-start;
   overflow-x: auto;
+  min-width: 0;
   padding-bottom: 14px;
 }
 
 .board-page .kanban-column {
   position: relative;
+  flex: 1 0 210px;
   min-width: 210px;
   background: #eef0f4;
   border: 1px solid #e9ebf0;
@@ -437,12 +368,14 @@
   height: 100%;
   border-radius: 10px;
   background: #718de1;
-  transition: width 0.35s ease;
+  transition: width 0.7s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .board-page .progress-shimmer-slot {
   position: absolute;
   top: 0;
+  left: 0;
+  width: 100%;
   height: 100%;
   overflow: hidden;
 }
@@ -537,6 +470,8 @@
 
 .board-page .board-footer {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: space-between;
   color: #9aa3b0;
   font-size: 9px;
@@ -574,7 +509,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .board-page .progress-fill,
-  .board-page .card-motion {
+  .board-page .card-motion,
+  .document-panel .detail-progress-fill {
     transition: none;
   }
 
@@ -585,10 +521,30 @@
   }
 }
 
-@media (max-width: 1300px) {
-  .board-page .page-content { padding: 28px 24px; }
-  .board-page .kanban-board { grid-template-columns: repeat(6, 215px); }
+@media (max-width: 1100px) {
+  .board-page .page-content { padding: 24px 16px; }
+  .board-page .page-heading {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .board-page .upload-slot { justify-items: start; }
+  .board-page .upload-note { text-align: left; max-width: 36rem; }
+  .board-page .board-toolbar { flex-wrap: wrap; align-items: flex-start; }
+  .board-page .board-controls { flex-wrap: wrap; }
   .board-page .stats-grid { grid-template-columns: 1fr 1fr; }
+}
+
+@media (max-width: 720px) {
+  .board-page .stats-grid { grid-template-columns: 1fr; }
+  .board-page .kanban-board {
+    flex-direction: column;
+    overflow-x: visible;
+  }
+  .board-page .kanban-column {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+  }
 }
 
 .detail-backdrop {
@@ -796,7 +752,7 @@
   height: 100%;
   border-radius: 10px;
   background: #6988df;
-  transition: width 0.3s ease;
+  transition: width 0.7s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .document-panel .progress-caption {

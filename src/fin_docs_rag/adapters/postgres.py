@@ -15,6 +15,7 @@ from fin_docs_rag.domain.records import (
     User,
     document_for_caller,
 )
+from fin_docs_rag.domain.verify import walk_leaves
 
 
 class Database:
@@ -48,11 +49,12 @@ class Database:
 
 
 class Stores:
-    def __init__(self, db: Database, users, documents, jobs) -> None:
+    def __init__(self, db: Database, users, documents, jobs, eval_log) -> None:
         self.db = db
         self.users = users
         self.documents = documents
         self.jobs = jobs
+        self.eval = eval_log
 
 
 def connect_stores(host: str, database: str, user: str, password: str) -> Stores:
@@ -67,7 +69,7 @@ def connect_stores(host: str, database: str, user: str, password: str) -> Stores
     )
     db = Database(conn)
     db.migrate()
-    return Stores(db, PostgresUsers(db), PostgresDocuments(db), PostgresJobs(db))
+    return Stores(db, PostgresUsers(db), PostgresDocuments(db), PostgresJobs(db), PostgresEval(db))
 
 
 class PostgresUsers:
@@ -133,6 +135,10 @@ class PostgresDocuments:
             (caller_id,),
         )
         return [_document(row) for row in rows]
+
+    def status_counts(self) -> dict[str, int]:
+        rows = self._db.many("SELECT status, COUNT(*) AS n FROM documents GROUP BY status")
+        return {row["status"]: int(row["n"]) for row in rows}
 
     def load(self, document_id: str) -> Document | None:
         row = self._db.one(
@@ -292,22 +298,41 @@ class PostgresJobs:
     def save_role(self, job_id: str, call: RoleCall) -> None:
         self._db.run(
             """
-            INSERT INTO role_calls (job_id, role, prompt_version, tokens, evidence_ids, status)
-            VALUES (%s, %s, %s, %s, %s, %s)
+            INSERT INTO role_calls (
+                job_id, role, prompt_version, tokens, evidence_ids, status, latency_ms, pass_number
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             """,
-            (job_id, call.role, call.prompt_version, call.tokens, list(call.evidence_ids), call.status),
+            (
+                job_id,
+                call.role,
+                call.prompt_version,
+                call.tokens,
+                list(call.evidence_ids),
+                call.status,
+                call.latency_ms,
+                call.pass_number,
+            ),
         )
 
     def roles(self, job_id: str) -> list[RoleCall]:
         rows = self._db.many(
             """
-            SELECT role, prompt_version, tokens, evidence_ids, status
+            SELECT role, prompt_version, tokens, evidence_ids, status, latency_ms, pass_number
             FROM role_calls WHERE job_id = %s ORDER BY id
             """,
             (job_id,),
         )
         return [
-            RoleCall(row["role"], row["prompt_version"], row["tokens"], tuple(row["evidence_ids"]), row["status"])
+            RoleCall(
+                row["role"],
+                row["prompt_version"],
+                row["tokens"],
+                tuple(row["evidence_ids"]),
+                row["status"],
+                row["latency_ms"],
+                row["pass_number"],
+            )
             for row in rows
         ]
 
@@ -384,6 +409,104 @@ class PostgresJobs:
         if row is None:
             return None
         return row["copy"]
+
+    def recent(self, limit: int) -> list[Job]:
+        return [_job(row) for row in self._db.many(_JOBS_RECENT, (limit,))]
+
+    def failed(self, limit: int) -> list[Job]:
+        return [_job(row) for row in self._db.many(_JOBS_FAILED, (limit,))]
+
+    def status_counts(self) -> dict[str, int]:
+        rows = self._db.many("SELECT status, COUNT(*) AS n FROM jobs GROUP BY status")
+        return {row["status"]: int(row["n"]) for row in rows}
+
+    def token_totals(self) -> dict[str, int]:
+        rows = self._db.many("SELECT role, COALESCE(SUM(tokens), 0) AS n FROM role_calls GROUP BY role")
+        return {row["role"]: int(row["n"]) for row in rows}
+
+    def field_states(self) -> dict[str, int]:
+        rows = self._db.many(
+            """
+            SELECT DISTINCT ON (document_id) structured_result
+            FROM analyses
+            ORDER BY document_id, version DESC
+            """
+        )
+        counts = {"stated": 0, "not_stated": 0, "not_extracted": 0}
+        for row in rows:
+            for _path, cell in walk_leaves(row["structured_result"]):
+                state = cell.get("state")
+                if state in counts:
+                    counts[state] += 1
+        return counts
+
+
+_ASK_KEEP = 100
+_JOB_COLUMNS = """
+    id, document_id, type, status, retry_count, created, updated,
+    error_code, error_message, owner, trace_id
+"""
+_JOBS_RECENT = f"SELECT {_JOB_COLUMNS} FROM jobs ORDER BY updated DESC LIMIT %s"
+_JOBS_FAILED = f"SELECT {_JOB_COLUMNS} FROM jobs WHERE status = 'failed' ORDER BY updated DESC LIMIT %s"
+
+
+class PostgresEval:
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    def add_ask(self, trace: dict, now) -> None:
+        self._db.run(
+            "INSERT INTO ask_traces (time, trace) VALUES (%s, %s)",
+            (now, Jsonb(trace)),
+        )
+        self._db.run(
+            """
+            DELETE FROM ask_traces
+            WHERE id <= (
+                SELECT id FROM ask_traces ORDER BY id DESC OFFSET %s LIMIT 1
+            )
+            """,
+            (_ASK_KEEP,),
+        )
+
+    def asks(self, limit: int) -> list[dict]:
+        rows = self._db.many(
+            "SELECT id, time, trace FROM ask_traces ORDER BY id DESC LIMIT %s",
+            (limit,),
+        )
+        return [{"id": row["id"], "time": row["time"], "trace": row["trace"]} for row in rows]
+
+    def add_run(self, suite: str, report: dict, now) -> None:
+        self._db.run(
+            "INSERT INTO eval_runs (suite, time, ok, report) VALUES (%s, %s, %s, %s)",
+            (suite, now, bool(report.get("ok")), Jsonb(report)),
+        )
+
+    def runs(self, limit: int) -> list[dict]:
+        rows = self._db.many(
+            "SELECT id, suite, time, ok, report FROM eval_runs ORDER BY id DESC LIMIT %s",
+            (limit,),
+        )
+        return [_run_row(row) for row in rows]
+
+    def run(self, run_id: int) -> dict | None:
+        row = self._db.one(
+            "SELECT id, suite, time, ok, report FROM eval_runs WHERE id = %s",
+            (run_id,),
+        )
+        if row is None:
+            return None
+        return _run_row(row)
+
+
+def _run_row(row: dict) -> dict:
+    return {
+        "id": row["id"],
+        "suite": row["suite"],
+        "time": row["time"],
+        "ok": row["ok"],
+        "report": row["report"],
+    }
 
 
 def _statements(sql: str) -> list[str]:

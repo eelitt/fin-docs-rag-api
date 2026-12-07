@@ -1,0 +1,482 @@
+import { useEffect, useState } from "react";
+import { authHeaders } from "./session";
+
+export function EvalPage({ user }) {
+  const [overview, setOverview] = useState(null);
+  const [problem, setProblem] = useState("");
+  const [job, setJob] = useState(null);
+  const [run, setRun] = useState(null);
+
+  useEffect(() => {
+    let stop = false;
+    pull("/eval/overview", user)
+      .then((body) => {
+        if (!stop) setOverview(body);
+      })
+      .catch((error) => {
+        if (!stop) setProblem(String(error.message || error));
+      });
+    return () => {
+      stop = true;
+    };
+  }, [user]);
+
+  function openJob(id) {
+    setRun(null);
+    setProblem("");
+    pull(`/eval/jobs/${id}`, user)
+      .then(setJob)
+      .catch((error) => setProblem(String(error.message || error)));
+  }
+
+  function openRun(id) {
+    setJob(null);
+    setProblem("");
+    pull(`/eval/runs/${id}`, user)
+      .then(setRun)
+      .catch((error) => setProblem(String(error.message || error)));
+  }
+
+  return (
+    <main className="eval-page">
+      <header className="page-head">
+        <div>
+          <h1>Evaluation</h1>
+          <p className="intro">Pipeline jobs, ask traces, and stored golden-set runs.</p>
+        </div>
+      </header>
+      {problem ? <p className="error">{problem}</p> : null}
+      {job ? <JobDetail job={job} onBack={() => setJob(null)} /> : null}
+      {run ? <RunDetail run={run} onBack={() => setRun(null)} /> : null}
+      {!job && !run && overview ? (
+        <Overview overview={overview} onJob={openJob} onRun={openRun} />
+      ) : null}
+    </main>
+  );
+}
+
+function Overview({ overview, onJob, onRun }) {
+  return (
+    <>
+      <section className="panel">
+        <h2>Operations</h2>
+        <Counts title="Documents" counts={overview.documents} />
+        <Counts title="Jobs" counts={overview.jobs} />
+        <Counts title="Tokens by role" counts={overview.tokens} />
+        <Counts title="Field outcomes" counts={overview.fields} />
+        <h3>Recent failures</h3>
+        {overview.failures.length ? (
+          <table>
+            <thead>
+              <tr>
+                <th>Document</th>
+                <th>Error</th>
+                <th>Trace</th>
+              </tr>
+            </thead>
+            <tbody>
+              {overview.failures.map((row) => (
+                <tr key={row.id}>
+                  <td>
+                    <button type="button" className="back" onClick={() => onJob(row.id)}>
+                      {row.name}
+                    </button>
+                  </td>
+                  <td>
+                    {row.error_code}
+                    {row.error_message ? ` — ${row.error_message}` : ""}
+                  </td>
+                  <td>{row.trace_id}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="intro">No failed jobs.</p>
+        )}
+      </section>
+      <section className="panel">
+        <h2>Eval runs</h2>
+        {overview.runs.length ? (
+          <table>
+            <thead>
+              <tr>
+                <th>Suite</th>
+                <th>Result</th>
+                <th>Git</th>
+                <th>Deployment</th>
+                <th>When</th>
+              </tr>
+            </thead>
+            <tbody>
+              {overview.runs.map((row) => (
+                <tr key={row.id}>
+                  <td>
+                    <button type="button" className="back" onClick={() => onRun(row.id)}>
+                      {row.suite}
+                    </button>
+                  </td>
+                  <td>{row.ok ? "ok" : "failed"}</td>
+                  <td>{short(row.git_sha)}</td>
+                  <td>{row.deployment}</td>
+                  <td>{row.time}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="intro">No eval run is stored on this server.</p>
+        )}
+      </section>
+      <section className="panel">
+        <h2>Recent jobs</h2>
+        <JobTable rows={overview.recent_jobs} onJob={onJob} />
+      </section>
+      <section className="panel">
+        <h2>Ask log</h2>
+        {overview.asks.length ? (
+          <table>
+            <thead>
+              <tr>
+                <th>Reason</th>
+                <th>Latency</th>
+                <th>Tokens</th>
+                <th>Cost</th>
+                <th>Route</th>
+                <th>Kept</th>
+                <th>Drop</th>
+              </tr>
+            </thead>
+            <tbody>
+              {overview.asks.map((row) => (
+                <tr key={row.id}>
+                  <td>{row.reason || "answered"}</td>
+                  <td>{row.latency_ms} ms</td>
+                  <td>{row.total_tokens}</td>
+                  <td>{row.cost_usd}</td>
+                  <td>{routeText(row.route)}</td>
+                  <td>{(row.kept || []).join(", ") || "none"}</td>
+                  <td>{row.draft?.drop || ""}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="intro">No ask traces stored.</p>
+        )}
+        {overview.asks.some((row) => (row.children || []).length) ? (
+          <AskChildren asks={overview.asks} />
+        ) : null}
+      </section>
+    </>
+  );
+}
+
+function JobDetail({ job, onBack }) {
+  return (
+    <section className="panel">
+      <button type="button" className="back" onClick={onBack}>
+        Back
+      </button>
+      <h2>{job.name}</h2>
+      <p className="intro">
+        {job.job.status} · {job.job.type} · trace {job.job.trace_id}
+        {job.job.error_code ? ` · ${job.job.error_code} ${job.job.error_message}` : ""}
+      </p>
+      <h3>Stages</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Stage</th>
+            <th>Status</th>
+            <th>Updated</th>
+          </tr>
+        </thead>
+        <tbody>
+          {job.stages.map((stage) => (
+            <tr key={stage.name}>
+              <td>{stage.name}</td>
+              <td>{stage.status}</td>
+              <td>{stage.updated}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <h3>Role calls</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Role</th>
+            <th>Prompt</th>
+            <th>Pass</th>
+            <th>Latency</th>
+            <th>Tokens</th>
+            <th>Evidence</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {job.roles.map((call, index) => (
+            <tr key={`${call.role}-${index}`}>
+              <td>{call.role}</td>
+              <td>{call.prompt_version}</td>
+              <td>{call.pass_number ?? ""}</td>
+              <td>{call.latency_ms} ms</td>
+              <td>{call.tokens}</td>
+              <td>{call.evidence_ids.join(", ")}</td>
+              <td>{call.status}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <h3>Checked fields</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>State</th>
+            <th>Quote</th>
+            <th>Number</th>
+          </tr>
+        </thead>
+        <tbody>
+          {job.fields.map((field) => (
+            <tr key={field.path}>
+              <td>{field.path}</td>
+              <td>{field.state}</td>
+              <td>{field.quote || ""}</td>
+              <td>{field.number ?? ""}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <h3>Scorer</h3>
+      <Scorer copy={job.scorer} />
+    </section>
+  );
+}
+
+function Scorer({ copy }) {
+  if (!copy) return <p className="intro">No scorer copy.</p>;
+  const dropped = copy.dropped || [];
+  return (
+    <>
+      {dropped.length ? (
+        <table>
+          <thead>
+            <tr>
+              <th>Dropped field</th>
+              <th>Quote</th>
+            </tr>
+          </thead>
+          <tbody>
+            {dropped.map((claim, index) => (
+              <tr key={index}>
+                <td>{claim.field || ""}</td>
+                <td>{claim.quote || ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="intro">No dropped claims.</p>
+      )}
+      <pre className="eval-json">{JSON.stringify(copy.analysis ?? copy, null, 2)}</pre>
+    </>
+  );
+}
+
+function RunDetail({ run, onBack }) {
+  const report = run.report || {};
+  return (
+    <section className="panel">
+      <button type="button" className="back" onClick={onBack}>
+        Back
+      </button>
+      <h2>
+        {run.suite} · {run.ok ? "ok" : "failed"}
+      </h2>
+      <p className="intro">
+        {run.time} · {run.git_sha} · {run.deployment} · {run.model_version}
+      </p>
+      <Counts title="Phases" counts={phaseCounts(report.phases)} />
+      <Counts title="Tokens" counts={report.tokens || {}} />
+      <Counts title="Prompt hashes" counts={report.prompt_hashes || {}} />
+      {report.hit_rate_at_k != null ? <p>Hit rate at k: {report.hit_rate_at_k}</p> : null}
+      <Misses title="Misses" rows={report.misses || []} />
+      <Misses title="Failures" rows={report.failures || []} />
+      <PinRanks rows={report.pin_ranks || []} />
+    </section>
+  );
+}
+
+function Counts({ title, counts }) {
+  const entries = Object.entries(counts || {});
+  if (!entries.length) return null;
+  return (
+    <>
+      <h3>{title}</h3>
+      <table>
+        <tbody>
+          {entries.map(([name, value]) => (
+            <tr key={name}>
+              <td>{name}</td>
+              <td>{String(value)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+function Misses({ title, rows }) {
+  if (!rows.length) return null;
+  return (
+    <>
+      <h3>{title}</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Id</th>
+            <th>Phase</th>
+            <th>Expected</th>
+            <th>Actual</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr key={index}>
+              <td>{row.id || ""}</td>
+              <td>{row.phase || ""}</td>
+              <td>{text(row.expected ?? row.errors)}</td>
+              <td>{text(row.actual)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+function PinRanks({ rows }) {
+  if (!rows.length) return null;
+  return (
+    <>
+      <h3>Pin ranks</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Item</th>
+            <th>Rank</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.id}>
+              <td>{row.id}</td>
+              <td>{row.rank}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+function AskChildren({ asks }) {
+  return (
+    <>
+      <h3>Ask calls</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Call</th>
+            <th>Prompt</th>
+            <th>Latency</th>
+            <th>Tokens</th>
+          </tr>
+        </thead>
+        <tbody>
+          {asks.flatMap((row) =>
+            (row.children || []).map((child, index) => (
+              <tr key={`${row.id}-${index}`}>
+                <td>{child.name}</td>
+                <td>{child.prompt_id}</td>
+                <td>{child.latency_ms} ms</td>
+                <td>{child.tokens ?? tokenSum(child)}</td>
+              </tr>
+            )),
+          )}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+function JobTable({ rows, onJob }) {
+  if (!rows.length) return <p className="intro">No jobs.</p>;
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th>Document</th>
+          <th>Type</th>
+          <th>Status</th>
+          <th>Updated</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row.id}>
+            <td>
+              <button type="button" className="back" onClick={() => onJob(row.id)}>
+                {row.name}
+              </button>
+            </td>
+            <td>{row.type}</td>
+            <td>{row.status}</td>
+            <td>{row.updated}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function phaseCounts(phases) {
+  if (!phases) return {};
+  return Object.fromEntries(
+    Object.entries(phases).map(([name, phase]) => [name, `${phase.passed}/${phase.items ?? ""}`]),
+  );
+}
+
+function routeText(route) {
+  if (!route) return "";
+  const field = route.comparison_field ? ` ${route.comparison_field}` : "";
+  return `${route.intent || ""}${field}`;
+}
+
+function tokenSum(child) {
+  const input = child.input_tokens || 0;
+  const output = child.output_tokens || 0;
+  return input + output || "";
+}
+
+function short(value) {
+  if (!value) return "";
+  return value.length > 12 ? value.slice(0, 12) : value;
+}
+
+function text(value) {
+  if (value == null || value === "") return "";
+  if (typeof value === "string") return value;
+  return JSON.stringify(value);
+}
+
+async function pull(path, user) {
+  const response = await fetch(path, { headers: authHeaders(user) });
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error || "unavailable");
+  return body;
+}

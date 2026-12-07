@@ -67,7 +67,7 @@ export function DocumentPanel({ document, onClose, onRetry, onDelete, actionNoti
           </div>
           {guide ? <p className="detail-error">{guide.detail}</p> : null}
           <section className="detail-section">
-            <SectionHeading title="Overall progress" action={progress == null ? "" : `${progress}%`} />
+            <SectionHeading title={progressTitle(document)} action={progress == null ? "" : `${progress}%`} />
             <div className="detail-progress-track">
               <div className="detail-progress-fill" style={{ width: `${progress ?? 0}%` }} />
             </div>
@@ -247,6 +247,11 @@ function Metadata({ label, value }) {
       <strong>{value}</strong>
     </div>
   );
+}
+
+function progressTitle(document) {
+  const column = COLUMNS.find(([id]) => id === document.column);
+  return column ? column[1] : "Progress";
 }
 
 function panelProgress(document) {

@@ -77,10 +77,29 @@ CREATE TABLE IF NOT EXISTS role_calls (
     prompt_version text NOT NULL,
     tokens integer NOT NULL,
     evidence_ids text[] NOT NULL,
-    status text NOT NULL
+    status text NOT NULL,
+    latency_ms integer NOT NULL DEFAULT 0,
+    pass_number integer
 );
+
+ALTER TABLE role_calls ADD COLUMN IF NOT EXISTS latency_ms integer NOT NULL DEFAULT 0;
+ALTER TABLE role_calls ADD COLUMN IF NOT EXISTS pass_number integer;
 
 CREATE TABLE IF NOT EXISTS scorer_copies (
     job_id text PRIMARY KEY,
     copy jsonb NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ask_traces (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    time timestamptz NOT NULL,
+    trace jsonb NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS eval_runs (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    suite text NOT NULL,
+    time timestamptz NOT NULL,
+    ok boolean NOT NULL,
+    report jsonb NOT NULL
 );

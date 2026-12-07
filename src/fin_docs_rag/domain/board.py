@@ -69,10 +69,19 @@ def document_view(
 
 
 def _progress(document: Document, stage_rows: list[Stage]) -> float | None:
+    current = _number(stage_rows, document.stage)
+    if current is not None:
+        return current
+    if document.stage != "extraction_assist":
+        return None
+    return _number(stage_rows, "parse")
+
+
+def _number(stage_rows: list[Stage], name: str) -> float | None:
     matched = [
         stage.measured_progress
         for stage in stage_rows
-        if stage.name == document.stage and stage.measured_progress is not None
+        if stage.name == name and stage.measured_progress is not None
     ]
     if not matched:
         return None

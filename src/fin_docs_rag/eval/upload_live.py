@@ -9,7 +9,7 @@ from pathlib import Path
 from fin_docs_rag.domain.jobs import claim_job
 from fin_docs_rag.domain.models import RequestEnvelope
 from fin_docs_rag.domain.records import Document, Job
-from fin_docs_rag.eval.run import prompt_versions
+from fin_docs_rag.eval.run import open_eval_store, prompt_versions, store_report
 from fin_docs_rag.eval.upload import (
     load_upload_golden,
     score_two_dates,
@@ -275,6 +275,7 @@ def main() -> None:
             _meta(root, chat, git_sha),
         )
         log_upload_run(report, os.environ.get("MLFLOW_TRACKING_URI", "file:./mlruns"))
+        store_report("upload", report, open_eval_store(settings), datetime.now(timezone.utc))
         print(json.dumps(report, indent=2))
         if not report["ok"]:
             raise SystemExit(1)

@@ -11,20 +11,28 @@ export function authHeaders(user) {
 }
 
 export function useSession() {
-  const [session, setSession] = useState({ ready: false, user: null, problem: "" });
+  const [session, setSession] = useState({ ready: false, user: null, problem: "", role: "" });
   const clientRef = useRef(null);
 
   useEffect(() => {
     let stop = false;
     opening = opening || openClient();
     opening
-      .then((opened) => {
+      .then(async (opened) => {
         if (stop) return;
         clientRef.current = opened.client;
-        setSession({ ready: true, user: opened.user, problem: opened.problem || "" });
+        let role = "";
+        if (opened.user) {
+          try {
+            role = await readRole(opened.user);
+          } catch {
+            role = "";
+          }
+        }
+        if (!stop) setSession({ ready: true, user: opened.user, problem: opened.problem || "", role });
       })
       .catch((error) => {
-        if (!stop) setSession({ ready: true, user: null, problem: failureText(error) });
+        if (!stop) setSession({ ready: true, user: null, problem: failureText(error), role: "" });
       });
     return () => {
       stop = true;
@@ -39,7 +47,7 @@ export function useSession() {
 
   function signOut() {
     const client = clientRef.current;
-    setSession({ ready: true, user: null, problem: "" });
+    setSession({ ready: true, user: null, problem: "", role: "" });
     if (!client) return;
     const account = client.getActiveAccount() || client.getAllAccounts()[0];
     client.logoutRedirect({
@@ -48,7 +56,21 @@ export function useSession() {
     });
   }
 
-  return { user: session.user, ready: session.ready, problem: session.problem, signIn, signOut };
+  return {
+    user: session.user,
+    ready: session.ready,
+    problem: session.problem,
+    role: session.role,
+    signIn,
+    signOut,
+  };
+}
+
+async function readRole(user) {
+  const response = await fetch("/me", { headers: authHeaders(user) });
+  if (!response.ok) return "";
+  const body = await response.json();
+  return body.role || "";
 }
 
 async function openClient() {

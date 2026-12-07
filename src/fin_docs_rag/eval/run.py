@@ -40,7 +40,23 @@ def prompt_versions(prompt_dir: Path) -> dict[str, str]:
     return versions
 
 
+def store_report(suite: str, report: dict, store, now) -> None:
+    if store is None:
+        return
+    store.add_run(suite, report, now)
+
+
+def open_eval_store(settings):
+    if not settings.postgres_host:
+        return None
+    from fin_docs_rag.composition import _stores
+
+    return _stores(settings).eval
+
+
 def main() -> None:
+    from datetime import datetime, timezone
+
     from fin_docs_rag.adapters.mlflow_log import log_run
     from fin_docs_rag.composition import build_ask_deps
     from fin_docs_rag.config import load_env_file, settings_from_env
@@ -48,8 +64,10 @@ def main() -> None:
     root = Path(__file__).resolve().parents[3]
     load_env_file(root / ".env")
     golden = load_golden()
-    report = run_items(golden, build_ask_deps(settings_from_env()))
+    settings = settings_from_env()
+    report = run_items(golden, build_ask_deps(settings))
     log_run(report, prompt_versions(root / "prompts"), os.environ.get("MLFLOW_TRACKING_URI", "file:./mlruns"))
+    store_report("shelf", report, open_eval_store(settings), datetime.now(timezone.utc))
     print(json.dumps(report, indent=2))
     if not report["ok"]:
         raise SystemExit(1)

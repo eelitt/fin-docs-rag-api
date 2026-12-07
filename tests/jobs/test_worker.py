@@ -250,6 +250,35 @@ class ScriptChat:
         raise AssertionError(prompt_id)
 
 
+def _section_pdf() -> bytes:
+    document = pymupdf.open()
+    for text in ("Purpose\nAlpha fund details.", "Product\nBeta fund details."):
+        page = document.new_page()
+        page.insert_text((72, 72), text)
+    data = document.tobytes()
+    document.close()
+    return data
+
+
+def test_index_progress_follows_each_chunk():
+    world = _world(pdf=_section_pdf())
+    running = []
+
+    def on_stage(stage):
+        if stage.name == "index" and stage.status == "running":
+            running.append(stage.measured_progress)
+
+    world.jobs.on_stage = on_stage
+    uploaded = _post(world)
+    document_id = uploaded.json()["id"]
+    handle(Delivery(world.queue.sent[0]), world.deps)
+    finished = world.jobs.stage_rows[document_id, "index"]
+    assert running[0] == 0
+    assert any(value is not None and 0 < value < 1 for value in running)
+    assert finished.status == "finished"
+    assert finished.measured_progress == 1
+
+
 def _pdf(text: str = "public synthetic") -> bytes:
     document = pymupdf.open()
     document.new_page()

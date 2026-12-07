@@ -123,6 +123,7 @@ def build_app(settings: Settings):
             "users": stores.users,
             "documents": stores.documents,
             "jobs": stores.jobs,
+            "eval_log": stores.eval,
             "queue": _queue(settings),
             "uploads": _uploads(settings),
             "sign_in": lambda headers: entra_sign_in(

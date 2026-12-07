@@ -1,6 +1,6 @@
-import { useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { DocumentPanel } from "./DocumentPanel";
-import { barWidth, isMoving, isWaiting, progressPercent, shimmerBand } from "./fields";
+import { barWidth, isMoving, isWaiting, progressPercent } from "./fields";
 import { COLUMNS, failureGuide } from "./labels";
 import { useBoardMotion } from "./useBoardMotion";
 import "./ProcessingBoard.css";
@@ -8,7 +8,6 @@ import "./ProcessingBoard.css";
 const ACCENTS = ["#DCE9F9", "#E8E2F8", "#F8EBD9", "#DDF0E9", "#E4E9FB", "#EFE5FA", "#DDF0EA", "#E0F0E5"];
 
 export function ProcessingBoard({
-  account,
   documents,
   selected,
   onSelect,
@@ -39,24 +38,6 @@ export function ProcessingBoard({
 
   return (
     <main className="board-page">
-      <header className="topbar">
-        <div className="breadcrumb">
-          <span>Workspace</span>
-          <span className="breadcrumb-separator">/</span>
-          <strong>Processing board</strong>
-        </div>
-        <div className="topbar-actions">
-          <div className="search-box">
-            <span>⌕</span>
-            <input aria-label="Search documents" placeholder="Search documents..." />
-            <kbd>Ctrl K</kbd>
-          </div>
-          <button type="button" className="icon-button" aria-label="Notifications">
-            ♧
-          </button>
-          {account}
-        </div>
-      </header>
       <div className="page-content">
         <div className="page-heading">
           <div>
@@ -152,6 +133,28 @@ export function ProcessingBoard({
   );
 }
 
+function StageFill({ column, width }) {
+  const [drawn, setDrawn] = useState(0);
+  const columnRef = useRef(null);
+
+  useLayoutEffect(() => {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduce) {
+      setDrawn(width);
+      columnRef.current = column;
+      return undefined;
+    }
+    if (columnRef.current !== column) {
+      columnRef.current = column;
+      setDrawn(0);
+    }
+    const frame = requestAnimationFrame(() => setDrawn(width));
+    return () => cancelAnimationFrame(frame);
+  }, [column, width]);
+
+  return <div className="progress-fill" style={{ width: `${drawn}%` }} />;
+}
+
 function StatCard({ label, value, description, icon, tone }) {
   return (
     <div className="stat-card">
@@ -169,7 +172,12 @@ function DocumentCard({ document, shownColumn, accent, onOpen, phase, nodeRef })
   const percent = progressPercent(document);
   const width = barWidth(document);
   const guide = failureGuide(document);
-  const shimmer = isMoving(document) && !isWaiting(document) && phase !== "success" && phase !== "travel";
+  const shimmer =
+    isMoving(document) &&
+    !isWaiting(document) &&
+    typeof document.progress !== "number" &&
+    phase !== "success" &&
+    phase !== "travel";
   return (
     <div ref={nodeRef} className={`card-motion${phase === "travel" ? " traveling" : ""}`}>
     <button type="button" className={`document-card${phase === "pulse" ? " attention" : ""}`} onClick={onOpen}>
@@ -191,9 +199,9 @@ function DocumentCard({ document, shownColumn, accent, onOpen, phase, nodeRef })
         {percent == null ? null : <strong>{percent}%</strong>}
       </div>
       <div className="progress-track">
-        <div className="progress-fill" style={{ width: `${width}%` }} />
+        <StageFill column={shownColumn} width={width} />
         {shimmer ? (
-          <span className="progress-shimmer-slot" style={shimmerBand(document)}>
+          <span className="progress-shimmer-slot">
             <span className="progress-shimmer" />
           </span>
         ) : null}

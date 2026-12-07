@@ -307,7 +307,7 @@ The browser uses `@azure/msal-browser` as a public client with PKCE. Add it to t
 
 A missing or rejected sign-in leaves the person on the public board. Upload, the processing board, delete, retry, and another user's documents still require the signed-in subject. The public board, `POST /ask` with no scope, and `GET /compare` stay open with no account.
 
-The account control sits at the top right of the workspace, on the public board and the processing board. Logged out, it says Sign in and starts Entra. Logged in, it shows the email, and opening it offers Sign out. Sign out clears the MSAL session and returns to the public board. The sidebar no longer has Sign in or Sign out. The processing board's search box and notifications button stay. The header does not invent a person's name. There is no password form, no profile page, and no notifications menu.
+The account control sits in the workspace top bar, on every page. Logged out, it says Sign in and starts Entra. Logged in, it shows the email, and opening it offers Sign out. Sign out clears the MSAL session and returns to the public board. The sidebar no longer has Sign in or Sign out. The processing board has no search box and no notifications button. The header does not invent a person's name. There is no password form, no profile page, and no notifications menu.
 
 A failed card, Retry, and the question box stay as they are. Questions stay on the public board and in the document panel. Do not add a chat page. Do not add a frontend test runner.
 

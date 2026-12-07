@@ -15,8 +15,17 @@ from fin_docs_rag.domain.board import document_view
 from fin_docs_rag.domain.calculate import ongoing_comparison
 from fin_docs_rag.domain.isin import is_isin
 from fin_docs_rag.domain.models import Answer, RequestEnvelope
-from fin_docs_rag.domain.records import Document, User, mark_deleted, resolve_user
-from fin_docs_rag.ports import BlobStore, DependencyFailure, DocumentStore, JobQueue, JobStore, UserStore
+from fin_docs_rag.domain.records import Document, Job, User, mark_deleted, resolve_user, role_of
+from fin_docs_rag.domain.verify import walk_leaves
+from fin_docs_rag.ports import (
+    BlobStore,
+    DependencyFailure,
+    DocumentStore,
+    EvalLog,
+    JobQueue,
+    JobStore,
+    UserStore,
+)
 from fin_docs_rag.worker import enqueue_analysis, enqueue_upload
 
 _FIELDS = {"request_id", "caller", "instrument_ids", "question", "scope", "document_id"}
@@ -54,6 +63,7 @@ def create_app(
     remove_report: Callable[[str], None] | None = None,
     jobs: JobStore | None = None,
     queue: JobQueue | None = None,
+    eval_log: EvalLog | None = None,
     entra_client_id: str = "",
     entra_authority: str = "",
 ) -> FastAPI:
@@ -83,6 +93,13 @@ def create_app(
         if not entra_client_id or not entra_authority:
             return JSONResponse(status_code=404, content={"error": "not_found"})
         return {"client_id": entra_client_id, "authority": entra_authority}
+
+    @app.get("/me")
+    def me(request: Request):
+        user = signed_in(request)
+        if user is None:
+            return _unauthorized()
+        return {"email": user.email, "role": role_of(user.email)}
 
     @app.get("/health")
     def health() -> dict:
@@ -138,6 +155,7 @@ def create_app(
             answer = ask(envelope)
         except DependencyFailure as error:
             _record(record, error)
+            _keep_ask(eval_log, error.trace, clock or _clock)
             _dependency_line(envelope.request_id, error)
             return JSONResponse(
                 status_code=503,
@@ -145,12 +163,21 @@ def create_app(
             )
         public = _public_trace(answer.trace)
         record(public)
+        _keep_ask(eval_log, answer.trace, clock or _clock)
         body = answer.to_dict()
         body["trace"] = public
         return body
 
     def signed_in(request: Request) -> User | None:
         return _signed_in(request, sign_in, users, clock or _clock)
+
+    def _admin(request: Request):
+        user = signed_in(request)
+        if user is None:
+            return _unauthorized()
+        if role_of(user.email) != "admin":
+            return JSONResponse(status_code=403, content={"error": "forbidden"})
+        return None
 
     @app.post("/upload")
     async def upload(request: Request):
@@ -204,6 +231,35 @@ def create_app(
         rows = [] if documents is None else documents.owned(user.subject)
         visible = [row for row in rows if row.status != "deleted"]
         return {"documents": [_view(row) for row in visible]}
+
+    @app.get("/eval/overview")
+    def eval_overview(request: Request):
+        refused = _admin(request)
+        if refused is not None:
+            return refused
+        return _overview(documents, jobs, eval_log)
+
+    @app.get("/eval/jobs/{job_id}")
+    def eval_job(job_id: str, request: Request):
+        refused = _admin(request)
+        if refused is not None:
+            return refused
+        if jobs is None:
+            return JSONResponse(status_code=404, content={"error": "not_found"})
+        job = jobs.get(job_id)
+        if job is None:
+            return JSONResponse(status_code=404, content={"error": "not_found"})
+        return _job_detail(job, documents, jobs)
+
+    @app.get("/eval/runs/{run_id}")
+    def eval_run(run_id: int, request: Request):
+        refused = _admin(request)
+        if refused is not None:
+            return refused
+        found = None if eval_log is None else eval_log.run(run_id)
+        if found is None:
+            return JSONResponse(status_code=404, content={"error": "not_found"})
+        return _run_view(found)
 
     @app.get("/documents/{document_id}")
     def read_document(document_id: str, request: Request):
@@ -414,6 +470,152 @@ def _public_trace(trace: dict) -> dict:
     return {key: value for key, value in trace.items() if key not in _PRIVATE_TRACE}
 
 
+def _keep_ask(eval_log: EvalLog | None, trace: dict | None, clock: Callable[[], datetime]) -> None:
+    if eval_log is None or trace is None:
+        return
+    eval_log.add_ask({key: value for key, value in trace.items() if key != "question"}, clock())
+
+
+def _overview(documents: DocumentStore | None, jobs: JobStore | None, eval_log: EvalLog | None) -> dict:
+    failures = [] if jobs is None else [_named(job, documents) for job in jobs.failed(20)]
+    recent = [] if jobs is None else [_named(job, documents) for job in jobs.recent(40)]
+    asks = [] if eval_log is None else [_ask_view(row) for row in eval_log.asks(40)]
+    runs = [] if eval_log is None else [_run_summary(row) for row in eval_log.runs(40)]
+    return {
+        "documents": {} if documents is None else documents.status_counts(),
+        "jobs": {} if jobs is None else jobs.status_counts(),
+        "tokens": {} if jobs is None else jobs.token_totals(),
+        "fields": {"stated": 0, "not_stated": 0, "not_extracted": 0} if jobs is None else jobs.field_states(),
+        "failures": failures,
+        "recent_jobs": recent,
+        "asks": asks,
+        "runs": runs,
+    }
+
+
+def _named(job: Job, documents: DocumentStore | None) -> dict:
+    body = _job_view(job)
+    found = None if documents is None else documents.load(job.document_id)
+    body["name"] = job.document_id if found is None else found.name
+    return body
+
+
+def _job_view(job: Job) -> dict:
+    return {
+        "id": job.id,
+        "document_id": job.document_id,
+        "type": job.type,
+        "status": job.status,
+        "retry_count": job.retry_count,
+        "created": job.created.isoformat(),
+        "updated": job.updated.isoformat(),
+        "error_code": job.error_code,
+        "error_message": job.error_message,
+        "trace_id": job.trace_id,
+    }
+
+
+def _job_detail(job: Job, documents: DocumentStore | None, jobs: JobStore) -> dict:
+    analyses = jobs.analyses(job.document_id)
+    latest = max(analyses, key=lambda row: row.version) if analyses else None
+    fields = []
+    if latest is not None:
+        fields = [
+            {
+                "path": path,
+                "state": cell.get("state"),
+                "quote": cell.get("quote"),
+                "number": cell.get("number"),
+            }
+            for path, cell in walk_leaves(latest.structured_result)
+        ]
+    found = None if documents is None else documents.load(job.document_id)
+    return {
+        "job": _job_view(job),
+        "name": job.document_id if found is None else found.name,
+        "stages": [_stage_view(stage) for stage in jobs.stages(job.document_id)],
+        "roles": [_role_view(call) for call in jobs.roles(job.id)],
+        "scorer": jobs.scorer(job.id),
+        "fields": fields,
+    }
+
+
+def _stage_view(stage) -> dict:
+    return {
+        "name": stage.name,
+        "status": stage.status,
+        "measured_progress": stage.measured_progress,
+        "created": stage.created.isoformat(),
+        "updated": stage.updated.isoformat(),
+    }
+
+
+def _role_view(call) -> dict:
+    return {
+        "role": call.role,
+        "prompt_version": call.prompt_version,
+        "tokens": call.tokens,
+        "evidence_ids": list(call.evidence_ids),
+        "status": call.status,
+        "latency_ms": call.latency_ms,
+        "pass_number": call.pass_number,
+    }
+
+
+def _ask_view(row: dict) -> dict:
+    trace = row["trace"]
+    children = []
+    for child in trace.get("children") or []:
+        children.append(
+            {
+                "name": child.get("name") or child.get("role"),
+                "prompt_id": child.get("prompt_id") or child.get("prompt_version") or "",
+                "latency_ms": child.get("latency_ms"),
+                "input_tokens": child.get("input_tokens"),
+                "output_tokens": child.get("output_tokens"),
+                "tokens": child.get("tokens"),
+            }
+        )
+    return {
+        "id": row["id"],
+        "time": _stamp(row["time"]),
+        "reason": trace.get("reason"),
+        "latency_ms": trace.get("latency_ms"),
+        "total_tokens": trace.get("total_tokens"),
+        "cost_usd": trace.get("cost_usd"),
+        "route": trace.get("route"),
+        "kept": trace.get("kept") or [],
+        "chunk_ids": trace.get("chunk_ids") or [],
+        "draft": trace.get("draft"),
+        "children": children,
+    }
+
+
+def _run_summary(row: dict) -> dict:
+    report = row["report"]
+    return {
+        "id": row["id"],
+        "suite": row["suite"],
+        "time": _stamp(row["time"]),
+        "ok": row["ok"],
+        "git_sha": report.get("git_sha", ""),
+        "deployment": report.get("deployment", ""),
+        "model_version": report.get("model_version", ""),
+    }
+
+
+def _run_view(row: dict) -> dict:
+    body = _run_summary(row)
+    body["report"] = row["report"]
+    return body
+
+
+def _stamp(value) -> str:
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return str(value)
+
+
 def _record(write_trace: Callable[[dict], None], error: DependencyFailure) -> None:
     if error.trace is not None:
         write_trace(_public_trace(error.trace))
@@ -471,6 +673,8 @@ def _signed_in(
         return None
     if existing is None:
         users.add(user)
+    elif email and email.casefold() != user.email.casefold():
+        user = replace(user, email=email)
     return user
 
 

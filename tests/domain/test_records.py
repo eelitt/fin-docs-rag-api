@@ -1,6 +1,13 @@
 from datetime import datetime, timezone
 
-from fin_docs_rag.domain.records import Document, User, document_for_caller, mark_deleted, resolve_user
+from fin_docs_rag.domain.records import (
+    Document,
+    User,
+    document_for_caller,
+    mark_deleted,
+    resolve_user,
+    role_of,
+)
 
 
 WHEN = datetime(2026, 12, 1, tzinfo=timezone.utc)
@@ -51,6 +58,13 @@ def test_shelf_document_is_readable_with_no_caller():
 
     assert store.get("shelf-doc", None) == shelf
     assert store.get("shelf-doc", "user-a") == shelf
+
+
+def test_the_named_email_is_admin_and_any_other_email_is_basic():
+    assert role_of("flrepds@gmail.com") == "admin"
+    assert role_of("FLREPDS@gmail.com") == "admin"
+    assert role_of("a@example.com") == "basic"
+    assert role_of("") == "basic"
 
 
 def test_a_missing_subject_is_not_a_user():

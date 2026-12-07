@@ -187,11 +187,15 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
         deps.jobs.add(stop_job(current(), deps.clock()))
         log.info("stopped")
 
+    def kept(name: str) -> float | None:
+        matched = [stage.measured_progress for stage in deps.jobs.stages(document_id) if stage.name == name]
+        return matched[-1] if matched else None
+
     def fail(name: str, code: str, message: str, kind: str) -> None:
         now = deps.clock()
         row = document()
         if row is not None:
-            deps.jobs.save_stage(Stage(row.id, name, "failed", None, now, now))
+            deps.jobs.save_stage(Stage(row.id, name, "failed", kept(name), now, now))
             if row.status != "deleted":
                 deps.documents.add(replace(row, status="failed", stage=name, updated=now))
         deps.jobs.add(fail_job(current(), code, message, now))
@@ -200,7 +204,11 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
 
     def finish(name: str) -> None:
         now = deps.clock()
-        deps.jobs.save_stage(Stage(document_id, name, "finished", None, now, now))
+        deps.jobs.save_stage(Stage(document_id, name, "finished", 1, now, now))
+
+    def mark(name: str, fraction: float) -> None:
+        now = deps.clock()
+        deps.jobs.save_stage(Stage(document_id, name, "running", fraction, now, now))
 
     def wrote(name: str) -> None:
         deps.jobs.save_role(job_id, RoleCall(name, "", 0, (), "ok"))
@@ -208,11 +216,15 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
             {"role": name, "prompt_id": "", "latency_ms": 0, "tokens": 0, "evidence_ids": []}
         )
 
-    def texts() -> list[Chunk]:
+    def texts(report: bool = False) -> list[Chunk]:
         nonlocal chunks
         if chunks is None:
             row = document()
-            pages = parse_pdf(deps.blobs.get(row.blob_location))
+
+            def on_page(read: int, total: int) -> None:
+                mark("parse", read / total)
+
+            pages = parse_pdf(deps.blobs.get(row.blob_location), on_page if report else None)
             chunks = chunk_document(row.id, [(page.number, page.text) for page in pages], "kid")
         return chunks
 
@@ -230,6 +242,8 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
                 return False
             deps.queue.renew(job_id)
             deps.documents.add(replace(row, status=status, stage=name, updated=deps.clock()))
+            if name == "index":
+                mark(name, 0)
             done = threading.Event()
             renewer = threading.Thread(target=_keep_lock, args=(deps.queue, job_id, done), daemon=True)
             renewer.start()
@@ -262,18 +276,24 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
             return
         if ran_intake:
             wrote("intake")
-        if not run("parse", "extracting", texts):
+        if not run("parse", "extracting", lambda: texts(True)):
             return
         ran_assist = not stage_finished(deps.jobs.stages(document_id), "extraction_assist")
         if not run("extraction_assist", "extracting", lambda: extraction_assist(len(texts()))):
             return
         if ran_assist:
             wrote("extraction_assist")
-        if not run("index", "indexing", lambda: _index(document(), texts(), deps)):
+        if not run("index", "indexing", lambda: _index(document(), texts(), deps, lambda fraction: mark("index", fraction))):
             return
 
         def analyse() -> None:
-            passes["n"] = run_analysis(document(), deps, job_id, children)
+            passes["n"] = run_analysis(
+                document(),
+                deps,
+                job_id,
+                children,
+                on_progress=lambda fraction: mark("analysis", fraction),
+            )
 
         if not run("analysis", "analysing", analyse):
             return
@@ -289,27 +309,36 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
         publish()
 
 
-def _index(document: Document, chunks: list[Chunk], deps: WorkerDeps) -> None:
-    rows = [
-        index_row(
-            chunk,
-            deps.embedder.embed(chunk.text),
-            document.name,
-            isins_in(chunk.text),
-            "",
-            index,
-            document.owner,
+def _index(document: Document, chunks: list[Chunk], deps: WorkerDeps, mark) -> None:
+    total = len(chunks)
+    rows = []
+    for index, chunk in enumerate(chunks):
+        rows.append(
+            index_row(
+                chunk,
+                deps.embedder.embed(chunk.text),
+                document.name,
+                isins_in(chunk.text),
+                "",
+                index,
+                document.owner,
+            )
         )
-        for index, chunk in enumerate(chunks)
-    ]
+        if total:
+            mark((index + 1) / total)
     deps.index.replace_document(document.id, rows)
+
+
+def _stage_progress(deps: WorkerDeps, document_id: str, name: str) -> float | None:
+    matched = [stage.measured_progress for stage in deps.jobs.stages(document_id) if stage.name == name]
+    return matched[-1] if matched else None
 
 
 def _dead_letter(job: Job, deps: WorkerDeps) -> None:
     now = deps.clock()
     row = deps.documents.load(job.document_id)
     if row is not None:
-        deps.jobs.save_stage(Stage(row.id, row.stage, "failed", None, now, now))
+        deps.jobs.save_stage(Stage(row.id, row.stage, "failed", _stage_progress(deps, row.id, row.stage), now, now))
         if row.status != "deleted":
             deps.documents.add(replace(row, status="failed", stage=row.stage, updated=now))
         _failure_line(job, row.stage)
