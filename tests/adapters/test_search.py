@@ -15,13 +15,13 @@ def test_source_title_is_searchable_and_content_stays_the_citation_text():
 
 def test_shelf_filter_excludes_a_user_and_a_scoped_filter_names_the_caller():
     shelf = _query_filter(None, None, shelf_scope())
-    assert shelf == "(owner_id eq 'public' or owner_id eq null)"
+    assert shelf == "owner_id eq 'public'"
     assert _query_filter(None, None, None) == shelf
     assert "user-b" not in _query_filter(None, None, owned_scope("user-a"))
     document = _query_filter(None, None, document_scope("user-a", "a-1"))
     assert document == "owner_id eq 'user-a' and doc_id eq 'a-1'"
     mixed = _query_filter(None, None, owned_and_public_scope("user-a"))
-    assert mixed == "(owner_id eq 'user-a' or owner_id eq 'public' or owner_id eq null)"
+    assert mixed == "(owner_id eq 'user-a' or owner_id eq 'public')"
 
 
 def test_search_document_key_is_the_document_id_and_the_chunk_index():

@@ -45,9 +45,9 @@ def stage_finished(stages: list[Stage], name: str) -> bool:
 
 def intake(document: Document) -> None:
     if document.type != "pdf" or document.blob_location == "":
-        raise ValueError("intake")
+        raise ValueError("Intake stopped because the file is not a stored PDF.")
 
 
 def extraction_assist(chunk_count: int) -> None:
     if chunk_count < 1:
-        raise ValueError("extraction")
+        raise ValueError("Extraction stopped because the PDF produced no text.")

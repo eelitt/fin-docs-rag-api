@@ -46,9 +46,6 @@ def _identity(claims: Mapping[str, object]) -> tuple[str, str] | None:
     email = _address(claims.get("email")) or _address(claims.get("emails"))
     if email:
         return subject, email
-    fallback = claims.get("preferred_username")
-    if isinstance(fallback, str) and "@" in fallback:
-        return subject, fallback
     return None
 
 

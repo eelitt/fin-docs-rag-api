@@ -69,7 +69,7 @@ def run_analysis(document: Document, deps, job_id: str, children: list[dict], on
 
         def once(found, prior):
             if calls:
-                raise ValueError("analysis")
+                raise ValueError("Analysis called the model twice in one pass.")
             calls.append(True)
             return _analyse(found, deps, prior)
 
@@ -102,7 +102,7 @@ def write_report(document: Document, deps, job_id: str, children: list[dict]) ->
         raise DependencyFailure("report")
     sentences = data.get("sentences")
     if not isinstance(sentences, list) or any(not isinstance(item, str) for item in sentences):
-        raise ValueError("report")
+        raise ValueError("The model did not return a list of sentences.")
     kept = kept_sentences(sentences, quotes)
     body = {"fields": analysis.structured_result, "summary": kept}
     location = f"reports/{document.id}/{analysis.version}.json"
@@ -150,9 +150,9 @@ def _analyse(chunks, deps, rejected: list[dict] | None = None):
         "chunks": [{"id": chunk.id, "text": chunk.text} for chunk in chunks],
     }
     prior = [
-        {"field": claim["field"], "quote": claim["quote"]}
+        {"field": claim["field"], "quote": claim["quote"], "reason": claim["reason"]}
         for claim in rejected or []
-        if claim.get("field") and claim.get("quote")
+        if claim.get("field") and claim.get("quote") and claim.get("reason")
     ]
     if prior:
         payload["rejected"] = prior
@@ -161,7 +161,7 @@ def _analyse(chunks, deps, rejected: list[dict] | None = None):
     if call is None:
         raise DependencyFailure("analysis")
     if not isinstance(data.get("fields"), list):
-        raise ValueError("analysis")
+        raise ValueError("The model did not return a list of fields.")
     return data, call
 
 
@@ -175,7 +175,7 @@ def _next_version(deps, document_id: str) -> int:
 def _latest(deps, document_id: str) -> Analysis:
     rows = deps.jobs.analyses(document_id)
     if not rows:
-        raise ValueError("report")
+        raise ValueError("The report stopped because there is no checked analysis.")
     return max(rows, key=lambda row: row.version)
 
 

@@ -111,15 +111,18 @@ def citation_for(chunk: Chunk, quote: str) -> Citation:
 def checked_report(data: dict, chunks: list[Chunk]) -> tuple[dict, list[dict]]:
     claims = data.get("fields")
     if not isinstance(claims, list):
-        raise ValueError("analysis did not return each report field once")
+        raise ValueError("The model did not return a list of fields.")
     by_field: dict[str, dict] = {}
     for claim in claims:
         field = claim.get("field")
-        if not isinstance(field, str) or field in by_field or field not in REPORT_FIELDS:
-            raise ValueError("analysis did not return each report field once")
+        if not isinstance(field, str) or field not in REPORT_FIELDS:
+            raise ValueError("The model sent a report field that is not in the report.")
+        if field in by_field:
+            raise ValueError(f"The model sent the field {field} twice.")
         by_field[field] = claim
     if set(by_field) != set(REPORT_FIELDS):
-        raise ValueError("analysis did not return each report field once")
+        missing = next(name for name in REPORT_FIELDS if name not in by_field)
+        raise ValueError(f"The model left out {missing}.")
     by_id = {chunk.id: chunk for chunk in chunks}
     stored: dict = {}
     dropped: list[dict] = []
@@ -128,17 +131,19 @@ def checked_report(data: dict, chunks: list[Chunk]) -> tuple[dict, list[dict]]:
         cell = _cell(claim, by_id, strict_row=True)
         stored[field] = cell.to_dict()
         if claim.get("status") == "present" and cell.state == "not_extracted":
-            dropped.append(claim)
+            dropped.append(_rejected(claim, by_id.get(claim.get("chunk_id", ""))))
     scenarios = data.get("performance_scenarios") or []
     if not isinstance(scenarios, list):
-        raise ValueError("analysis")
+        raise ValueError("The performance scenarios were not a list.")
     horizons: dict = {}
     for horizon in scenarios:
         if not isinstance(horizon, dict):
-            raise ValueError("analysis")
+            raise ValueError("A performance scenario was not a record.")
         year = horizon.get("year")
-        if year not in ("1", "5") or year in horizons:
-            raise ValueError("analysis")
+        if year in horizons and year in ("1", "5"):
+            raise ValueError(f"The model sent the {year}-year scenario twice.")
+        if year not in ("1", "5"):
+            raise ValueError("The model sent a scenario year that is not 1 or 5.")
         horizons[year] = _horizon(year, horizon, by_id, dropped)
     if horizons:
         stored["performance_scenarios"] = horizons
@@ -170,7 +175,7 @@ def _horizon(year: str, horizon: dict, chunks: dict[str, Chunk], dropped: list[d
         for part in path:
             leaf = leaf.get(part) if isinstance(leaf, dict) else None
         if not isinstance(leaf, dict):
-            raise ValueError("analysis")
+            raise ValueError("A performance scenario is missing a required figure.")
         field = f"performance_scenarios.{year}." + ".".join(path)
         claim = {**leaf, "field": field}
         cell = _cell(claim, chunks, strict_row=True)
@@ -179,7 +184,7 @@ def _horizon(year: str, horizon: dict, chunks: dict[str, Chunk], dropped: list[d
             cursor = cursor.setdefault(part, {})
         cursor[path[-1]] = cell.to_dict()
         if leaf.get("status") == "present" and cell.state == "not_extracted":
-            dropped.append(claim)
+            dropped.append(_rejected(claim, chunks.get(leaf.get("chunk_id", ""))))
     return body
 
 
@@ -233,17 +238,53 @@ def _text_field(field: str) -> bool:
     return field not in NUMERIC_COLUMNS and field not in NUMERIC_REPORT_FIELDS
 
 
+_NEXT_SCENARIO = ("epäsuotuisa", "kohtuullinen", "suotuisa")
+
+
+def _drop_reason(claim: dict, chunk: Chunk | None) -> str:
+    quote = claim.get("quote", "")
+    if not isinstance(quote, str) or chunk is None or not quote_in_text(quote, chunk.text):
+        return "not a continuous copy"
+    number = claim.get("number")
+    if (
+        isinstance(number, bool)
+        or not isinstance(number, (int, float))
+        or not one_figure_matches(quote, float(number))
+    ):
+        return "the number is not printed in the quote"
+    return "not on that row"
+
+
+def _rejected(claim: dict, chunk: Chunk | None) -> dict:
+    return {**claim, "reason": _drop_reason(claim, chunk)}
+
+
 def _on_row(field: str, text: str, quote: str) -> bool:
     if field == "ongoing_charge":
         window = _ongoing_window(text)
         return window is not None and collapse(quote).casefold() in window.casefold()
     if field.endswith("stress.amount"):
-        needle = collapse(quote).casefold()
-        return any(
-            collapse(line).casefold().startswith("stressi") and needle in collapse(line).casefold()
-            for line in text.splitlines()
-        )
+        return any(quote_in_text(quote, block) for block in _stress_blocks(text))
     return True
+
+
+def _stress_blocks(text: str) -> list[str]:
+    lines = text.splitlines()
+    blocks = []
+    index = 0
+    while index < len(lines):
+        if not collapse(lines[index]).casefold().startswith("stressi"):
+            index += 1
+            continue
+        end = index + 1
+        while end < len(lines):
+            folded = collapse(lines[end]).casefold()
+            if folded.startswith("stressi") or any(folded.startswith(name) for name in _NEXT_SCENARIO):
+                break
+            end += 1
+        blocks.append("\n".join(lines[index:end]))
+        index = end
+    return blocks
 
 
 def _ongoing_window(text: str) -> str | None:

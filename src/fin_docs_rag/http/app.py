@@ -15,8 +15,9 @@ from fin_docs_rag.domain.board import document_view
 from fin_docs_rag.domain.calculate import ongoing_comparison
 from fin_docs_rag.domain.isin import is_isin
 from fin_docs_rag.domain.models import Answer, RequestEnvelope
-from fin_docs_rag.domain.records import Document, Job, User, mark_deleted, resolve_user, role_of
-from fin_docs_rag.domain.verify import walk_leaves
+from fin_docs_rag.domain.records import Document, User, mark_deleted, resolve_user, role_of
+from fin_docs_rag.http.eval_view import job_detail, overview, run_view
+from fin_docs_rag.ingest.upload_pdf import MAX_PDF_BYTES
 from fin_docs_rag.ports import (
     BlobStore,
     DependencyFailure,
@@ -33,6 +34,8 @@ _SCOPES = {"document", "owned", "owned_and_public"}
 _PRIVATE_TRACE = {"route", "kept", "draft"}
 _LIMIT = 20
 _WINDOW_S = 600
+_UPLOAD_LIMIT = 20
+_FORM_OVERHEAD = 64 * 1024
 _DEPENDENCY_KINDS = frozenset({"search", "timeout", "schema", "unavailable"})
 logger = logging.getLogger(__name__)
 _AUTO = object()
@@ -99,7 +102,7 @@ def create_app(
         user = signed_in(request)
         if user is None:
             return _unauthorized()
-        return {"email": user.email, "role": role_of(user.email)}
+        return {"email": user.email, "role": role_of(user.subject)}
 
     @app.get("/health")
     def health() -> dict:
@@ -175,7 +178,7 @@ def create_app(
         user = signed_in(request)
         if user is None:
             return _unauthorized()
-        if role_of(user.email) != "admin":
+        if role_of(user.subject) != "admin":
             return JSONResponse(status_code=403, content={"error": "forbidden"})
         return None
 
@@ -184,12 +187,16 @@ def create_app(
         user = signed_in(request)
         if user is None:
             return _unauthorized()
+        if check_pdf is None or uploads is None or documents is None:
+            return JSONResponse(status_code=503, content={"error": "unavailable"})
+        if _kept_uploads(documents, user.subject) >= _UPLOAD_LIMIT:
+            return JSONResponse(status_code=400, content={"error": "too_many"})
         part = await _upload_part(request)
+        if part == "too_large":
+            return JSONResponse(status_code=400, content={"error": "too_large"})
         if part is None:
             return JSONResponse(status_code=400, content={"error": "not_pdf"})
         data, name = part
-        if check_pdf is None or uploads is None or documents is None:
-            return JSONResponse(status_code=503, content={"error": "unavailable"})
         error = check_pdf(data)
         if error is not None:
             return JSONResponse(status_code=400, content={"error": error})
@@ -237,7 +244,7 @@ def create_app(
         refused = _admin(request)
         if refused is not None:
             return refused
-        return _overview(documents, jobs, eval_log)
+        return overview(documents, jobs, eval_log)
 
     @app.get("/eval/jobs/{job_id}")
     def eval_job(job_id: str, request: Request):
@@ -249,7 +256,7 @@ def create_app(
         job = jobs.get(job_id)
         if job is None:
             return JSONResponse(status_code=404, content={"error": "not_found"})
-        return _job_detail(job, documents, jobs)
+        return job_detail(job, documents, jobs)
 
     @app.get("/eval/runs/{run_id}")
     def eval_run(run_id: int, request: Request):
@@ -259,7 +266,7 @@ def create_app(
         found = None if eval_log is None else eval_log.run(run_id)
         if found is None:
             return JSONResponse(status_code=404, content={"error": "not_found"})
-        return _run_view(found)
+        return run_view(found)
 
     @app.get("/documents/{document_id}")
     def read_document(document_id: str, request: Request):
@@ -476,146 +483,6 @@ def _keep_ask(eval_log: EvalLog | None, trace: dict | None, clock: Callable[[], 
     eval_log.add_ask({key: value for key, value in trace.items() if key != "question"}, clock())
 
 
-def _overview(documents: DocumentStore | None, jobs: JobStore | None, eval_log: EvalLog | None) -> dict:
-    failures = [] if jobs is None else [_named(job, documents) for job in jobs.failed(20)]
-    recent = [] if jobs is None else [_named(job, documents) for job in jobs.recent(40)]
-    asks = [] if eval_log is None else [_ask_view(row) for row in eval_log.asks(40)]
-    runs = [] if eval_log is None else [_run_summary(row) for row in eval_log.runs(40)]
-    return {
-        "documents": {} if documents is None else documents.status_counts(),
-        "jobs": {} if jobs is None else jobs.status_counts(),
-        "tokens": {} if jobs is None else jobs.token_totals(),
-        "fields": {"stated": 0, "not_stated": 0, "not_extracted": 0} if jobs is None else jobs.field_states(),
-        "failures": failures,
-        "recent_jobs": recent,
-        "asks": asks,
-        "runs": runs,
-    }
-
-
-def _named(job: Job, documents: DocumentStore | None) -> dict:
-    body = _job_view(job)
-    found = None if documents is None else documents.load(job.document_id)
-    body["name"] = job.document_id if found is None else found.name
-    return body
-
-
-def _job_view(job: Job) -> dict:
-    return {
-        "id": job.id,
-        "document_id": job.document_id,
-        "type": job.type,
-        "status": job.status,
-        "retry_count": job.retry_count,
-        "created": job.created.isoformat(),
-        "updated": job.updated.isoformat(),
-        "error_code": job.error_code,
-        "error_message": job.error_message,
-        "trace_id": job.trace_id,
-    }
-
-
-def _job_detail(job: Job, documents: DocumentStore | None, jobs: JobStore) -> dict:
-    analyses = jobs.analyses(job.document_id)
-    latest = max(analyses, key=lambda row: row.version) if analyses else None
-    fields = []
-    if latest is not None:
-        fields = [
-            {
-                "path": path,
-                "state": cell.get("state"),
-                "quote": cell.get("quote"),
-                "number": cell.get("number"),
-            }
-            for path, cell in walk_leaves(latest.structured_result)
-        ]
-    found = None if documents is None else documents.load(job.document_id)
-    return {
-        "job": _job_view(job),
-        "name": job.document_id if found is None else found.name,
-        "stages": [_stage_view(stage) for stage in jobs.stages(job.document_id)],
-        "roles": [_role_view(call) for call in jobs.roles(job.id)],
-        "scorer": jobs.scorer(job.id),
-        "fields": fields,
-    }
-
-
-def _stage_view(stage) -> dict:
-    return {
-        "name": stage.name,
-        "status": stage.status,
-        "measured_progress": stage.measured_progress,
-        "created": stage.created.isoformat(),
-        "updated": stage.updated.isoformat(),
-    }
-
-
-def _role_view(call) -> dict:
-    return {
-        "role": call.role,
-        "prompt_version": call.prompt_version,
-        "tokens": call.tokens,
-        "evidence_ids": list(call.evidence_ids),
-        "status": call.status,
-        "latency_ms": call.latency_ms,
-        "pass_number": call.pass_number,
-    }
-
-
-def _ask_view(row: dict) -> dict:
-    trace = row["trace"]
-    children = []
-    for child in trace.get("children") or []:
-        children.append(
-            {
-                "name": child.get("name") or child.get("role"),
-                "prompt_id": child.get("prompt_id") or child.get("prompt_version") or "",
-                "latency_ms": child.get("latency_ms"),
-                "input_tokens": child.get("input_tokens"),
-                "output_tokens": child.get("output_tokens"),
-                "tokens": child.get("tokens"),
-            }
-        )
-    return {
-        "id": row["id"],
-        "time": _stamp(row["time"]),
-        "reason": trace.get("reason"),
-        "latency_ms": trace.get("latency_ms"),
-        "total_tokens": trace.get("total_tokens"),
-        "cost_usd": trace.get("cost_usd"),
-        "route": trace.get("route"),
-        "kept": trace.get("kept") or [],
-        "chunk_ids": trace.get("chunk_ids") or [],
-        "draft": trace.get("draft"),
-        "children": children,
-    }
-
-
-def _run_summary(row: dict) -> dict:
-    report = row["report"]
-    return {
-        "id": row["id"],
-        "suite": row["suite"],
-        "time": _stamp(row["time"]),
-        "ok": row["ok"],
-        "git_sha": report.get("git_sha", ""),
-        "deployment": report.get("deployment", ""),
-        "model_version": report.get("model_version", ""),
-    }
-
-
-def _run_view(row: dict) -> dict:
-    body = _run_summary(row)
-    body["report"] = row["report"]
-    return body
-
-
-def _stamp(value) -> str:
-    if isinstance(value, datetime):
-        return value.isoformat()
-    return str(value)
-
-
 def _record(write_trace: Callable[[dict], None], error: DependencyFailure) -> None:
     if error.trace is not None:
         write_trace(_public_trace(error.trace))
@@ -709,10 +576,25 @@ def _skip(_document_id: str) -> None:
     return None
 
 
-async def _upload_part(request: Request) -> tuple[bytes, str] | None:
+def _kept_uploads(documents: DocumentStore, subject: str) -> int:
+    return sum(1 for document in documents.owned(subject) if document.status != "deleted")
+
+
+async def _upload_part(request: Request) -> tuple[bytes, str] | None | str:
+    length = request.headers.get("content-length")
+    if length is not None:
+        try:
+            declared = int(length)
+        except ValueError:
+            return None
+        if declared > MAX_PDF_BYTES + _FORM_OVERHEAD:
+            return "too_large"
     try:
-        form = await request.form()
-    except Exception:
+        form = await request.form(max_files=1, max_fields=1, max_part_size=MAX_PDF_BYTES)
+    except Exception as error:
+        detail = getattr(error, "detail", "")
+        if isinstance(detail, str) and "maximum size" in detail.casefold():
+            return "too_large"
         return None
     file = form.get("file")
     read = getattr(file, "read", None)

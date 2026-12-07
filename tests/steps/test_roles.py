@@ -184,6 +184,7 @@ def test_a_follow_up_search_reads_the_section_the_first_pass_missed():
     assert jobs.rows[-1].structured_result["isin"]["quote"] == "FI0008801733"
     analysis_payloads = [payload for prompt_id, payload in chat.payloads if prompt_id == "analysis_v1"]
     assert analysis_payloads[1]["rejected"][0]["field"] == "ongoing_charge"
+    assert analysis_payloads[1]["rejected"][0]["reason"] == "not on that row"
     analysis_calls = [call for call in jobs.calls if call.prompt_version == "analysis_v1"]
     assert analysis_calls[0].latency_ms == 1
     assert analysis_calls[0].pass_number == 1

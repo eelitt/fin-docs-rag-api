@@ -2,7 +2,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 
 
-ADMIN_EMAIL = "flrepds@gmail.com"
+ADMIN_SUBJECT = "ecec6852-0b39-4626-81ec-eaa7e89d8e72"
 
 
 @dataclass(frozen=True)
@@ -91,8 +91,8 @@ class RoleCall:
     pass_number: int | None = None
 
 
-def role_of(email: str) -> str:
-    if email.casefold() == ADMIN_EMAIL:
+def role_of(subject: str) -> str:
+    if subject == ADMIN_SUBJECT:
         return "admin"
     return "basic"
 

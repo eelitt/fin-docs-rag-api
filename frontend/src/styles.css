@@ -347,6 +347,24 @@ button.tab.active { background: #e8f1ff; }
   border-radius: 8px;
 }
 
+.eval-mark {
+  display: inline-block;
+  padding: 0.1rem 0.45rem;
+  border-radius: 5px;
+  font-weight: 600;
+}
+
+.eval-mark.ok { background: #e9f4ed; color: #57936d; }
+
+.eval-mark.failed { background: #fbecec; color: #c76c6c; }
+
+.eval-fail-note {
+  display: block;
+  margin-top: 0.25rem;
+  font-weight: 400;
+  color: #344156;
+}
+
 .account-menu {
   position: absolute;
   top: calc(100% + 6px);

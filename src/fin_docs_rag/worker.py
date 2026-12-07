@@ -251,12 +251,19 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
                 work()
             except DependencyFailure as error:
                 if attempt + 1 == _ATTEMPTS:
-                    fail(name, "unavailable", "unavailable", _failure_kind(name, error))
+                    kind = _failure_kind(name, error)
+                    message = "unavailable"
+                    if kind == "schema":
+                        message = "The model reply did not match the required format, including after one retry."
+                    fail(name, "unavailable", message, kind)
                     return False
                 deps.sleep(_BACKOFF_S * 2**attempt)
                 continue
-            except (NoTextLayer, ValueError):
-                fail(name, "rejected", "rejected", name)
+            except NoTextLayer:
+                fail(name, "rejected", "The PDF has no text layer, so it could not be read.", name)
+                return False
+            except ValueError as error:
+                fail(name, "rejected", str(error), name)
                 return False
             except Exception:
                 log.exception("unexpected %s", name)

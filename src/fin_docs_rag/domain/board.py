@@ -94,4 +94,5 @@ def _error(document: Document, job_rows: list[Job]) -> str:
     failed = [job for job in job_rows if job.status == "failed" and job.error_message]
     if not failed:
         return ""
-    return max(failed, key=lambda job: job.updated).error_message
+    latest = max(failed, key=lambda job: job.updated)
+    return latest.error_code or latest.error_message

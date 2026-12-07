@@ -48,6 +48,7 @@ export function EvalPage({ user }) {
       {problem ? <p className="error">{problem}</p> : null}
       {job ? <JobDetail job={job} onBack={() => setJob(null)} /> : null}
       {run ? <RunDetail run={run} onBack={() => setRun(null)} /> : null}
+      {!job && !run && !overview && !problem ? <p className="intro">Loading.</p> : null}
       {!job && !run && overview ? (
         <Overview overview={overview} onJob={openJob} onRun={openRun} />
       ) : null}
@@ -82,10 +83,7 @@ function Overview({ overview, onJob, onRun }) {
                       {row.name}
                     </button>
                   </td>
-                  <td>
-                    {row.error_code}
-                    {row.error_message ? ` — ${row.error_message}` : ""}
-                  </td>
+                  <td className="error">{row.reason}</td>
                   <td>{row.trace_id}</td>
                 </tr>
               ))}
@@ -116,7 +114,10 @@ function Overview({ overview, onJob, onRun }) {
                       {row.suite}
                     </button>
                   </td>
-                  <td>{row.ok ? "ok" : "failed"}</td>
+                  <td>
+                    <Mark kind={row.ok ? "ok" : "failed"}>{row.ok ? "ok" : "failed"}</Mark>
+                    {row.ok ? null : <FailNote row={row} />}
+                  </td>
                   <td>{short(row.git_sha)}</td>
                   <td>{row.deployment}</td>
                   <td>{row.time}</td>
@@ -179,9 +180,9 @@ function JobDetail({ job, onBack }) {
         Back
       </button>
       <h2>{job.name}</h2>
+      {job.job.status === "failed" && job.job.reason ? <p className="error">{job.job.reason}</p> : null}
       <p className="intro">
-        {job.job.status} · {job.job.type} · trace {job.job.trace_id}
-        {job.job.error_code ? ` · ${job.job.error_code} ${job.job.error_message}` : ""}
+        <StatusText status={job.job.status} /> · {job.job.type} · trace {job.job.trace_id}
       </p>
       <h3>Stages</h3>
       <table>
@@ -196,7 +197,9 @@ function JobDetail({ job, onBack }) {
           {job.stages.map((stage) => (
             <tr key={stage.name}>
               <td>{stage.name}</td>
-              <td>{stage.status}</td>
+              <td>
+                <StatusText status={stage.status} />
+              </td>
               <td>{stage.updated}</td>
             </tr>
           ))}
@@ -294,11 +297,12 @@ function RunDetail({ run, onBack }) {
         Back
       </button>
       <h2>
-        {run.suite} · {run.ok ? "ok" : "failed"}
+        {run.suite} · <Mark kind={run.ok ? "ok" : "failed"}>{run.ok ? "ok" : "failed"}</Mark>
       </h2>
       <p className="intro">
         {run.time} · {run.git_sha} · {run.deployment} · {run.model_version}
       </p>
+      <PassRule report={report} />
       <Counts title="Phases" counts={phaseCounts(report.phases)} />
       <Counts title="Tokens" counts={report.tokens || {}} />
       <Counts title="Prompt hashes" counts={report.prompt_hashes || {}} />
@@ -435,12 +439,43 @@ function JobTable({ rows, onJob }) {
               </button>
             </td>
             <td>{row.type}</td>
-            <td>{row.status}</td>
+            <td>
+              <StatusText status={row.status} />
+            </td>
             <td>{row.updated}</td>
           </tr>
         ))}
       </tbody>
     </table>
+  );
+}
+
+function Mark({ kind, children }) {
+  return <span className={`eval-mark ${kind}`}>{children}</span>;
+}
+
+function StatusText({ status }) {
+  const kind = status === "completed" || status === "finished" ? "ok" : status === "failed" ? "failed" : "";
+  if (!kind) return status;
+  return <Mark kind={kind}>{status}</Mark>;
+}
+
+function FailNote({ row }) {
+  const parts = [];
+  if (row.answered_when_absent != null) parts.push(`answered when absent ${row.answered_when_absent}`);
+  if (row.abstained_when_present != null) parts.push(`abstained when present ${row.abstained_when_present}`);
+  if (row.first_miss) parts.push(row.first_miss);
+  if (!parts.length) return null;
+  return <span className="eval-fail-note">{parts.join(" · ")}</span>;
+}
+
+function PassRule({ report }) {
+  if (report.answered_when_absent == null && report.abstained_when_present == null) return null;
+  return (
+    <p>
+      Answered when absent: {report.answered_when_absent ?? 0}. Abstained when present:{" "}
+      {report.abstained_when_present ?? 0}.
+    </p>
   );
 }
 

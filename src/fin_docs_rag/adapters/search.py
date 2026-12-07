@@ -180,7 +180,7 @@ def _query_filter(
 
 def _owner_filter(scope: SearchScope | None) -> str:
     if scope is None or scope.kind == "shelf":
-        return f"(owner_id eq '{PUBLIC_OWNER}' or owner_id eq null)"
+        return f"owner_id eq '{PUBLIC_OWNER}'"
     _safe_id(scope.caller_id or "", "owner filter contains a value that is not an owner id")
     if scope.kind == "document":
         _safe_id(scope.document_id or "", "doc filter contains a value that is not a document id")
@@ -189,7 +189,7 @@ def _owner_filter(scope: SearchScope | None) -> str:
         return f"owner_id eq '{scope.caller_id}'"
     if scope.kind == "owned_and_public":
         return (
-            f"(owner_id eq '{scope.caller_id}' or owner_id eq '{PUBLIC_OWNER}' or owner_id eq null)"
+            f"(owner_id eq '{scope.caller_id}' or owner_id eq '{PUBLIC_OWNER}')"
         )
     raise ValueError(f"unknown scope: {scope.kind}")
 

@@ -59,6 +59,7 @@ export const STAGE_LABELS = {
 
 export const UPLOAD_ERRORS = {
   too_large: "The limit is 15 MB.",
+  too_many: "The limit is 20 PDFs.",
   not_pdf: "Upload a PDF.",
   corrupt: "The file could not be read.",
   password_protected: "A password-protected PDF is not accepted.",

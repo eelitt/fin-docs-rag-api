@@ -1,6 +1,6 @@
 # AI architecture
 
-Updated: 2026-12-03
+Updated: 2026-12-07
 
 Detail behind the workflow in `03-architecture.md`. The system map stays there. This file is the model path: which call runs, what Python decides, and which libraries stay out.
 
@@ -54,7 +54,7 @@ One index, named `chunks`, created by the ingest command. Fields:
 | `doc_id`, `page`, `section` | Returned with the hit and shown in the citation. |
 | `isin` | Filterable collection. A KID chunk stores every checksum-valid ISIN in that file. A report chunk stores only the ISINs in that chunk. Extracted with the ISIN regex, not by the model. |
 | `language` | `fi` or `en`, from the manifest. Filterable. |
-| `owner_id` | `public` or the user id. Filterable. A query with no account matches `public` and a chunk that has no `owner_id` yet. It does not match a user id. |
+| `owner_id` | `public` or the user id. Filterable. A query with no account matches `public`. A chunk with no `owner_id` matches nothing. It does not match a user id. |
 
 Do not create the index by hand in the portal.
 

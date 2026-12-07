@@ -138,12 +138,7 @@ function readClaims(token, claims) {
 
 function emailFromClaims(claims) {
   if (!claims || typeof claims !== "object") return "";
-  const email = address(claims.email) || address(claims.emails);
-  if (email) return email;
-  if (typeof claims.preferred_username === "string" && claims.preferred_username.includes("@")) {
-    return claims.preferred_username;
-  }
-  return "";
+  return address(claims.email) || address(claims.emails);
 }
 
 function address(value) {

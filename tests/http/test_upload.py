@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timezone
 
 import pymupdf
@@ -5,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from fin_docs_rag.domain.models import Answer
 from fin_docs_rag.domain.records import Document, User, document_for_caller
-from fin_docs_rag.http.app import create_app
+from fin_docs_rag.http.app import _FORM_OVERHEAD, _upload_part, create_app
 from fin_docs_rag.ingest.upload_pdf import MAX_PDF_BYTES, upload_error
 
 WHEN = datetime(2026, 12, 1, tzinfo=timezone.utc)
@@ -251,3 +252,48 @@ def test_a_pdf_is_stored_and_the_owner_delete_removes_it_after_the_mark():
     assert refused.status_code == 403
     assert documents.get("shelf-doc", None) == shelf
     assert uploads.get("shelf.pdf") == b"%PDF"
+
+
+def test_a_declared_body_over_the_cap_is_not_parsed():
+    class Request:
+        headers = {"content-length": str(MAX_PDF_BYTES + _FORM_OVERHEAD + 1)}
+
+        async def form(self, **_kwargs):
+            raise AssertionError("parsed")
+
+    assert asyncio.run(_upload_part(Request())) == "too_large"
+
+
+def test_the_21st_kept_upload_is_refused_and_a_delete_frees_the_slot():
+    users = MemoryUserStore()
+    documents = MemoryDocumentStore()
+    uploads = MemoryBlob()
+    app, _asked = _app(users, documents, uploads, [])
+    pdf = _pdf()
+    with TestClient(app) as client:
+        ids = []
+        for index in range(20):
+            response = client.post(
+                "/upload",
+                headers=_HEADERS,
+                files={"file": (f"{index}.pdf", pdf, "application/pdf")},
+            )
+            assert response.status_code == 200
+            ids.append(response.json()["id"])
+        refused = client.post(
+            "/upload",
+            headers=_HEADERS,
+            files={"file": ("extra.pdf", pdf, "application/pdf")},
+        )
+        assert refused.status_code == 400
+        assert refused.json() == {"error": "too_many"}
+        assert len(uploads.files) == 20
+        removed = client.delete(f"/documents/{ids[0]}", headers=_HEADERS)
+        assert removed.status_code == 200
+        again = client.post(
+            "/upload",
+            headers=_HEADERS,
+            files={"file": ("again.pdf", pdf, "application/pdf")},
+        )
+        assert again.status_code == 200
+        assert len(uploads.files) == 20

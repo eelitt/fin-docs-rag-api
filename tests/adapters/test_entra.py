@@ -58,19 +58,10 @@ def test_emails_list_is_the_email_when_the_email_claim_is_absent(monkeypatch):
     )
 
 
-def test_preferred_username_is_the_email_when_the_email_claim_is_absent(monkeypatch):
+def test_preferred_username_is_not_an_email(monkeypatch):
     _patch(monkeypatch)
     token = _token(email=None, preferred_username="b@example.com")
-    assert entra_sign_in({"authorization": f"Bearer {token}"}, CLIENT, AUTHORITY) == (
-        "oid-1",
-        "b@example.com",
-    )
-
-
-def test_a_preferred_username_without_an_at_sign_is_no_user(monkeypatch):
-    _patch(monkeypatch)
-    token = _token(email=None, preferred_username="not-an-email")
-    assert entra_sign_in({"Authorization": f"Bearer {token}"}, CLIENT, AUTHORITY) is None
+    assert entra_sign_in({"authorization": f"Bearer {token}"}, CLIENT, AUTHORITY) is None
 
 
 @pytest.mark.parametrize(

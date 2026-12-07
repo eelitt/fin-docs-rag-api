@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { fieldEntries, isWaiting, minimumReturn, scenarioGroups, stateLabel } from "./fields";
 import { COLUMNS, STAGE_LABELS, failureGuide } from "./labels";
+import "./DocumentPanel.css";
 
 const STAGE_COLUMN = {
   uploaded: "Uploaded",

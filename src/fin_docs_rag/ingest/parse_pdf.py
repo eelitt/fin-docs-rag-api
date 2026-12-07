@@ -2,6 +2,8 @@ from dataclasses import dataclass
 
 import pymupdf
 
+from fin_docs_rag.domain.verify import figures_in
+
 
 class NoTextLayer(Exception):
     """The PDF has no extractable text. v1 does not OCR it."""
@@ -37,7 +39,25 @@ def _page_text(page: pymupdf.Page) -> str:
 
 
 def _block_lines(raw: str) -> list[str]:
-    return [" ".join(line.split()) for line in raw.replace("\r", "").split("\n") if line.strip()]
+    lines = [" ".join(line.split()) for line in raw.replace("\r", "").split("\n") if line.strip()]
+    split = _figure_row(lines)
+    if split is None:
+        return lines
+    label = lines[split - 1]
+    return lines[: split - 1] + [f"{label} {line}" for line in lines[split:]]
+
+
+def _figure_row(lines: list[str]) -> int | None:
+    if len(lines) < 3:
+        return None
+    index = len(lines)
+    while index > 0 and len(figures_in(lines[index - 1])) == 1:
+        index -= 1
+    if len(lines) - index < 2 or index == 0:
+        return None
+    if any(figures_in(line) for line in lines[:index]):
+        return None
+    return index
 
 
 def _reading_order(blocks: list[tuple]) -> list[tuple]:

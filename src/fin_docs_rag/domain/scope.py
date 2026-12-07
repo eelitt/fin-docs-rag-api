@@ -47,8 +47,7 @@ def owned_and_public_scope(caller_id: str) -> SearchScope:
 
 
 def scope_allows(owner_id: str | None, doc_id: str, scope: SearchScope) -> bool:
-    # A missing owner is a shelf chunk that has not been tagged yet.
-    public = owner_id == PUBLIC_OWNER or owner_id is None
+    public = owner_id == PUBLIC_OWNER
     if scope.kind == "shelf":
         return public
     if scope.kind == "document":

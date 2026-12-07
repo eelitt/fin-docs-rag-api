@@ -222,16 +222,19 @@ class MemorySearch:
 
 
 class ScriptChat:
-    def __init__(self, search: bool = False, fields=None, sentences=None) -> None:
+    def __init__(self, search: bool = False, fields=None, sentences=None, schema_fail: bool = False) -> None:
         self.search = search
         self.fields = fields
         self.sentences = [] if sentences is None else sentences
+        self.schema_fail = schema_fail
         self.ids: list[str] = []
         self.last_call = None
 
     def complete(self, prompt_id: str, payload: dict) -> dict:
         self.ids.append(prompt_id)
         self.last_call = ModelCall(prompt_id, "fake", "v", 4, 2, 3)
+        if prompt_id == "analysis_v1" and self.schema_fail:
+            raise DependencyFailure("schema")
         if prompt_id == "grade_v2":
             return {"chunks": [{"id": item["id"], "relevant": True} for item in payload["chunks"]]}
         if prompt_id == "analysis_v1":
@@ -410,6 +413,43 @@ def test_a_deleted_document_stops_before_the_next_write():
     assert {stage.name for stage in world.jobs.stages(document_id)} == {"intake"}
     assert world.docs.load(document_id).status == "deleted"
     assert world.jobs.get(world.queue.sent[0]).status == "stopped"
+
+
+def _repeated_ongoing(_payload):
+    rows = []
+    for field in REPORT_FIELDS:
+        row = {"field": field, "status": "absent", "chunk_id": "", "quote": "", "number": None}
+        rows.append(row)
+        if field == "ongoing_charge":
+            rows.append(row)
+    return rows
+
+
+def test_a_repeated_report_field_is_stored_and_the_card_keeps_rejected():
+    world = _world(chat=ScriptChat(fields=_repeated_ongoing))
+    uploaded = _post(world)
+    document_id = uploaded.json()["id"]
+    handle(Delivery(world.queue.sent[0]), world.deps)
+    job = world.jobs.get(world.queue.sent[0])
+    assert job.error_code == "rejected"
+    assert job.error_message == "The model sent the field ongoing_charge twice."
+    with TestClient(world.app) as client:
+        card = client.get(f"/documents/{document_id}", headers=_HEADERS)
+    assert card.json()["error"] == "rejected"
+    assert card.json()["stage"] == "analysis"
+
+
+def test_a_schema_failure_names_the_format_and_the_card_stays_unavailable():
+    world = _world(chat=ScriptChat(schema_fail=True))
+    uploaded = _post(world)
+    document_id = uploaded.json()["id"]
+    handle(Delivery(world.queue.sent[0]), world.deps)
+    job = world.jobs.get(world.queue.sent[0])
+    assert job.error_code == "unavailable"
+    assert job.error_message == "The model reply did not match the required format, including after one retry."
+    with TestClient(world.app) as client:
+        card = client.get(f"/documents/{document_id}", headers=_HEADERS)
+    assert card.json()["error"] == "unavailable"
 
 
 def test_a_failed_stage_is_still_failed_after_the_handler_returns():

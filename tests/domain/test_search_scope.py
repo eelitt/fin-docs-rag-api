@@ -22,12 +22,11 @@ def _visible(scope):
 
 
 def test_each_scope():
-    assert _visible(shelf_scope()) == [("public", "shelf-1"), (None, "shelf-old")]
+    assert _visible(shelf_scope()) == [("public", "shelf-1")]
     assert _visible(document_scope("user-a", "a-1")) == [("user-a", "a-1")]
     assert _visible(owned_scope("user-a")) == [("user-a", "a-1"), ("user-a", "a-2")]
     assert _visible(owned_and_public_scope("user-a")) == [
         ("public", "shelf-1"),
-        (None, "shelf-old"),
         ("user-a", "a-1"),
         ("user-a", "a-2"),
     ]
