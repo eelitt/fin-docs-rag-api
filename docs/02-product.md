@@ -1,14 +1,14 @@
 # Product
 
-Updated: 2026-12-02
+Updated: 2026-12-08
 
 ## One sentence
 
-A research aid turns a fixed shelf of public fund KIDs into a cited fact sheet, and answers a follow-up from those documents or refuses.
+A research aid keeps a public shelf of fund KIDs that anyone can read and ask about, and lets a signed-in person upload a PDF, watch it through processing, read the stored report, and ask inside their own scope.
 
 ## User
 
-A person comparing a shortlist of public funds, including an advisor preparing for a client conversation. They would otherwise open each KID and copy the same fields by hand. They do not receive a personal portfolio recommendation, and the sheet does not say which fund to buy.
+A person comparing a shortlist of public funds, including an advisor preparing for a client conversation. They would otherwise open each KID and copy the same fields by hand. They do not receive a personal portfolio recommendation, and the sheet does not say which fund to buy. A signed-in person can also upload a public or synthetic PDF and read the stored report of that file.
 
 ## Corpus
 
@@ -22,7 +22,7 @@ Confirmed 2026-11-24.
 
 ## Fact sheet
 
-The sheet is the product. It is built when the KIDs are indexed, one row per fund. Loading it does not call the model. `POST /ask` is the only live model path.
+The sheet is the public shelf. It is built when the KIDs are indexed, one row per fund. Loading it does not call the model. `POST /ask` answers a question on the shelf or, for a signed-in person, inside a chosen scope. An upload runs `run_document`. That path is in `06-ai-architecture.md`.
 
 Columns:
 
@@ -197,4 +197,4 @@ The disclaimer says this is a research aid over public documents, not investment
 
 The stored quote stays the short printed token. A grammar cell may also show the passage around it. The page has no download of the original PDF. The blob container stays private.
 
-The public board needs no account. The processing board requires a signed-in subject. There is no separate frontend app. The corpus is public. The demo sends `caller: demo`. A visitor's question is not stored in the trace.
+The public board needs no account. The processing board requires a signed-in subject. There is no separate frontend app. The shelf is public. An upload belongs to the signed-in subject. The demo sends `caller: demo`. A visitor's question is not stored in the trace.

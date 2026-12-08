@@ -93,7 +93,8 @@ export function App() {
             uploadingName={board.uploadingName}
             onRetry={board.retryDocument}
             onDelete={board.deleteDocument}
-            actionNotice={board.actionNotice}
+            notices={board.notices}
+            onDismissNotice={board.dismissNotice}
             retryingId={board.retryingId}
           />
         )}

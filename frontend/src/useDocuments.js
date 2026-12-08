@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { isMoving } from "./fields";
 import { UPLOAD_ERRORS } from "./labels";
 import { isPreviewId, previewDocuments } from "./previewDocuments";
@@ -10,21 +10,54 @@ function listedOrPreview(documents) {
 
 export function useDocuments(user) {
   const [documents, setDocuments] = useState([]);
+  const documentsRef = useRef([]);
+  const toastedRef = useRef(new Set());
   const [selectedId, setSelectedId] = useState("");
   const [uploadError, setUploadError] = useState("");
   const [uploadingName, setUploadingName] = useState("");
   const [retryingId, setRetryingId] = useState("");
-  const [actionNotice, setActionNotice] = useState("");
+  const [notices, setNotices] = useState([]);
   const [docQuestion, setDocQuestion] = useState("");
   const [docScope, setDocScope] = useState("document");
   const [docAnswer, setDocAnswer] = useState(null);
   const [docError, setDocError] = useState("");
   const [docAsking, setDocAsking] = useState(false);
 
+  const pushNotice = useCallback((notice) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    setNotices((current) => [...current, { id, ...notice }].slice(-4));
+  }, []);
+
+  const dismissNotice = useCallback((id) => {
+    setNotices((current) => current.filter((item) => item.id !== id));
+  }, []);
+
+  const commitDocuments = useCallback((next) => {
+    documentsRef.current = next;
+    setDocuments(next);
+  }, []);
+
+  const noteTransitions = useCallback((previous, next) => {
+    if (!previous.length) return;
+    for (const doc of next) {
+      const before = previous.find((item) => item.id === doc.id);
+      if (!before || before.status === doc.status) continue;
+      if (doc.status !== "completed" && doc.status !== "failed") continue;
+      const key = `${doc.id}:${before.status}:${doc.status}`;
+      if (toastedRef.current.has(key)) continue;
+      toastedRef.current.add(key);
+      pushNotice({
+        tone: doc.status === "completed" ? "success" : "danger",
+        message: doc.status === "completed" ? `${doc.name} is ready` : `${doc.name} needs attention`,
+      });
+    }
+  }, [pushNotice]);
+
   useEffect(() => {
     if (!user) {
-      setDocuments([]);
+      commitDocuments([]);
       setSelectedId("");
+      setNotices([]);
       return undefined;
     }
     let stop = false;
@@ -36,33 +69,33 @@ export function useDocuments(user) {
           return body;
         })
         .then((body) => {
-          if (!stop) setDocuments(listedOrPreview(body.documents || []));
+          if (stop) return;
+          const next = listedOrPreview(body.documents || []);
+          const previous = documentsRef.current;
+          commitDocuments(next);
+          noteTransitions(previous, next);
         })
         .catch(() => {
-          if (!stop) setDocuments(previewDocuments());
+          if (!stop) commitDocuments(previewDocuments());
         });
     };
     pull();
     const timer = setInterval(() => {
-      setDocuments((current) => {
-        if (current.some((item) => !isPreviewId(item.id) && isMoving(item))) pull();
-        return current;
-      });
+      const current = documentsRef.current;
+      if (current.some((item) => !isPreviewId(item.id) && isMoving(item))) pull();
     }, 2000);
     return () => {
       stop = true;
       clearInterval(timer);
     };
-  }, [user]);
+  }, [user, commitDocuments, noteTransitions]);
 
   function selectDocument(id) {
-    setActionNotice("");
     setSelectedId(id);
   }
 
   async function uploadFile(file) {
     setUploadError("");
-    setActionNotice("");
     setUploadingName(file.name);
     let stored = null;
     try {
@@ -77,38 +110,48 @@ export function useDocuments(user) {
       stored = payload;
       const board = await fetch("/board", { headers: authHeaders(user) });
       const listed = await board.json();
-      setDocuments(listed.documents || []);
+      const next = listed.documents || [];
+      const previous = documentsRef.current;
+      commitDocuments(next);
+      noteTransitions(previous, next);
     } catch {
       if (!stored) setUploadError(UPLOAD_ERRORS.unavailable);
     } finally {
       setUploadingName("");
     }
-    if (stored) setSelectedId(stored.status === "failed" ? stored.id : "");
+    if (stored) {
+      pushNotice({ tone: "success", message: `${file.name} uploaded` });
+      if (stored.status === "failed") {
+        pushNotice({ tone: "danger", message: `${file.name} needs attention` });
+      }
+      setSelectedId(stored.status === "failed" ? stored.id : "");
+    }
   }
 
   async function deleteDocument(id) {
-    setActionNotice("");
+    const name = documentsRef.current.find((item) => item.id === id)?.name || "Document";
     if (isPreviewId(id)) {
-      setDocuments((current) => current.filter((item) => item.id !== id));
+      commitDocuments(documentsRef.current.filter((item) => item.id !== id));
       setSelectedId("");
+      pushNotice({ tone: "success", message: `${name} deleted` });
       return;
     }
     try {
       const result = await changeDocument(`/documents/${id}`, "DELETE");
-      if (!result.ok) setActionNotice("This document could not be deleted.");
+      if (!result.ok) pushNotice({ tone: "danger", message: "This document could not be deleted." });
+      else pushNotice({ tone: "success", message: `${name} deleted` });
     } catch {
-      setActionNotice("This document could not be deleted.");
+      pushNotice({ tone: "danger", message: "This document could not be deleted." });
     }
   }
 
   async function retryDocument(id) {
-    setActionNotice("");
     setRetryingId(id);
     try {
       if (isPreviewId(id)) {
         const updated = new Date().toISOString();
-        setDocuments((current) =>
-          current.map((item) =>
+        commitDocuments(
+          documentsRef.current.map((item) =>
             item.id === id ? { ...item, status: "extracting", error: "", updated } : item,
           ),
         );
@@ -117,10 +160,10 @@ export function useDocuments(user) {
       }
       const result = await changeDocument(`/documents/${id}/retry`, "POST");
       if (!result.ok || result.payload?.status === "failed") {
-        setActionNotice("Retry did not start processing.");
+        pushNotice({ tone: "danger", message: "Retry did not start processing." });
       }
     } catch {
-      setActionNotice("Retry did not start processing.");
+      pushNotice({ tone: "danger", message: "Retry did not start processing." });
     } finally {
       setRetryingId("");
     }
@@ -129,8 +172,8 @@ export function useDocuments(user) {
   function analyseDocument(id) {
     if (isPreviewId(id)) {
       const updated = new Date().toISOString();
-      setDocuments((current) =>
-        current.map((item) =>
+      commitDocuments(
+        documentsRef.current.map((item) =>
           item.id === id
             ? { ...item, status: "analysing", column: "Analysis", operation: "Analysis", updated }
             : item,
@@ -147,11 +190,11 @@ export function useDocuments(user) {
     const payload = await response.json().catch(() => null);
     if (!response.ok || !payload) return { ok: false, payload };
     if (payload.status === "deleted") {
-      setDocuments((current) => current.filter((item) => item.id !== payload.id));
+      commitDocuments(documentsRef.current.filter((item) => item.id !== payload.id));
       setSelectedId("");
       return { ok: true, payload };
     }
-    setDocuments((current) => current.map((item) => (item.id === payload.id ? payload : item)));
+    commitDocuments(documentsRef.current.map((item) => (item.id === payload.id ? payload : item)));
     setSelectedId(payload.id);
     return { ok: true, payload };
   }
@@ -191,7 +234,8 @@ export function useDocuments(user) {
     uploadFile,
     uploadError,
     uploadingName,
-    actionNotice,
+    notices,
+    dismissNotice,
     retryingId,
     deleteDocument,
     retryDocument,

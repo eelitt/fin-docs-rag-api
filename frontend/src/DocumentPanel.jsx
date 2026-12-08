@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { formatBoardWhen, formatUploadedLine } from "./dates";
 import { fieldEntries, isWaiting, minimumReturn, scenarioGroups, stateLabel } from "./fields";
 import { COLUMNS, STAGE_LABELS, failureGuide } from "./labels";
 import "./DocumentPanel.css";
@@ -14,19 +17,43 @@ const STAGE_COLUMN = {
   report: "Review",
 };
 
-export function DocumentPanel({ document, onClose, onRetry, onDelete, actionNotice, retrying }) {
-  const [detailsOpen, setDetailsOpen] = useState(false);
+export function DocumentPanel({ document, onClose, onRetry, onDelete, retrying }) {
+  const [reportOpen, setReportOpen] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [seenId, setSeenId] = useState(document?.id);
-  const analysisRef = useRef(null);
+  const backRef = useRef(null);
   if (document?.id !== seenId) {
     setSeenId(document?.id);
-    setDetailsOpen(false);
+    setReportOpen(false);
     setConfirmingDelete(false);
   }
   useEffect(() => {
-    if (detailsOpen) analysisRef.current?.scrollIntoView({ block: "nearest" });
-  }, [detailsOpen]);
+    if (!reportOpen || confirmingDelete) return undefined;
+    const root = window.document.querySelector(".report-modal");
+    backRef.current?.focus();
+    function onKey(event) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setReportOpen(false);
+        return;
+      }
+      if (event.key !== "Tab" || !root) return;
+      const items = [...root.querySelectorAll("button, a, input, select, textarea, [tabindex]:not([tabindex='-1'])")];
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && window.document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && window.document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    window.document.addEventListener("keydown", onKey);
+    return () => window.document.removeEventListener("keydown", onKey);
+  }, [reportOpen, confirmingDelete]);
   if (!document) return null;
   const progress = panelProgress(document);
   const badge = currentStageState(document);
@@ -38,6 +65,9 @@ export function DocumentPanel({ document, onClose, onRetry, onDelete, actionNoti
   const summary = document.report?.summary || [];
   const hasAnalysis = fields.length > 0 || summary.length > 0 || groups.length > 0 || Boolean(minimum);
   const guide = failureGuide(document);
+  const analysis = (
+    <Analysis summary={summary} fields={fields} groups={groups} minimum={minimum} hasAnalysis={hasAnalysis} />
+  );
 
   return (
     <>
@@ -64,7 +94,7 @@ export function DocumentPanel({ document, onClose, onRetry, onDelete, actionNoti
           </div>
           <div className="detail-status-line">
             <StatusBadge status={badge} />
-            <span>{uploadedLine(document.started)}</span>
+            <span>{formatUploadedLine(document.started)}</span>
           </div>
           {guide ? <p className="detail-error">{guide.detail}</p> : null}
           <section className="detail-section">
@@ -76,8 +106,7 @@ export function DocumentPanel({ document, onClose, onRetry, onDelete, actionNoti
               <span>{progressCaption(document)}</span>
             </div>
           </section>
-          <section className="detail-section">
-            <SectionHeading title="Processing timeline" />
+          <Disclosure key={`${document.id}:timeline`} title="Processing timeline">
             <div className="processing-timeline">
               {COLUMNS.map(([id, title, description]) => {
                 const state = stageState(document, id);
@@ -95,87 +124,31 @@ export function DocumentPanel({ document, onClose, onRetry, onDelete, actionNoti
                 );
               })}
             </div>
-          </section>
-          <section className="detail-section">
-            <SectionHeading title="Document information" />
+          </Disclosure>
+          <Disclosure key={`${document.id}:info`} title="Document information">
             <div className="metadata-grid">
               <Metadata label="File size" value={formatSize(document.size)} />
               <Metadata label="File format" value="PDF document" />
               {document.type ? <Metadata label="Document type" value={document.type} /> : null}
               <Metadata label="Document ID" value={document.id} />
             </div>
-          </section>
+          </Disclosure>
           {activity.length ? (
-            <section className="detail-section">
-              <SectionHeading title="Recent activity" />
+            <Disclosure key={`${document.id}:activity`} title="Recent activity">
               {activity.map((item) => (
                 <div className="activity-item" key={`${item.title}-${item.time}`}>
                   <div className={`activity-dot ${item.status}`} />
                   <div>
                     <strong>{item.title}</strong>
                     {item.detail ? <p>{item.detail}</p> : null}
-                    <span>{formatClock(item.time)}</span>
+                    <span>{formatBoardWhen(item.time)}</span>
                   </div>
                 </div>
               ))}
-            </section>
-          ) : null}
-          {detailsOpen ? (
-            <section className="detail-section" ref={analysisRef}>
-              <SectionHeading title="Analysis" />
-              {hasAnalysis ? (
-                <>
-                  {summary.map((sentence) => (
-                    <p className="analysis-sentence" key={sentence}>
-                      {sentence}
-                    </p>
-                  ))}
-                  {fields.length ? (
-                    <div className="metadata-grid">
-                      {fields.map((field) => (
-                        <Metadata key={field.label} label={field.label} value={field.value || stateLabel(field.state)} />
-                      ))}
-                    </div>
-                  ) : null}
-                  {groups.length || minimum ? (
-                    <div className="scenario-block">
-                      <h4>Performance scenarios</h4>
-                      {groups.map((group) => (
-                        <div className="scenario-group" key={group.year}>
-                          <h5>{group.title}</h5>
-                          {group.example ? <Metadata label="Example amount" value={group.example} /> : null}
-                          <div className="scenario-table">
-                            {group.columns.map((column) => (
-                              <div className="scenario-column" key={column.label}>
-                                <span>{column.label}</span>
-                                <strong>{column.amount}</strong>
-                                <em>{column.annualReturn}</em>
-                              </div>
-                            ))}
-                          </div>
-                          <div className="metadata-grid">
-                            <Metadata label="Total cost" value={group.totalCost} />
-                            <Metadata label="Cost impact" value={group.costImpact} />
-                          </div>
-                        </div>
-                      ))}
-                      {minimum ? <p className="analysis-sentence">{minimum}</p> : null}
-                    </div>
-                  ) : null}
-                </>
-              ) : (
-                <p className="detail-empty">No analysis yet.</p>
-              )}
-            </section>
+            </Disclosure>
           ) : null}
         </div>
         <footer className="panel-footer">
-          {confirmingDelete ? (
-            <p className="panel-confirm">
-              {`Delete ${document.name}? This removes the PDF and any report.`}
-            </p>
-          ) : null}
-          {actionNotice ? <p className="panel-confirm">{actionNotice}</p> : null}
           {guide?.retry ? (
             <button
               type="button"
@@ -190,27 +163,105 @@ export function DocumentPanel({ document, onClose, onRetry, onDelete, actionNoti
             <button
               type="button"
               className={guide?.retry ? "panel-quiet-button" : "panel-primary-button"}
-              onClick={() => setDetailsOpen(true)}
+              onClick={() => setReportOpen(true)}
             >
               View full details →
             </button>
           ) : null}
           <button
             type="button"
-            className="panel-quiet-button"
+            className="panel-danger-button"
             disabled={retrying}
-            onClick={() => {
-              if (!confirmingDelete) {
-                setConfirmingDelete(true);
-                return;
-              }
-              onDelete(document.id);
-            }}
+            onClick={() => setConfirmingDelete(true)}
           >
             Delete
           </button>
         </footer>
       </aside>
+      {reportOpen
+        ? createPortal(
+            <div className="report-backdrop">
+              <div
+                className="document-panel report-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="report-title"
+              >
+                <header className="report-header">
+                  <h2 id="report-title">{document.name}</h2>
+                  <button
+                    type="button"
+                    className="panel-quiet-button"
+                    ref={backRef}
+                    onClick={() => setReportOpen(false)}
+                  >
+                    Back to overview
+                  </button>
+                </header>
+                <div className="panel-body">
+                  <h3 className="report-kicker">Analysis</h3>
+                  {analysis}
+                </div>
+              </div>
+            </div>,
+            window.document.body,
+          )
+        : null}
+      {confirmingDelete ? (
+        <ConfirmDialog
+          name={document.name}
+          onCancel={() => setConfirmingDelete(false)}
+          onConfirm={() => {
+            setConfirmingDelete(false);
+            onDelete(document.id);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function Analysis({ summary, fields, groups, minimum, hasAnalysis }) {
+  if (!hasAnalysis) return <p className="detail-empty">No analysis yet.</p>;
+  return (
+    <>
+      {summary.map((sentence) => (
+        <p className="analysis-sentence" key={sentence}>
+          {sentence}
+        </p>
+      ))}
+      {fields.length ? (
+        <div className="metadata-grid">
+          {fields.map((field) => (
+            <Metadata key={field.label} label={field.label} value={field.value || stateLabel(field.state)} />
+          ))}
+        </div>
+      ) : null}
+      {groups.length || minimum ? (
+        <div className="scenario-block">
+          <h4>Performance scenarios</h4>
+          {groups.map((group) => (
+            <div className="scenario-group" key={group.year}>
+              <h5>{group.title}</h5>
+              {group.example ? <Metadata label="Example amount" value={group.example} /> : null}
+              <div className="scenario-table">
+                {group.columns.map((column) => (
+                  <div className="scenario-column" key={column.label}>
+                    <span>{column.label}</span>
+                    <strong>{column.amount}</strong>
+                    <em>{column.annualReturn}</em>
+                  </div>
+                ))}
+              </div>
+              <div className="metadata-grid">
+                <Metadata label="Total cost" value={group.totalCost} />
+                <Metadata label="Cost impact" value={group.costImpact} />
+              </div>
+            </div>
+          ))}
+          {minimum ? <p className="analysis-sentence">{minimum}</p> : null}
+        </div>
+      ) : null}
     </>
   );
 }
@@ -237,6 +288,24 @@ function SectionHeading({ title, action }) {
       <h3>{title}</h3>
       {action ? <span>{action}</span> : null}
     </div>
+  );
+}
+
+function Disclosure({ title, children }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className={`detail-section${open ? " is-open" : ""}`}>
+      <button
+        type="button"
+        className="detail-section-heading disclosure"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <h3>{title}</h3>
+        <span className={`chevron${open ? " open" : ""}`} aria-hidden="true" />
+      </button>
+      {open ? children : null}
+    </section>
   );
 }
 
@@ -298,7 +367,7 @@ function marker(state) {
 function stageWhen(document, columnId, state) {
   if (state === "pending" || state === "queued") return "Waiting";
   const stamp = stampFor(document, columnId);
-  if (stamp) return formatClock(stamp);
+  if (stamp) return formatBoardWhen(stamp);
   if (state === "active") return "In progress";
   return "";
 }
@@ -339,27 +408,6 @@ function activityTitle(item) {
   if (item.status === "failed") return `${name} failed`;
   if (item.status === "running") return `${name} in progress`;
   return name;
-}
-
-function uploadedLine(value) {
-  const date = parsed(value);
-  if (!date) return "Uploaded";
-  const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  if (date.toDateString() === new Date().toDateString()) return `Uploaded today at ${time}`;
-  return `Uploaded ${date.toLocaleDateString()}`;
-}
-
-function formatClock(value) {
-  const date = parsed(value);
-  if (!date) return value || "";
-  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-}
-
-function parsed(value) {
-  if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return date;
 }
 
 function formatSize(bytes) {

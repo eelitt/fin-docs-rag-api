@@ -78,6 +78,7 @@
   padding: 25px 27px;
   overflow-y: auto;
   flex: 1;
+  min-height: 0;
 }
 
 .document-panel .detail-document-header {
@@ -182,6 +183,52 @@
   justify-content: space-between;
   align-items: center;
   margin-bottom: 16px;
+}
+
+.document-panel .disclosure.detail-section-heading {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+
+.document-panel .detail-section.is-open .disclosure.detail-section-heading {
+  margin-bottom: 16px;
+}
+
+.document-panel .chevron {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-right: 1.5px solid #7e899a;
+  border-bottom: 1.5px solid #7e899a;
+  transform: rotate(-45deg);
+  margin-right: 4px;
+}
+
+.document-panel .chevron.open {
+  transform: rotate(45deg);
+}
+
+.document-panel .disclosure.detail-section-heading:hover h3 {
+  color: #5578d7;
+}
+
+.document-panel .disclosure.detail-section-heading:hover .chevron {
+  border-color: #5578d7;
+}
+
+.report-kicker {
+  margin: 0 0 14px;
+  font-family: Manrope, "Segoe UI", sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  color: #344158;
 }
 
 .document-panel .detail-section-heading h3 {
@@ -429,10 +476,90 @@
   opacity: 0.7;
 }
 
+.document-panel .panel-primary-button:hover:not(:disabled) {
+  background: #4669c9;
+}
+
 .document-panel .panel-quiet-button {
   background: #fff;
   border: 1px solid #e6e9ef;
   color: #69758a;
+}
+
+.document-panel .panel-quiet-button:hover:not(:disabled) {
+  background: #f6f8fb;
+  border-color: #d5dbe4;
+}
+
+.document-panel .panel-danger-button {
+  background: #c76c6c;
+  border: none;
+  color: #fff;
+}
+
+.document-panel .panel-danger-button:hover:not(:disabled) {
+  background: #b85e5e;
+}
+
+.document-panel .panel-danger-button:disabled {
+  opacity: 0.7;
+}
+
+.report-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  background: rgba(18, 30, 48, 0.35);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.report-modal.document-panel {
+  position: relative;
+  top: auto;
+  right: auto;
+  width: min(920px, 100%);
+  max-width: 920px;
+  height: auto;
+  max-height: min(860px, calc(100vh - 48px));
+  animation: none;
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow: 0 16px 50px rgba(20, 35, 55, 0.18);
+}
+
+.report-modal .panel-body {
+  min-height: 0;
+}
+
+.report-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 22px;
+  border-bottom: 1px solid #edf0f4;
+  flex-shrink: 0;
+}
+
+.report-header h2 {
+  margin: 0;
+  font-family: Manrope, "Segoe UI", sans-serif;
+  font-size: 16px;
+  letter-spacing: -0.3px;
+  color: #233149;
+  word-break: break-word;
+}
+
+.report-header .panel-quiet-button {
+  height: 36px;
+  border-radius: 7px;
+  padding: 0 14px;
+  font-size: 11px;
+  font-weight: 600;
+  flex-shrink: 0;
+  cursor: pointer;
 }
 
 .document-panel .panel-confirm {

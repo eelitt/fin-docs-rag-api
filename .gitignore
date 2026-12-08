@@ -13,10 +13,8 @@ CLAUDE.md
 pytest_github_01.md
 docs/m6-setup.md
 docs/sheet-next.md
-docs/azure_setup.md
-docs/prep-board/plan.md
-docs/prep-board/agent_plan.md
 docs/prep-board/*.png
 docs/prep-board/*.PNG
 idea_one.md
 docs/dropped_fields_issue.md
+docs/ui_processing_board.md

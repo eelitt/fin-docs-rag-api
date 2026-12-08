@@ -143,7 +143,7 @@ One step, one model or search action. A step returns a domain object. It does no
 | `steps/grade.py` | The grade call. Returns the kept chunks, at most four | Answer, drop chunks for a fund-name preference, or drop chunks for any reason other than the model's `relevant` flag |
 | `steps/answer.py` | The lookup call. Returns the draft answer and its citations | Run `verify`, or discard the draft |
 | `steps/extract.py` | The ingest extract call for one KID. Returns raw column items | Compute a difference, assign `stated`, or fill the template |
-| `steps/roles.py` | Research, analysis, check, and report for one uploaded document. The fields are the S10.1 KID list, with one performance-scenario record per printed horizon. At most two extra searches after the first pass. One analysis call per pass. The report keeps a sentence only when it is a quote that passed | Call the assistant, or store the prompt or the completion on the public trace |
+| `steps/roles.py` | Research, analysis, check, and report for one uploaded document. The fields are the upload report fields in `domain/models.py`, with one performance-scenario record per printed horizon. At most two extra searches after the first pass. One analysis call per pass. The report keeps a sentence only when it is a quote that passed | Call the assistant, or store the prompt or the completion on the public trace |
 
 The step names the prompt id (`router_v1`, and the others). Wording changes happen in `prompts/`. Call-shape changes happen in the step.
 

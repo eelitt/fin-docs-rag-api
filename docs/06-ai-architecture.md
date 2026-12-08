@@ -1,6 +1,6 @@
 # AI architecture
 
-Updated: 2026-12-07
+Updated: 2026-12-08
 
 Detail behind the workflow in `03-architecture.md`. The system map stays there. This file is the model path: which call runs, what Python decides, and which libraries stay out.
 
@@ -22,9 +22,19 @@ question
       anything else → retrieve → grade → answer or abstain
   → verify quotes and citation ids on a generated answer
   → trace
+
+upload, run_document
+  → intake (no model call)
+  → parse (Python)
+  → extraction assist (no model call)
+  → index (embed, no chat)
+  → research, analysis, and check
+      at most two extra searches after the first pass
+      one analysis_v1 call per pass
+  → report, a sentence kept only when it is a quote that passed
 ```
 
-Building one KID's row costs one chat call. Loading the sheet or comparing two stored rows costs no model call. A follow-up that the sheet cannot answer costs one embedding plus three chat calls (router, grade, answer). A sheet-column question costs the router call only. A high-confidence advice question costs one chat call and does not touch search.
+Building one KID's row costs one chat call. Loading the sheet or comparing two stored rows costs no model call. A follow-up that the sheet cannot answer costs one embedding plus three chat calls (router, grade, answer). A sheet-column question costs the router call only. A high-confidence advice question costs one chat call and does not touch search. The upload order is below.
 
 ## What each part uses
 
@@ -33,12 +43,13 @@ Building one KID's row costs one chat call. Loading the sheet or comparing two s
 | Read the PDF, pages, ISIN | Python (`pypdf` or `pymupdf`) | The figure on the page has to match the figure in the index. A model parser can silently change `1,20` to `1.25`. |
 | Headings and chunks | Python | PRIIPs KIDs share a fixed outline. A section chunk is the unit a citation can point at. |
 | Vectors | `text-embedding-3-small`, 1536 dimensions | One Azure embedding deployment. The model handles Finnish and English. This corpus does not justify a second embedding model. |
-| Keyword + vector search | Azure AI Search hybrid query, our index | Charges, ISINs, and fund names need keyword match. Paraphrases need vectors. The free tier has no semantic ranker, so both signals stay on. |
+| Keyword + vector search | Azure AI Search hybrid query, our index | Charges, ISINs, and fund names need keyword match. Paraphrases need vectors. The semantic ranker is off, on Free and on Basic, so both signals stay on. |
 | Route, grade, answer, sheet extract | `gpt-4.1-mini`, JSON schema | Same chat deployment for every call. The extract runs at ingest, once per KID. Structured output is the contract the tests assert. |
+| Research, analysis, check, report on an upload | `gpt-4.1-mini`, JSON schema | Intake and extraction assist do not call the model. One `analysis_v1` call per research pass. The report keeps a sentence only when it is a quote that passed. |
 | Quote check, arithmetic, comparison sentence | Python | A citation counts only when the quote is a substring of the kept chunk. A difference is computed, then placed in a template. |
 | Eval on pull requests | Deterministic checks on fakes | A judge model can score a fluent wrong answer as faithful. CI must be free of token spend. |
 
-Client library: the official OpenAI Python SDK pointed at the Azure OpenAI endpoint, plus `azure-search-documents` for the index. Schemas are Pydantic models. Prompts are files under `prompts/`, each with a version id stored on the trace (`router_v1`, `grade_v2`, `answer_v2`, `extract_v1`). A pasted trace from 2026-11-26 still shows `grade_v1` and `answer_v1`. Those files are gone.
+Client library: the official OpenAI Python SDK pointed at the Azure OpenAI endpoint, plus `azure-search-documents` for the index. Schemas are Pydantic models. Prompts are files under `prompts/`, each with a version id stored on the trace (`router_v1`, `grade_v2`, `answer_v2`, `extract_v1`, `analysis_v1`, `check_v1`, `report_v1`). A pasted trace from 2026-11-26 still shows `grade_v1` and `answer_v1`. Those files are gone.
 
 ## Index
 
@@ -90,7 +101,7 @@ Hybrid search, top 8, no semantic ranker. The vector is the embedding of `search
 
 One grade call sees all 8 chunks and returns `relevant: true | false` per chunk id. Each chunk in that call has its id, its PDF text, and its document title. Python drops the rest and keeps at most 4. Zero kept returns `not_in_corpus` and lists the document titles that were searched.
 
-Grading exists because the free tier will not rerank. On the four KIDs `FI0008801907`, `FI0008805486`, `FI0008801774`, and `FI0008804760`, the chunk `costs:3:0` holds the ongoing-charge sentence and does not print the fund name. The name is on `product` and `what`. The title is what tells those cost tables apart. The answer call sees the same title. The quote is still a substring of the PDF text.
+Grading exists because the semantic ranker is off, on Free and on Basic. On the four KIDs `FI0008801907`, `FI0008805486`, `FI0008801774`, and `FI0008804760`, the chunk `costs:3:0` holds the ongoing-charge sentence and does not print the fund name. The name is on `product` and `what`. The title is what tells those cost tables apart. The answer call sees the same title. The quote is still a substring of the PDF text.
 
 ## Answer path
 
@@ -123,6 +134,12 @@ A checked present value is stored as `stated`. `absent` is stored as `not_stated
 `GET /compare` reads the two ongoing-cost cells for `isin_a` and `isin_b`. When both are `stated` numbers, Python computes the difference and fills an English template: the two figures, the holding period each figure assumes, their citations, and the difference in percentage points. If the holding periods differ, both periods appear and the sentence does not rank the funds. The template does not say which fund to choose. If either cell is `not_stated` or `not_extracted`, or either ISIN is not a row, the sentence says so and does not invent a difference. The response body is in `02-product.md`. A follow-up comparison uses the same template on the router's `comparison_field`, in percentage points, years, or risk-indicator steps. The page shows the two product sentences from `GET /sheet`.
 
 The same pure function is what the MCP server exposes. There is no general calculator the model can call with its own expression. A follow-up comparison of two sheet rows uses this function and does not call extract again.
+
+## Upload path
+
+`run_document` is the only upload orchestrator. The worker and the eval runner call it. The assistant is not a step inside it. A question still goes through `POST /ask`, plus the owner filter.
+
+Order: intake, parse, extraction assist, index, then research, analysis, and check, then report. Intake and extraction assist run and do not call the model. Index embeds and does not chat. Research, analysis, and check loop at most two extra searches after the first pass. One `analysis_v1` call per pass. A field the document does not state is not stated. A claim that fails the quote or figure check is not stored. The report keeps a sentence only when it is a quote that passed. A second analysis of a finished document starts at research and does not re-index.
 
 ## Abstain and refuse
 
@@ -170,11 +187,13 @@ One `uv run eval-run` is one sample. Tokens and latency stay on the trace spans.
 
 Pull-request CI runs the file against fakes. The file includes near-misses: similar fund names, a fact the corpus does not state, and a comparison whose holding periods differ. The live Azure run is manual and writes one MLflow run with the prompt versions, the eval-set version, the hit rate, and the four phase pass counts.
 
+The upload suite calls `run_document` and then the ask path. The judge is `eval/upload/golden.json`, scored by `src/fin_docs_rag/eval/upload.py`. A miss in one phase stays. A non-zero count of answered-when-absent fails the suite. Pull-request CI runs it on fakes and spends no tokens. The live run is the manual `live-eval` workflow, one MLflow run.
+
 Do not add a model-as-judge. The failures on this corpus are a wrong route field, a chunk missing from the eight, a chunk graded out, or a quote that is not a substring of the kept chunk. A judge model scores the English sentence. It can call a fluent answer faithful when the quote is the whole cost table, or when the figure is a different fee from that table. The quote check rejects those without a model call, and CI stays free of token spend. The phase scores use that check and the golden fields.
 
 ## Code layout
 
-Modules, ownership, and the dependency rule are in `07-code-architecture.md`. That file is the map when adding a file. The responsibilities in this document do not move: verify and arithmetic stay in domain code, and `pipeline.py` stays the only orchestrator.
+Modules, ownership, and the dependency rule are in `07-code-architecture.md`. That file is the map when adding a file. The responsibilities in this document do not move: verify and arithmetic stay in domain code. `pipeline.py` orchestrates a question. `run_document` orchestrates an upload.
 
 ## Rejected for v1
 

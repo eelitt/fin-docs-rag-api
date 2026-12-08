@@ -1,6 +1,6 @@
 # Architecture
 
-Updated: 2026-12-03
+Updated: 2026-12-08
 
 ## Stack
 
@@ -22,7 +22,7 @@ Updated: 2026-12-03
 
 ## Workflow
 
-Two paths. The fact sheet is built once, at ingest. A question is one Python function. Neither path is a swarm of agents. Calls, schemas, the quote check, and rejected libraries are in `06-ai-architecture.md`. The columns and cell states are in `02-product.md`.
+Three paths. The fact sheet is built once, at ingest. A question is one Python function. An upload is `run_document`. The queue message is only the job id, and the order lives in that function. Durable Task was not selected. None of these paths is a swarm of agents. Calls, schemas, the quote check, and rejected libraries are in `06-ai-architecture.md`. The columns and cell states are in `02-product.md`.
 
 ### Sheet, at ingest
 
@@ -71,12 +71,13 @@ The sheet and compare reads are public because the documents are public. The pub
 
 MCP is not on the public ingress. It exposes the same search function and `domain/calculate.py` to a local client. It does not become an anonymous second door.
 
-Two principals, and neither is a subscription owner:
+Three principals, and none is a subscription owner:
 
 | Principal | Can | Cannot |
 | --- | --- | --- |
-| Container App identity | Read the blob, query the index, call the chat and embedding deployments | Write the blob or the index, administer the subscription |
-| Ingest principal | Those reads, plus write `sheet.json`, the PDFs, and the index | Run as the web process, administer the subscription |
+| Website identity (`ca-fin-docs-rag`) | Read the blob, query the index, call the chat and embedding deployments | Write the blob or the index, administer the subscription |
+| Worker identity (`ca-fin-docs-rag-worker`) | Write the uploads container and the search index, and call the chat and embedding deployments | Write the shelf container, administer the subscription |
+| Ingest principal | The website's reads, plus write `sheet.json`, the PDFs, and the index | Run as the web process, administer the subscription |
 
 The laptop uses `.env` keys. The running container does not receive those keys.
 
