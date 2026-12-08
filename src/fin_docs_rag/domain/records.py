@@ -69,6 +69,7 @@ class Analysis:
     status: str
     structured_result: dict
     time: datetime
+    job_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -89,6 +90,10 @@ class RoleCall:
     status: str
     latency_ms: int = 0
     pass_number: int | None = None
+    deployment: str = ""
+    model_version: str = ""
+    input_tokens: int = 0
+    output_tokens: int = 0
 
 
 def role_of(subject: str) -> str:

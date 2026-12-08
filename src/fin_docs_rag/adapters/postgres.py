@@ -299,9 +299,10 @@ class PostgresJobs:
         self._db.run(
             """
             INSERT INTO role_calls (
-                job_id, role, prompt_version, tokens, evidence_ids, status, latency_ms, pass_number
+                job_id, role, prompt_version, tokens, evidence_ids, status, latency_ms, pass_number,
+                deployment, model_version, input_tokens, output_tokens
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 job_id,
@@ -312,13 +313,18 @@ class PostgresJobs:
                 call.status,
                 call.latency_ms,
                 call.pass_number,
+                call.deployment,
+                call.model_version,
+                call.input_tokens,
+                call.output_tokens,
             ),
         )
 
     def roles(self, job_id: str) -> list[RoleCall]:
         rows = self._db.many(
             """
-            SELECT role, prompt_version, tokens, evidence_ids, status, latency_ms, pass_number
+            SELECT role, prompt_version, tokens, evidence_ids, status, latency_ms, pass_number,
+                   deployment, model_version, input_tokens, output_tokens
             FROM role_calls WHERE job_id = %s ORDER BY id
             """,
             (job_id,),
@@ -332,6 +338,10 @@ class PostgresJobs:
                 row["status"],
                 row["latency_ms"],
                 row["pass_number"],
+                row["deployment"],
+                row["model_version"],
+                row["input_tokens"],
+                row["output_tokens"],
             )
             for row in rows
         ]
@@ -339,12 +349,13 @@ class PostgresJobs:
     def save_analysis(self, analysis: Analysis) -> None:
         self._db.run(
             """
-            INSERT INTO analyses (document_id, version, status, structured_result, time)
-            VALUES (%s, %s, %s, %s, %s)
+            INSERT INTO analyses (document_id, version, status, structured_result, time, job_id)
+            VALUES (%s, %s, %s, %s, %s, %s)
             ON CONFLICT (document_id, version) DO UPDATE SET
                 status = EXCLUDED.status,
                 structured_result = EXCLUDED.structured_result,
-                time = EXCLUDED.time
+                time = EXCLUDED.time,
+                job_id = EXCLUDED.job_id
             """,
             (
                 analysis.document_id,
@@ -352,19 +363,27 @@ class PostgresJobs:
                 analysis.status,
                 Jsonb(analysis.structured_result),
                 analysis.time,
+                analysis.job_id,
             ),
         )
 
     def analyses(self, document_id: str) -> list[Analysis]:
         rows = self._db.many(
             """
-            SELECT document_id, version, status, structured_result, time
+            SELECT document_id, version, status, structured_result, time, job_id
             FROM analyses WHERE document_id = %s
             """,
             (document_id,),
         )
         return [
-            Analysis(row["document_id"], row["version"], row["status"], row["structured_result"], row["time"])
+            Analysis(
+                row["document_id"],
+                row["version"],
+                row["status"],
+                row["structured_result"],
+                row["time"],
+                row["job_id"],
+            )
             for row in rows
         ]
 

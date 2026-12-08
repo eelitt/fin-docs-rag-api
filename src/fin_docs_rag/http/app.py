@@ -158,7 +158,7 @@ def create_app(
             answer = ask(envelope)
         except DependencyFailure as error:
             _record(record, error)
-            _keep_ask(eval_log, error.trace, clock or _clock)
+            _keep_ask(eval_log, error.trace, clock or _clock, envelope)
             _dependency_line(envelope.request_id, error)
             return JSONResponse(
                 status_code=503,
@@ -166,7 +166,7 @@ def create_app(
             )
         public = _public_trace(answer.trace)
         record(public)
-        _keep_ask(eval_log, answer.trace, clock or _clock)
+        _keep_ask(eval_log, answer.trace, clock or _clock, envelope)
         body = answer.to_dict()
         body["trace"] = public
         return body
@@ -244,7 +244,7 @@ def create_app(
         refused = _admin(request)
         if refused is not None:
             return refused
-        return overview(documents, jobs, eval_log)
+        return overview(documents, jobs, eval_log, users)
 
     @app.get("/eval/jobs/{job_id}")
     def eval_job(job_id: str, request: Request):
@@ -256,7 +256,7 @@ def create_app(
         job = jobs.get(job_id)
         if job is None:
             return JSONResponse(status_code=404, content={"error": "not_found"})
-        return job_detail(job, documents, jobs)
+        return job_detail(job, documents, jobs, users)
 
     @app.get("/eval/runs/{run_id}")
     def eval_run(run_id: int, request: Request):
@@ -477,10 +477,12 @@ def _public_trace(trace: dict) -> dict:
     return {key: value for key, value in trace.items() if key not in _PRIVATE_TRACE}
 
 
-def _keep_ask(eval_log: EvalLog | None, trace: dict | None, clock: Callable[[], datetime]) -> None:
+def _keep_ask(eval_log: EvalLog | None, trace: dict | None, clock: Callable[[], datetime], envelope) -> None:
     if eval_log is None or trace is None:
         return
-    eval_log.add_ask({key: value for key, value in trace.items() if key != "question"}, clock())
+    stored = {key: value for key, value in trace.items() if key != "question"}
+    stored["actor"] = envelope.owner_id or "public"
+    eval_log.add_ask(stored, clock())
 
 
 def _record(write_trace: Callable[[dict], None], error: DependencyFailure) -> None:
@@ -539,6 +541,9 @@ def _signed_in(
     if user is None:
         return None
     if existing is None:
+        users.add(user)
+    elif existing.email.casefold() == "user.mail" and "@" in email:
+        user = replace(existing, email=email)
         users.add(user)
     elif email and email.casefold() != user.email.casefold():
         user = replace(user, email=email)

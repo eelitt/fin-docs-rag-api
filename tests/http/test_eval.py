@@ -76,6 +76,7 @@ class Jobs:
                 "checked",
                 {"ongoing_charge": {"state": "not_extracted"}, "isin": {"state": "stated", "quote": "FI", "number": None}},
                 WHEN,
+                "job-1",
             )
         ]
 
@@ -118,14 +119,26 @@ def _ask(envelope):
         (),
         {
             "question": envelope.question,
+            "request_id": envelope.request_id,
             "reason": None,
             "latency_ms": 3,
             "total_tokens": 2,
             "cost_usd": 0.0,
             "route": {"intent": "fact"},
             "kept": ["chunk-1"],
+            "chunk_ids": ["chunk-0", "chunk-1"],
             "draft": {"drop": "quote not in the chunk"},
-            "children": [],
+            "children": [
+                {
+                    "name": "router",
+                    "prompt_id": "router_v1",
+                    "deployment": "gpt",
+                    "model_version": "1",
+                    "latency_ms": 1,
+                    "input_tokens": 2,
+                    "output_tokens": 3,
+                }
+            ],
         },
     )
 
@@ -178,6 +191,8 @@ def test_eval_routes_are_admin_only_and_an_ask_trace_drops_the_question():
     assert me.json() == {"email": "flrepds@gmail.com", "role": "admin"}
     assert "route" not in asked.json()["trace"]
     assert "question" not in log.rows[0]
+    assert log.rows[0]["actor"] == "public"
+    assert "actor" not in asked.json()["trace"]
     assert log.rows[0]["route"]["intent"] == "fact"
     assert overview.status_code == 200
     body = overview.json()
@@ -187,6 +202,14 @@ def test_eval_routes_are_admin_only_and_an_ask_trace_drops_the_question():
     assert body["failures"][0]["name"] == "kid.pdf"
     assert body["failures"][0]["error_code"] == "search"
     assert body["asks"][0]["kept"] == ["chunk-1"]
+    assert body["asks"][0]["chunk_ids"] == ["chunk-0", "chunk-1"]
+    assert body["asks"][0]["actor"] == "public"
+    assert body["asks"][0]["request_id"] == asked.json()["request_id"]
+    assert body["asks"][0]["time"]
+    assert body["asks"][0]["children"][0]["deployment"] == "gpt"
+    assert body["asks"][0]["children"][0]["model_version"] == "1"
+    assert body["asks"][0]["children"][0]["input_tokens"] == 2
+    assert body["asks"][0]["children"][0]["output_tokens"] == 3
     assert "question" not in body["asks"][0]
     assert detail.status_code == 200
     assert detail.json()["roles"][0]["latency_ms"] == 12
@@ -289,3 +312,121 @@ def test_a_failed_run_summary_names_the_pass_rule_and_the_first_miss():
     assert "answered_when_absent" not in shelf
     assert shelf["first_miss"] == "fee"
     assert detail.json()["first_miss"] == "happy.ongoing_charge"
+
+
+def test_a_stored_user_mail_placeholder_is_replaced_and_the_job_shows_the_address():
+    users = Users()
+    users.add(User("basic", "user.mail", WHEN))
+    client, _log = _client(users)
+    with client:
+        me = client.get("/me", headers=BASIC)
+        overview = client.get("/eval/overview", headers=ADMIN)
+    assert me.json()["email"] == "a@example.com"
+    assert users.get("basic").email == "a@example.com"
+    assert overview.json()["recent_jobs"][0]["actor"] == "a@example.com"
+
+
+def test_a_job_names_the_uploader_and_a_shelf_job_stays_public():
+    users = Users()
+    users.add(User("basic", "a@example.com", WHEN))
+    documents = Documents()
+    documents.rows["doc-2"] = Document(
+        "doc-2", "", "shelf.pdf", "doc-2.pdf", "pdf", 1, True, "completed", "report", WHEN, WHEN
+    )
+    documents.rows["doc-3"] = Document(
+        "doc-3", "no-such", "other.pdf", "doc-3.pdf", "pdf", 1, False, "failed", "index", WHEN, WHEN
+    )
+    jobs = Jobs()
+    shelf = Job("job-2", "doc-2", "index", "completed", 0, WHEN, WHEN, "", "", "", "trace-2")
+    unknown = Job("job-3", "doc-3", "index", "failed", 0, WHEN, WHEN, "", "", "", "trace-3")
+    jobs.recent = lambda limit: [jobs.job, shelf, unknown][:limit]
+    jobs.failed = lambda limit: [jobs.job, unknown][:limit]
+    client, _log = _client(users, documents, jobs)
+    with client:
+        overview = client.get("/eval/overview", headers=ADMIN)
+        detail = client.get("/eval/jobs/job-1", headers=ADMIN)
+    owned, public, missing = overview.json()["recent_jobs"]
+    assert owned["actor"] == "a@example.com"
+    assert public["actor"] == "public"
+    assert missing["actor"] == "no-such"
+    assert overview.json()["failures"][0]["actor"] == "a@example.com"
+    assert detail.json()["actor"] == "a@example.com"
+
+
+def test_a_scoped_ask_records_the_subject_and_the_page_shows_the_email():
+    users = Users()
+    users.add(User("person", "person@example.com", WHEN))
+    client, log = _client(users)
+    with client:
+        asked = client.post(
+            "/ask",
+            json={"question": "Mikä on juokseva kulu?", "scope": "owned"},
+            headers={"x-subject": "person", "x-email": "person@example.com"},
+        )
+        overview = client.get("/eval/overview", headers=ADMIN)
+    assert asked.status_code == 200
+    assert "actor" not in asked.json()["trace"]
+    assert log.rows[0]["actor"] == "person"
+    assert "question" not in log.rows[0]
+    assert overview.json()["asks"][0]["actor"] == "person@example.com"
+
+
+def test_checked_fields_belong_to_the_job_that_wrote_them():
+    jobs = Jobs()
+    jobs.analyses = lambda document_id: [
+        Analysis(
+            "doc-1",
+            1,
+            "checked",
+            {"isin": {"state": "stated", "quote": "FI", "number": None}},
+            WHEN,
+            "job-1",
+        ),
+        Analysis(
+            "doc-1",
+            2,
+            "checked",
+            {"isin": {"state": "not_extracted"}},
+            WHEN,
+            "",
+        ),
+        Analysis(
+            "doc-1",
+            3,
+            "checked",
+            {"isin": {"state": "not_stated"}},
+            WHEN,
+            "job-2",
+        ),
+    ]
+    client, _log = _client(jobs=jobs)
+    with client:
+        detail = client.get("/eval/jobs/job-1", headers=ADMIN)
+    assert detail.json()["fields"] == [
+        {"path": "isin", "state": "stated", "quote": "FI", "number": None}
+    ]
+
+
+def test_a_role_row_names_the_model_and_prices_the_split():
+    jobs = Jobs()
+    jobs.roles = lambda job_id: [
+        RoleCall("analysis", "analysis_v1", 7, (), "ok", 12, 1, "gpt", "2026", 3, 4),
+        RoleCall("embed", "", 20, (), "ok", 4, 1, "embed-dep", "embed-model", 20, 0),
+        RoleCall("intake", "", 0, (), "ok"),
+    ]
+    client, _log = _client(jobs=jobs)
+    with client:
+        detail = client.get("/eval/jobs/job-1", headers=ADMIN)
+    body = detail.json()
+    analysis, embed, intake = body["roles"]
+    chat = 3 * 0.40 / 1_000_000 + 4 * 1.60 / 1_000_000
+    embedded = 20 * 0.02 / 1_000_000
+    assert analysis["deployment"] == "gpt"
+    assert analysis["model_version"] == "2026"
+    assert analysis["input_tokens"] == 3
+    assert analysis["output_tokens"] == 4
+    assert abs(analysis["cost_usd"] - chat) < 1e-12
+    assert embed["deployment"] == "embed-dep"
+    assert abs(embed["cost_usd"] - embedded) < 1e-12
+    assert intake["cost_usd"] is None
+    assert abs(body["cost_usd"] - (chat + embedded)) < 1e-12

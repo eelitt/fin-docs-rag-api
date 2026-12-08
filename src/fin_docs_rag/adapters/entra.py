@@ -44,6 +44,11 @@ def _identity(claims: Mapping[str, object]) -> tuple[str, str] | None:
     if not isinstance(subject, str) or subject == "":
         return None
     email = _address(claims.get("email")) or _address(claims.get("emails"))
+    if email.casefold() == "user.mail":
+        named = _address(claims.get("preferred_username"))
+        if "@" in named:
+            return subject, named
+        return None
     if email:
         return subject, email
     return None

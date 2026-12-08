@@ -182,9 +182,77 @@ def test_a_follow_up_search_reads_the_section_the_first_pass_missed():
     assert "ISIN" in search.queries[1]
     assert jobs.rows[-1].structured_result["isin"]["state"] == "stated"
     assert jobs.rows[-1].structured_result["isin"]["quote"] == "FI0008801733"
+    assert jobs.rows[-1].job_id == "job-1"
     analysis_payloads = [payload for prompt_id, payload in chat.payloads if prompt_id == "analysis_v1"]
     assert analysis_payloads[1]["rejected"][0]["field"] == "ongoing_charge"
     assert analysis_payloads[1]["rejected"][0]["reason"] == "not on that row"
     analysis_calls = [call for call in jobs.calls if call.prompt_version == "analysis_v1"]
     assert analysis_calls[0].latency_ms == 1
     assert analysis_calls[0].pass_number == 1
+
+
+def test_research_stores_the_embed_call_when_the_embedder_recorded_one():
+    recorded = ModelCall("", "embed-dep", "embed-model", 4, 20, 0)
+
+    class RecordingEmbedder:
+        def __init__(self) -> None:
+            self.last_call = None
+
+        def embed(self, text: str) -> list[float]:
+            self.last_call = recorded
+            return [0.0]
+
+    class OnceChat:
+        def __init__(self) -> None:
+            self.last_call = None
+
+        def complete(self, prompt_id: str, payload: dict) -> dict:
+            self.last_call = ModelCall(prompt_id, "chat-dep", "chat-model", 2, 3, 4)
+            if prompt_id == "grade_v2":
+                return {"chunks": [{"id": item["id"], "relevant": True} for item in payload["chunks"]]}
+            if prompt_id == "analysis_v1":
+                return {
+                    "fields": [
+                        {"field": field, "status": "absent", "chunk_id": "", "quote": "", "number": None}
+                        for field in REPORT_FIELDS
+                    ]
+                }
+            if prompt_id == "check_v1":
+                return {"search": False}
+            raise AssertionError(prompt_id)
+
+    class OnceSearch:
+        def hybrid(self, query, vector, isin_filter, doc_ids=None, scope=None) -> list[Chunk]:
+            return [Chunk("doc-1:costs:1:0", "doc-1", "costs", 1, 0, "0,30 %")]
+
+    document = Document(
+        "doc-1", "user-a", "kid.pdf", "doc-1.pdf", "pdf", 1, False, "indexing", "index", WHEN, WHEN
+    )
+    jobs = _Jobs()
+    run_analysis(
+        document,
+        SimpleNamespace(
+            embedder=RecordingEmbedder(),
+            search=OnceSearch(),
+            chat=OnceChat(),
+            jobs=jobs,
+            clock=lambda: WHEN,
+            sleep=lambda _seconds: None,
+        ),
+        "job-1",
+        [],
+    )
+    embed_calls = [call for call in jobs.calls if call.role == "embed"]
+    assert len(embed_calls) == 1
+    assert embed_calls[0].deployment == "embed-dep"
+    assert embed_calls[0].model_version == "embed-model"
+    assert embed_calls[0].input_tokens == 20
+    assert embed_calls[0].output_tokens == 0
+    assert embed_calls[0].tokens == 20
+    assert embed_calls[0].pass_number == 1
+    analysis_calls = [call for call in jobs.calls if call.role == "analysis"]
+    assert analysis_calls[0].deployment == "chat-dep"
+    assert analysis_calls[0].input_tokens == 3
+    assert analysis_calls[0].output_tokens == 4
+    assert analysis_calls[0].tokens == 7
+    assert jobs.rows[-1].job_id == "job-1"

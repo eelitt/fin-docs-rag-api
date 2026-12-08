@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS analyses (
     status text NOT NULL,
     structured_result jsonb NOT NULL,
     time timestamptz NOT NULL,
+    job_id text NOT NULL DEFAULT '',
     PRIMARY KEY (document_id, version)
 );
 
@@ -79,11 +80,21 @@ CREATE TABLE IF NOT EXISTS role_calls (
     evidence_ids text[] NOT NULL,
     status text NOT NULL,
     latency_ms integer NOT NULL DEFAULT 0,
-    pass_number integer
+    pass_number integer,
+    deployment text NOT NULL DEFAULT '',
+    model_version text NOT NULL DEFAULT '',
+    input_tokens integer NOT NULL DEFAULT 0,
+    output_tokens integer NOT NULL DEFAULT 0
 );
 
 ALTER TABLE role_calls ADD COLUMN IF NOT EXISTS latency_ms integer NOT NULL DEFAULT 0;
 ALTER TABLE role_calls ADD COLUMN IF NOT EXISTS pass_number integer;
+ALTER TABLE role_calls ADD COLUMN IF NOT EXISTS deployment text NOT NULL DEFAULT '';
+ALTER TABLE role_calls ADD COLUMN IF NOT EXISTS model_version text NOT NULL DEFAULT '';
+ALTER TABLE role_calls ADD COLUMN IF NOT EXISTS input_tokens integer NOT NULL DEFAULT 0;
+ALTER TABLE role_calls ADD COLUMN IF NOT EXISTS output_tokens integer NOT NULL DEFAULT 0;
+
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS job_id text NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS scorer_copies (
     job_id text PRIMARY KEY,

@@ -2,7 +2,8 @@ from datetime import datetime
 
 from fin_docs_rag.domain.records import Job
 from fin_docs_rag.domain.verify import walk_leaves
-from fin_docs_rag.ports import DocumentStore, EvalLog, JobStore
+from fin_docs_rag.ports import DocumentStore, EvalLog, JobStore, ModelCall, UserStore
+from fin_docs_rag.trace import cost_usd
 
 _CODE_WORDS = frozenset({"rejected", "unavailable", "unexpected", "dead-lettered", "dead_letter"})
 _FALLBACKS = {
@@ -14,10 +15,15 @@ _FALLBACKS = {
 }
 
 
-def overview(documents: DocumentStore | None, jobs: JobStore | None, eval_log: EvalLog | None) -> dict:
-    failures = [] if jobs is None else [_named(job, documents) for job in jobs.failed(20)]
-    recent = [] if jobs is None else [_named(job, documents) for job in jobs.recent(40)]
-    asks = [] if eval_log is None else [_ask_view(row) for row in eval_log.asks(40)]
+def overview(
+    documents: DocumentStore | None,
+    jobs: JobStore | None,
+    eval_log: EvalLog | None,
+    users: UserStore | None = None,
+) -> dict:
+    failures = [] if jobs is None else [_named(job, documents, users) for job in jobs.failed(20)]
+    recent = [] if jobs is None else [_named(job, documents, users) for job in jobs.recent(40)]
+    asks = [] if eval_log is None else [_ask_view(row, users) for row in eval_log.asks(40)]
     runs = [] if eval_log is None else [_run_summary(row) for row in eval_log.runs(40)]
     return {
         "documents": {} if documents is None else documents.status_counts(),
@@ -31,9 +37,14 @@ def overview(documents: DocumentStore | None, jobs: JobStore | None, eval_log: E
     }
 
 
-def job_detail(job: Job, documents: DocumentStore | None, jobs: JobStore) -> dict:
-    analyses = jobs.analyses(job.document_id)
-    latest = max(analyses, key=lambda row: row.version) if analyses else None
+def job_detail(
+    job: Job,
+    documents: DocumentStore | None,
+    jobs: JobStore,
+    users: UserStore | None = None,
+) -> dict:
+    matched = [row for row in jobs.analyses(job.document_id) if row.job_id == job.id]
+    latest = max(matched, key=lambda row: row.version) if matched else None
     fields = []
     if latest is not None:
         fields = [
@@ -52,6 +63,8 @@ def job_detail(job: Job, documents: DocumentStore | None, jobs: JobStore) -> dic
     return {
         "job": _job_view(job, stage, calls),
         "name": job.document_id if found is None else found.name,
+        "actor": _who("" if found is None else found.owner, users),
+        "cost_usd": _job_cost(roles),
         "stages": [_stage_view(stage_row) for stage_row in jobs.stages(job.document_id)],
         "roles": [_role_view(call) for call in roles],
         "scorer": jobs.scorer(job.id),
@@ -65,11 +78,12 @@ def run_view(row: dict) -> dict:
     return body
 
 
-def _named(job: Job, documents: DocumentStore | None) -> dict:
+def _named(job: Job, documents: DocumentStore | None, users: UserStore | None) -> dict:
     found = None if documents is None else documents.load(job.document_id)
     stage = "" if found is None else found.stage
     body = _job_view(job, stage)
     body["name"] = job.document_id if found is None else found.name
+    body["actor"] = _who("" if found is None else found.owner, users)
     return body
 
 
@@ -129,10 +143,15 @@ def _role_view(call) -> dict:
         "status": call.status,
         "latency_ms": call.latency_ms,
         "pass_number": call.pass_number,
+        "deployment": call.deployment,
+        "model_version": call.model_version,
+        "input_tokens": call.input_tokens,
+        "output_tokens": call.output_tokens,
+        "cost_usd": _role_cost(call),
     }
 
 
-def _ask_view(row: dict) -> dict:
+def _ask_view(row: dict, users: UserStore | None) -> dict:
     trace = row["trace"]
     children = []
     for child in trace.get("children") or []:
@@ -140,6 +159,8 @@ def _ask_view(row: dict) -> dict:
             {
                 "name": child.get("name") or child.get("role"),
                 "prompt_id": child.get("prompt_id") or child.get("prompt_version") or "",
+                "deployment": child.get("deployment") or "",
+                "model_version": child.get("model_version") or "",
                 "latency_ms": child.get("latency_ms"),
                 "input_tokens": child.get("input_tokens"),
                 "output_tokens": child.get("output_tokens"),
@@ -149,6 +170,8 @@ def _ask_view(row: dict) -> dict:
     return {
         "id": row["id"],
         "time": _stamp(row["time"]),
+        "actor": _who(trace.get("actor") or "", users),
+        "request_id": trace.get("request_id") or "",
         "reason": trace.get("reason"),
         "latency_ms": trace.get("latency_ms"),
         "total_tokens": trace.get("total_tokens"),
@@ -191,6 +214,37 @@ def _first_miss(report: dict) -> str:
     if retrieval:
         return str(retrieval[0])
     return ""
+
+
+def _who(subject: str, users: UserStore | None) -> str:
+    if subject == "" or subject == "public":
+        return "public"
+    found = None if users is None else users.get(subject)
+    if found is None:
+        return subject
+    return found.email
+
+
+def _role_cost(call) -> float | None:
+    if not call.input_tokens and not call.output_tokens:
+        return None
+    priced = ModelCall(
+        call.prompt_version,
+        call.deployment,
+        call.model_version,
+        call.latency_ms,
+        call.input_tokens,
+        call.output_tokens,
+    )
+    name = "embed" if call.role == "embed" else "chat"
+    return cost_usd([(name, priced)])
+
+
+def _job_cost(roles) -> float | None:
+    amounts = [amount for amount in (_role_cost(call) for call in roles) if amount is not None]
+    if not amounts:
+        return None
+    return sum(amounts)
 
 
 def _stamp(value) -> str:

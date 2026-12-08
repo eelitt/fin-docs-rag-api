@@ -52,13 +52,18 @@ def run_analysis(document: Document, deps, job_id: str, children: list[dict], on
     while passes < 1 + EXTRA_SEARCHES:
         query = _QUERY if stored is None else _gap_query(stored)
         fresh, call = _research(document, deps, query)
+        embed_call = deps.embedder.last_call
         if not fresh and stored is None:
             empty += 1
+            if embed_call is not None:
+                _wrote(deps, job_id, children, "embed", embed_call.prompt_id, embed_call, [], empty)
             if empty == _EMPTY_TRIES:
                 raise DependencyFailure("search")
             deps.sleep(1)
             continue
         passes += 1
+        if embed_call is not None:
+            _wrote(deps, job_id, children, "embed", embed_call.prompt_id, embed_call, [], passes)
         if call is not None:
             noted(deps, job_id, children, "research", call.prompt_id, call, [chunk.id for chunk in fresh], passes)
         if not fresh:
@@ -78,7 +83,7 @@ def run_analysis(document: Document, deps, job_id: str, children: list[dict], on
         stored, rejected = checked_report(data, chunks)
         dropped = dropped + rejected
         deps.jobs.save_scorer(job_id, {"analysis": data, "dropped": dropped})
-        deps.jobs.save_analysis(Analysis(document.id, version, "checked", stored, deps.clock()))
+        deps.jobs.save_analysis(Analysis(document.id, version, "checked", stored, deps.clock(), job_id))
         evidence = _stated_ids(data, stored)
         if not _gaps(stored) or passes == 1 + EXTRA_SEARCHES:
             noted(deps, job_id, children, "check", "", None, evidence, passes)
@@ -243,7 +248,19 @@ def _wrote(deps, job_id, children, role, prompt_id, call, evidence, pass_number)
     latency = 0 if call is None else call.latency_ms
     deps.jobs.save_role(
         job_id,
-        RoleCall(role, prompt_id, tokens, tuple(evidence), "ok", latency, pass_number),
+        RoleCall(
+            role,
+            prompt_id,
+            tokens,
+            tuple(evidence),
+            "ok",
+            latency,
+            pass_number,
+            "" if call is None else call.deployment,
+            "" if call is None else call.model_version,
+            0 if call is None else call.input_tokens,
+            0 if call is None else call.output_tokens,
+        ),
     )
     child = {
         "role": role,

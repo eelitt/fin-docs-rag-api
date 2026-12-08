@@ -71,6 +71,7 @@ function Overview({ overview, onJob, onRun }) {
             <thead>
               <tr>
                 <th>Document</th>
+                <th>Who</th>
                 <th>Error</th>
                 <th>Trace</th>
               </tr>
@@ -83,6 +84,7 @@ function Overview({ overview, onJob, onRun }) {
                       {row.name}
                     </button>
                   </td>
+                  <td>{row.actor}</td>
                   <td className="error">{row.reason}</td>
                   <td>{row.trace_id}</td>
                 </tr>
@@ -139,11 +141,15 @@ function Overview({ overview, onJob, onRun }) {
           <table>
             <thead>
               <tr>
+                <th>Who</th>
+                <th>When</th>
+                <th>Request</th>
                 <th>Reason</th>
                 <th>Latency</th>
                 <th>Tokens</th>
                 <th>Cost</th>
                 <th>Route</th>
+                <th>Retrieved</th>
                 <th>Kept</th>
                 <th>Drop</th>
               </tr>
@@ -151,11 +157,15 @@ function Overview({ overview, onJob, onRun }) {
             <tbody>
               {overview.asks.map((row) => (
                 <tr key={row.id}>
+                  <td>{row.actor}</td>
+                  <td>{row.time}</td>
+                  <td>{row.request_id}</td>
                   <td>{row.reason || "answered"}</td>
                   <td>{row.latency_ms} ms</td>
                   <td>{row.total_tokens}</td>
                   <td>{row.cost_usd}</td>
                   <td>{routeText(row.route)}</td>
+                  <td>{(row.chunk_ids || []).join(", ") || "none"}</td>
                   <td>{(row.kept || []).join(", ") || "none"}</td>
                   <td>{row.draft?.drop || ""}</td>
                 </tr>
@@ -182,7 +192,8 @@ function JobDetail({ job, onBack }) {
       <h2>{job.name}</h2>
       {job.job.status === "failed" && job.job.reason ? <p className="error">{job.job.reason}</p> : null}
       <p className="intro">
-        <StatusText status={job.job.status} /> · {job.job.type} · trace {job.job.trace_id}
+        <StatusText status={job.job.status} /> · {job.actor} · {job.job.type} · trace {job.job.trace_id}
+        {job.cost_usd == null ? "" : ` · cost ${job.cost_usd}`}
       </p>
       <h3>Stages</h3>
       <table>
@@ -212,8 +223,13 @@ function JobDetail({ job, onBack }) {
             <th>Role</th>
             <th>Prompt</th>
             <th>Pass</th>
+            <th>Deployment</th>
+            <th>Model</th>
             <th>Latency</th>
             <th>Tokens</th>
+            <th>In</th>
+            <th>Out</th>
+            <th>Cost</th>
             <th>Evidence</th>
             <th>Status</th>
           </tr>
@@ -224,8 +240,13 @@ function JobDetail({ job, onBack }) {
               <td>{call.role}</td>
               <td>{call.prompt_version}</td>
               <td>{call.pass_number ?? ""}</td>
+              <td>{call.deployment}</td>
+              <td>{call.model_version}</td>
               <td>{call.latency_ms} ms</td>
               <td>{call.tokens}</td>
+              <td>{call.input_tokens}</td>
+              <td>{call.output_tokens}</td>
+              <td>{call.cost_usd ?? ""}</td>
               <td>{call.evidence_ids.join(", ")}</td>
               <td>{call.status}</td>
             </tr>
@@ -397,8 +418,11 @@ function AskChildren({ asks }) {
           <tr>
             <th>Call</th>
             <th>Prompt</th>
+            <th>Deployment</th>
+            <th>Model</th>
             <th>Latency</th>
-            <th>Tokens</th>
+            <th>In</th>
+            <th>Out</th>
           </tr>
         </thead>
         <tbody>
@@ -407,8 +431,11 @@ function AskChildren({ asks }) {
               <tr key={`${row.id}-${index}`}>
                 <td>{child.name}</td>
                 <td>{child.prompt_id}</td>
+                <td>{child.deployment}</td>
+                <td>{child.model_version}</td>
                 <td>{child.latency_ms} ms</td>
-                <td>{child.tokens ?? tokenSum(child)}</td>
+                <td>{child.input_tokens ?? ""}</td>
+                <td>{child.output_tokens ?? ""}</td>
               </tr>
             )),
           )}
@@ -425,6 +452,7 @@ function JobTable({ rows, onJob }) {
       <thead>
         <tr>
           <th>Document</th>
+          <th>Who</th>
           <th>Type</th>
           <th>Status</th>
           <th>Updated</th>
@@ -438,6 +466,7 @@ function JobTable({ rows, onJob }) {
                 {row.name}
               </button>
             </td>
+            <td>{row.actor}</td>
             <td>{row.type}</td>
             <td>
               <StatusText status={row.status} />
@@ -490,12 +519,6 @@ function routeText(route) {
   if (!route) return "";
   const field = route.comparison_field ? ` ${route.comparison_field}` : "";
   return `${route.intent || ""}${field}`;
-}
-
-function tokenSum(child) {
-  const input = child.input_tokens || 0;
-  const output = child.output_tokens || 0;
-  return input + output || "";
 }
 
 function short(value) {

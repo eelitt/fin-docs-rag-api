@@ -58,6 +58,22 @@ def test_emails_list_is_the_email_when_the_email_claim_is_absent(monkeypatch):
     )
 
 
+def test_the_placeholder_user_mail_uses_preferred_username_when_that_contains_an_at(monkeypatch):
+    _patch(monkeypatch)
+    token = _token(email="user.mail", preferred_username="a@example.com")
+    listed = _token(email=None, emails=["user.mail"], preferred_username="c@example.com")
+    missing = _token(email="user.mail", preferred_username="not-an-email")
+    assert entra_sign_in({"Authorization": f"Bearer {token}"}, CLIENT, AUTHORITY) == (
+        "oid-1",
+        "a@example.com",
+    )
+    assert entra_sign_in({"Authorization": f"Bearer {listed}"}, CLIENT, AUTHORITY) == (
+        "oid-1",
+        "c@example.com",
+    )
+    assert entra_sign_in({"Authorization": f"Bearer {missing}"}, CLIENT, AUTHORITY) is None
+
+
 def test_preferred_username_is_not_an_email(monkeypatch):
     _patch(monkeypatch)
     token = _token(email=None, preferred_username="b@example.com")
