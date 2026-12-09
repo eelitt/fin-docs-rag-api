@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from fin_docs_rag.domain.models import REPORT_FIELDS, Chunk
 from fin_docs_rag.domain.scope import scope_allows
+from fin_docs_rag.domain.verify import quote_in_text
 from fin_docs_rag.eval.upload import load_upload_golden, score_two_dates, score_upload
 from fin_docs_rag.eval.upload_live import run_case, run_two_dates
 from fin_docs_rag.ports import ModelCall
@@ -76,7 +77,7 @@ class FixtureChat:
             if question["kind"] != "quote":
                 return {"can_answer": False, "answer": "", "citations": [], "reason": "not_in_corpus"}
             quote = question["quote"]
-            chunk_id = next(item["id"] for item in payload["chunks"] if quote in item["text"])
+            chunk_id = next(item["id"] for item in payload["chunks"] if quote_in_text(quote, item["text"]))
             return {
                 "can_answer": True,
                 "answer": quote,
@@ -106,7 +107,7 @@ def _leaf(field: str, item, payload: dict) -> dict:
     if item is None:
         return {"field": field, "status": "absent", "chunk_id": "", "quote": "", "number": None}
     quote, number = item
-    chunk_id = next((row["id"] for row in payload["chunks"] if quote and quote in row["text"]), "")
+    chunk_id = next((row["id"] for row in payload["chunks"] if quote and quote_in_text(quote, row["text"])), "")
     return {"field": field, "status": "present", "chunk_id": chunk_id, "quote": quote, "number": number}
 
 
@@ -210,7 +211,7 @@ class TwoDateChat:
         if prompt_id == "answer_v2":
             question = next(item for item in self.case["questions"] if item["question"] == payload["question"])
             quote = question["quote"]
-            chunk_id = next(item["id"] for item in payload["chunks"] if quote in item["text"])
+            chunk_id = next(item["id"] for item in payload["chunks"] if quote_in_text(quote, item["text"]))
             return {
                 "can_answer": True,
                 "answer": quote,

@@ -1,10 +1,10 @@
 # Review stages
 
-Updated: 2026-12-08
+Updated: 2026-12-09
 
 One pass over this branch: analyze, simplify, optimize, secure. The stages follow the dependency direction in `07-code-architecture.md`. A file sits in the earliest stage that owns its reason to change. Do the stages in order. Finish the check for one stage before editing the next.
 
-This file is a work plan. It does not change product behavior. Do not push this branch to `main`. Do not edit `docs/HANDOFF.md`. Edit a numbered doc only when a change makes one of its sentences false.
+This file is a work plan. It does not change product behavior. Do not push this branch to `main`. Record the stage result in `docs/HANDOFF.md`. Do not change the Now section unless the running image or the live behavior changes. Edit a numbered doc only when a change makes one of its sentences false.
 
 ## Rules for every stage
 
@@ -18,78 +18,41 @@ This file is a work plan. It does not change product behavior. Do not push this 
 
 ## Stage 1 — Grounding
 
-The contract every later stage cites. Answer citations and upload report cells use the same quote and figure rules, and the PDF parser builds the lines those rules match.
+Done. `domain/verify.py` stays one module. The ask path and the upload report share `quote_in_text` and `_cell`, so splitting the file would split the rule. `calculate.py`, `kid_cost.py`, `isin.py`, `chunking.py`, the cell types, and `parse_pdf.py` each have one job and were left. `quote_in_text` rejects a quote that starts or ends inside a printed figure. `20` is not a quote of `1,20`, and `348` is not a quote of `4 348`. A later whole figure still matches. The 400-character cap, the stress block, and the label repeat are unchanged. The upload fake cites the first chunk where `quote_in_text` passes, because `0 EUR` is also the tail of `9 620 EUR`. The ongoing-cost label regex in `kid_cost.py` is not `_ONGOING_LABEL`. The grammar fails closed, and it was left. A digit run after a dot, such as `2026` in `15.6.2026`, is not a figure, so this check does not see it.
 
 Files: `domain/verify.py`, `domain/calculate.py`, `domain/kid_cost.py`, `domain/isin.py`, `domain/chunking.py`, the cell types in `domain/models.py`, `ingest/parse_pdf.py`.
 
-`domain/verify.py` has two callers: the question path (`grounded_answer`, `quote_failure`) and the upload path (`checked_report`, stress blocks). That is the analyze question. If the file is split, `quote_in_text`, `one_figure_matches`, `_on_row`, and `_stress_blocks` stay one implementation. The rules do not split. `calculate.py`, `kid_cost.py`, `isin.py`, and `chunking.py` already have one job each. Leave them unless the read finds a second job.
-
-Nothing here is worth a speed change. These functions are pure and already the cheap path. `GET /sheet` and `GET /compare` do not call a model. Keep that.
-
-Secure by refusing to weaken the check. A quote may not skip words or figures. A stress amount stays inside its block. A label is not repeated onto a single following figure. Document text stays data: a line in a PDF cannot change these rules. The dropped-fields fix in `e3efde8` stays. Do not re-implement it. Reprocessing `FI0008810866.pdf` is an operations step, not this stage, and the old scorer copy stays.
-
-Check: `tests/domain/`, including `test_a_table_row_repeats_its_label_on_each_figure` and `test_a_stress_amount_can_sit_on_the_lines_under_the_heading`. No Azure.
+Nothing here was worth a speed change. `GET /sheet` and `GET /compare` do not call a model. The quote check was not loosened. A stress amount stays inside its block. A label is not repeated onto a single following figure. Reprocessing `FI0008810866.pdf` was not part of this stage. `tests/domain/` passed, and the unit suite outside `tests/integration/` passed. Do not redo this stage.
 
 ## Stage 2 — Question path
 
-One question is `answer_question` in `pipeline.py`. The steps do not call each other. Token cost and refusal live here.
+Done. `pipeline.py` stays the orchestrator. The phrase lists are the branch conditions: "suitable for me" searches once and then refuses, the sure-advice phrases share the no-search refusal with high-confidence advice, "long report" forces search, and "risk indicator" fills `sri` before the sheet read. Moving them would split each branch from its condition. A policy object was not added. The question-path steps do not call each other. `steps/roles.py` calls `grade`; that stays for stage 3.
 
-Files: `pipeline.py`, `steps/route.py`, `steps/retrieve.py`, `steps/grade.py`, `steps/answer.py`, `steps/extract.py`, `prompts/router_v1.md`, `prompts/grade_v2.md`, `prompts/answer_v2.md`, `prompts/extract_v1.md`, and the ask spans in `trace.py`. `ingest/run.py` writes `sheet.json` through extract and verify. Touch it only if this stage or stage 1 changes the rule that a failed ingest leaves the previous sheet in place.
-
-Analyze whether `pipeline.py` has a second reason to change: call order, versus the phrase lists that force `advice_refused`, fill `sri`, or send "long report" to search. Move the phrase lists only if that split is real after the read. Do not invent a policy object.
-
-Leave these in place. They are specified:
-
-- "Suitable for me" searches once, then Python returns `advice_refused` with no body.
-- "Good investment", "should I buy", "pitäisikö minun ostaa", and "split my savings" refuse with no search.
-- A non-empty `instrument_ids` list is the only hard ISIN filter. A fund name is added to the query and is not a filter.
-- Hybrid search is top 8. Grade keeps at most 4. An ongoing-cost question may run a second hybrid on the same vector. Do not remove that second call as waste, and do not add a ranker.
-
-The question is not stored on the trace. `route`, `kept`, and `draft` stay off the public response. Advice refusal stays in Python, not only in the router.
-
-Check: `tests/pipeline/` and `tests/steps/` for route, retrieve, grade, answer, and extract. If a prompt file changes, stop. The live shelf run cannot be stored until the missing secret in `docs/before-main.md` is handled, and that is not this stage.
+Left in place. "Suitable for me" searches once, then Python returns `advice_refused` with no body. "Good investment", "should I buy", "pitäisikö minun ostaa", and "split my savings" refuse with no search. A non-empty `instrument_ids` list is the only hard ISIN filter. A fund name is added to the query and is not a filter. Hybrid search is top 8. Grade keeps at most 4. An ongoing-cost question may run a second hybrid on the same vector. The question is not on the trace. `route`, `kept`, and `draft` stay on the scorer copy and off the public response. Advice refusal stays in Python, not only in the router. No prompt file changed. Nothing here was worth a speed change. `tests/pipeline/` and the route, retrieve, grade, prompt, and extract step tests passed. Do not redo this stage.
 
 ## Stage 3 — Upload job
 
-The worker state machine and the research loop. A stage skip, a second analysis, and the board's stage names are one story.
+Done. `run_document` stays the upload orchestrator, and its stage closures stay in that function. The research loop stays in `steps/roles.py`. It calls `grade` with the research query, no instrument ids, and keeps at most four chunks. The code map says a step does not call the next step. That call stays: the kept chunks are the input of the same pass. The assistant is not a step inside `run_document`. `adapters/service_bus.py` stays send, renew, receive, complete, and abandon.
 
-Files: `worker.py`, `worker_process.py`, `steps/roles.py`, `domain/jobs.py`, `domain/board.py`, `prompts/analysis_v1.md`, `prompts/check_v1.md`, `prompts/report_v1.md`. `adapters/service_bus.py` stays a port: send, renew, receive, complete, abandon. It does not choose the next stage.
+A finished stage is skipped, so a retry stays on the failed stage. A second analysis drops stage rows named research, analysis, check, and report. Research and check are role names inside the analysis stage, so those two deletes match nothing. The rows that go are analysis and report. Intake, parse, extraction assist, and index stay finished, so the card does not walk back through Extraction or Preparation and indexing. The queued document stage is `analysis`, and the board maps that name to Analysis. A failed or queued card uses the stage name. A running card uses the status written with that stage: extracting, indexing, analysing, generating_report.
 
-`steps/roles.py` calls `steps/grade.py`. The code map says a step does not call the next step. Record that. Do not merge this loop into `pipeline.py`. The assistant is not a step inside `run_document`.
+Left in place. At most two extra searches after the first pass. One `analysis_v1` call per pass. Three empty searches before a stored analysis raise `DependencyFailure`. A later empty search ends the loop. A pass that already has no gaps does not call `check_v1`, and the last pass does not call it either. Research searches `document_scope` for that document only. Claim stays one conditional update. A second delivery does not start an owned job. A deleted document stops the worker. A dead delivery, or a delivery count of at least 9, fails the job and does not run it. The queue max delivery count is 10. The lock is renewed while a stage runs. The HTTP request enqueues the job and does not run the worker. `save_scorer` keeps the model analysis next to the dropped claims. Who may read that copy is stage 4.
 
-`run_document` keeps its stage closures in one function. Split a stage function out only when it can be tested without the claim loop. Do not add a workflow engine.
+Files: `worker.py`, `worker_process.py`, `steps/roles.py`, `domain/jobs.py`, `domain/board.py`, `prompts/analysis_v1.md`, `prompts/check_v1.md`, `prompts/report_v1.md`.
 
-Caps that stay: at most two extra searches after the first pass (`EXTRA_SEARCHES`), one `analysis_v1` call per pass, three empty-search tries then `DependencyFailure`, a second analysis starts at research and does not clear the index stage. A pass that already has no gaps must not call `check_v1`. Confirm that and leave it. Do not raise the search cap.
-
-Research searches `document_scope` for that document only. Confirm it and do not widen it. Claim stays one conditional update. A second delivery does not start an owned job. A deleted document stops the worker. A dead letter fails the job. The lock is renewed while a stage runs. The HTTP request does not run the worker.
-
-`save_scorer` stores the model analysis next to the dropped claims. That copy is for the eval page. Do not delete it here. Who may read it is stage 4.
-
-Check: `tests/jobs/` and `tests/steps/test_roles.py`.
+No prompt file changed. Nothing here was worth a speed change. `tests/jobs/` and `tests/steps/test_roles.py` passed. Do not redo this stage.
 
 ## Stage 4 — Trust boundary
 
-A request is safe only when the route check, the owner row, and the search filter agree. Review them together.
+Done. `http/app.py` registers the routes. The page, the ask check, the upload, the board, and the eval gate each have their own module. The signed-in user check is `http/sign_in.py` because every private route uses it. A helper used once stayed in its route module. `eval_view.py` still does not decide who is admin. `ADMIN_SUBJECT` stays the fixed oid in `domain/records.py`.
 
-Files: `http/app.py`, `http/eval_view.py`, `adapters/entra.py`, `adapters/postgres.py`, `adapters/migration.sql`, the filter builders in `adapters/search.py`, `domain/scope.py`, `role_of` and `document_for_caller` in `domain/records.py`, `ingest/upload_pdf.py`, `composition.py`, `config.py`.
+The route check, the owner row, and the search filter agree on a live ask. No scope searches `owner_id eq 'public'`. A scope requires the signed-in subject, and that subject is the Entra `oid` copied onto the envelope. A `document` scope also requires a row that subject owns and that is not on the shelf. The filter then names that oid, and for `document` that document id. A chunk with no `owner_id` matches nothing. The scorer copy is read only by `GET /eval/jobs/{id}` after the admin gate. A missing user is 401 and a basic user is 403.
 
-`http/app.py` is one function that serves the page, checks `/ask`, accepts uploads, reads the board, and gates eval. Those are separate reasons to change. After the read, split along those reasons if each new module still has one job. Do not split a helper that is used once. SQL in `postgres.py` is already parameterized. Do not rewrite it. The migration runs when the connection opens. Do not add a pool without a measurement from this process.
+Owner ids that reach `_owner_filter` are that oid, from the ask route or from the document row the upload wrote. Upload document ids are UUIDs minted here, and a document scope reaches the filter only when the row matches. Shelf document ids also reach `_query_filter`, as `doc_ids` on the ongoing-cost follow-up: the manifest ids, including `report-2026-q3`. They are not request fields. `_safe_id` still rejects an empty id and an id that contains a comma or an apostrophe, and an ISIN filter still requires `is_isin`. The quoting stays.
 
-Search filters reject an empty id and an id that contains a comma or an apostrophe, and an ISIN filter requires `is_isin`. Owner ids that reach the filter are Entra `oid` values, and upload document ids are UUIDs minted here. Confirm no other id can reach `_owner_filter` or `_query_filter`. If that holds, leave the quoting.
+Left in place. The rate limit is 20 accepted `/ask` calls per 10 minutes in this process. It resets when the process stops. It is not shared across replicas. It is not the spend cap. When `ENTRA_CLIENT_ID` or `ENTRA_AUTHORITY` is unset, sign-in returns no user and does not read `x-subject`. The API stores no password and no session. The Authorization header is not logged. An upload larger than 15 MB is refused before the parser runs. A non-PDF, a password-protected file, a corrupt file, and a 21st kept document are refused before a document row and before a job row. A shelf delete is refused. `GET /sheet`, `GET /compare`, and `POST /ask` with no `scope` stay open. SQL in `postgres.py` stays parameterized. The migration still runs when the connection opens. No pool. `composition.py` does not pass `remove_chunks` or `remove_report`. The website identity is a search reader, and the worker is the principal that can write the index, so the request cannot remove chunks. After delete the PDF is gone, the row is `deleted`, and an owned-scope ask can still retrieve that document's chunks. Closing that means a worker delete or a search writer on the website. That choice was not made.
 
-Leave these. They are specified:
-
-- The rate limit is 20 accepted `/ask` calls per 10 minutes in this process. It resets when the process stops. It is not shared across replicas. It is not the spend cap.
-- When `ENTRA_CLIENT_ID` or `ENTRA_AUTHORITY` is unset, sign-in returns no user and does not read `x-subject`.
-- The API stores no password and no session. The Authorization header is not logged.
-- An upload larger than 15 MB is refused before the parser runs. A non-PDF, a password-protected file, a corrupt file, and a 21st kept document are refused before a document row and before a job row.
-- A shelf delete is refused. `GET /sheet`, `GET /compare`, and `POST /ask` with no `scope` stay open.
-- Eval routes require the admin subject. A missing user is 401. A basic user is 403.
-- A chunk with no `owner_id` matches nothing.
-
-Open, do not decide: `ADMIN_SUBJECT` in `domain/records.py` is the fixed oid `ecec6852-0b39-4626-81ec-eaa7e89d8e72`. Moving it to configuration changes who is admin and makes a sentence in `07-code-architecture.md` false. Leave it unless the human says to move it.
-
-Check: `tests/http/`, `tests/adapters/test_entra.py`, `tests/adapters/test_search.py`, `tests/domain/test_search_scope.py`. `tests/integration/test_claim.py` only when the search key is already in the environment.
+Nothing here was worth a speed change. No prompt file changed. `tests/http/`, `tests/adapters/test_entra.py`, `tests/adapters/test_search.py`, and `tests/domain/test_search_scope.py` passed. The unit suite outside `tests/integration/` passed. The search key was not in the environment, so `tests/integration/test_claim.py` was not run. Do not redo this stage.
 
 ## Stage 5 — Demo UI
 

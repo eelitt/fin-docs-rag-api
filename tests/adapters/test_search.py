@@ -1,3 +1,5 @@
+import pytest
+
 from fin_docs_rag.adapters.search import _index, _query_filter, search_document
 from fin_docs_rag.domain.models import Chunk
 from fin_docs_rag.domain.scope import document_scope, owned_and_public_scope, owned_scope, shelf_scope
@@ -30,3 +32,18 @@ def test_search_document_key_is_the_document_id_and_the_chunk_index():
     assert body["chunk_key"] == "doc-a_2"
     assert body["id"] == "doc-a:costs:1:0"
     assert body["owner_id"] == "user-a"
+
+
+def test_a_shelf_id_is_quoted_and_a_comma_or_an_apostrophe_is_rejected():
+    quoted = _query_filter(None, ["report-2026-q3", "FI0008804729"], shelf_scope())
+    assert quoted == "search.in(doc_id, 'report-2026-q3,FI0008804729', ',') and owner_id eq 'public'"
+    with pytest.raises(ValueError):
+        _query_filter(["NOPE"], None, None)
+    for bad in ("", "o'brien", "a,b"):
+        with pytest.raises(ValueError):
+            _query_filter(None, [bad], None)
+    for bad in ("o'brien", "a,b"):
+        with pytest.raises(ValueError):
+            _query_filter(None, None, owned_scope(bad))
+        with pytest.raises(ValueError):
+            _query_filter(None, None, document_scope("user-a", bad))

@@ -47,6 +47,24 @@ def _claims() -> list[dict]:
     ]
 
 
+def test_a_quote_cannot_slice_a_printed_figure():
+    assert not quote_in_text("20", "1,20 %")
+    assert not quote_in_text("348", "4 348 euroa")
+    assert not quote_in_text("3,76", "-3,76 %")
+    assert quote_in_text("1,20 %", "kulu 1,20 %")
+    assert quote_in_text("2", "määritetty 2. 5 vuotta.")
+    assert quote_in_text("4 348 euroa", "Stressi 4 348 euroa")
+    assert quote_in_text("20", "20 euroa ja 1,20 %")
+    assert quote_in_text("\u20103,76 %", "tuotto \u20103,76 %")
+    chunk = Chunk("d:costs:1:0", "d", "costs", 1, 0, "Hallinnolliset maksut 1,20 %.", title="Kid")
+    sliced = _cell(
+        _claim("ongoing_charge", "present", "20", 20) | {"chunk_id": chunk.id},
+        {chunk.id: chunk},
+    )
+    assert sliced.state == "not_extracted"
+    assert quote_failure("The cost is 20.", [(chunk.id, "20")], {chunk.id: chunk}) == "quote not in the chunk"
+
+
 def test_quote_check_folds_case_and_whitespace_and_caps_length():
     assert quote_in_text("HALLINNOLLISET", "hallinnolliset maksut")
     assert quote_in_text("0,30\n%", "cost  0,30 % here")

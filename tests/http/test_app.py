@@ -220,14 +220,14 @@ def test_a_dependency_failure_writes_one_json_line(caplog):
         raise DependencyFailure("search")
 
     app, _calls = _client(ask=ask, write_trace=lambda _trace: None)
-    with caplog.at_level(logging.INFO, logger="fin_docs_rag.http.app"):
+    with caplog.at_level(logging.INFO, logger="fin_docs_rag.http.ask"):
         with TestClient(app) as client:
             response = client.post("/ask", json={"question": question, "request_id": request_id})
     assert response.status_code == 503
     lines = [
         json.loads(record.getMessage())
         for record in caplog.records
-        if record.name == "fin_docs_rag.http.app" and record.getMessage().startswith("{")
+        if record.name == "fin_docs_rag.http.ask" and record.getMessage().startswith("{")
     ]
     assert lines == [{"request_id": request_id, "kind": "search", "status": "unavailable"}]
     assert question not in caplog.text

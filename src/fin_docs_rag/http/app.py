@@ -1,23 +1,23 @@
 import json
 import logging
 import time
-import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse
 
-from fin_docs_rag.domain.board import document_view
 from fin_docs_rag.domain.calculate import ongoing_comparison
 from fin_docs_rag.domain.isin import is_isin
 from fin_docs_rag.domain.models import Answer, RequestEnvelope
-from fin_docs_rag.domain.records import Document, User, mark_deleted, resolve_user, role_of
-from fin_docs_rag.http.eval_view import job_detail, overview, run_view
-from fin_docs_rag.ingest.upload_pdf import MAX_PDF_BYTES
+from fin_docs_rag.domain.records import User, role_of
+from fin_docs_rag.http.ask import record_failure, register_ask
+from fin_docs_rag.http.board import register_board
+from fin_docs_rag.http.eval_gate import register_eval
+from fin_docs_rag.http.page import built_page, register_page
+from fin_docs_rag.http.sign_in import signed_in_user, unauthorized
+from fin_docs_rag.http.upload import register_upload
 from fin_docs_rag.ports import (
     BlobStore,
     DependencyFailure,
@@ -27,25 +27,9 @@ from fin_docs_rag.ports import (
     JobStore,
     UserStore,
 )
-from fin_docs_rag.worker import enqueue_analysis, enqueue_upload
 
-_FIELDS = {"request_id", "caller", "instrument_ids", "question", "scope", "document_id"}
-_SCOPES = {"document", "owned", "owned_and_public"}
-_PRIVATE_TRACE = {"route", "kept", "draft"}
-_LIMIT = 20
-_WINDOW_S = 600
-_UPLOAD_LIMIT = 20
-_FORM_OVERHEAD = 64 * 1024
-_DEPENDENCY_KINDS = frozenset({"search", "timeout", "schema", "unavailable"})
 logger = logging.getLogger(__name__)
 _AUTO = object()
-_PAGE = """<!doctype html>
-<meta charset="utf-8">
-<title>fin-docs-rag</title>
-<p>Research aid over public fund documents. Not investment advice, and not a product of any bank or fund company.</p>
-<p>Upload a public or synthetic PDF.</p>
-<p>The fact sheet page is not here yet.</p>
-"""
 
 
 def create_app(
@@ -72,24 +56,12 @@ def create_app(
 ) -> FastAPI:
     record = write_trace or _log_trace
     app = FastAPI()
-    accepted: list[float] = []
-    page = _built_page() if static_dir is _AUTO else static_dir
+    tick = clock or _clock
+    page = built_page() if static_dir is _AUTO else static_dir
+    register_page(app, page if isinstance(page, Path) else None)
 
-    if isinstance(page, Path) and (page / "index.html").is_file():
-        index = page / "index.html"
-
-        @app.get("/")
-        def home() -> FileResponse:
-            return FileResponse(index)
-
-        assets = page / "assets"
-        if assets.is_dir():
-            app.mount("/assets", StaticFiles(directory=assets), name="assets")
-    else:
-
-        @app.get("/")
-        def home() -> HTMLResponse:
-            return HTMLResponse(_PAGE)
+    def signed_in(request: Request) -> User | None:
+        return signed_in_user(request, sign_in, users, tick)
 
     @app.get("/sign-in/config")
     def sign_in_config():
@@ -101,7 +73,7 @@ def create_app(
     def me(request: Request):
         user = signed_in(request)
         if user is None:
-            return _unauthorized()
+            return unauthorized()
         return {"email": user.email, "role": role_of(user.subject)}
 
     @app.get("/health")
@@ -122,7 +94,7 @@ def create_app(
         try:
             return read_sheet()
         except DependencyFailure as error:
-            _record(record, error)
+            record_failure(record, error)
             return JSONResponse(status_code=503, content={"error": "unavailable"})
 
     @app.get("/compare")
@@ -133,381 +105,51 @@ def create_app(
             document = read_sheet()
             return ongoing_comparison(document, isin_a, isin_b)
         except DependencyFailure as error:
-            _record(record, error)
+            record_failure(record, error)
             return JSONResponse(status_code=503, content={"error": "unavailable"})
 
-    @app.post("/ask")
-    async def ask_route(request: Request):
-        body = await _body(request)
-        failure = _reject(body)
-        if failure is not None:
-            status, code = failure
-            return JSONResponse(status_code=status, content={"error": code})
-        owner = None
-        if "scope" in body:
-            user = signed_in(request)
-            if user is None:
-                return _unauthorized()
-            if body["scope"] == "document" and not _caller_owns(documents, body["document_id"], user.subject):
-                return JSONResponse(status_code=404, content={"error": "not_found"})
-            owner = user.subject
-        if not _allow(accepted, now):
-            return JSONResponse(status_code=429, content={"error": "rate_limited"})
-        envelope = _envelope(body, owner)
-        try:
-            answer = ask(envelope)
-        except DependencyFailure as error:
-            _record(record, error)
-            _keep_ask(eval_log, error.trace, clock or _clock, envelope)
-            _dependency_line(envelope.request_id, error)
-            return JSONResponse(
-                status_code=503,
-                content={"error": "unavailable", "request_id": envelope.request_id},
-            )
-        public = _public_trace(answer.trace)
-        record(public)
-        _keep_ask(eval_log, answer.trace, clock or _clock, envelope)
-        body = answer.to_dict()
-        body["trace"] = public
-        return body
-
-    def signed_in(request: Request) -> User | None:
-        return _signed_in(request, sign_in, users, clock or _clock)
-
-    def _admin(request: Request):
-        user = signed_in(request)
-        if user is None:
-            return _unauthorized()
-        if role_of(user.subject) != "admin":
-            return JSONResponse(status_code=403, content={"error": "forbidden"})
-        return None
-
-    @app.post("/upload")
-    async def upload(request: Request):
-        user = signed_in(request)
-        if user is None:
-            return _unauthorized()
-        if check_pdf is None or uploads is None or documents is None:
-            return JSONResponse(status_code=503, content={"error": "unavailable"})
-        if _kept_uploads(documents, user.subject) >= _UPLOAD_LIMIT:
-            return JSONResponse(status_code=400, content={"error": "too_many"})
-        part = await _upload_part(request)
-        if part == "too_large":
-            return JSONResponse(status_code=400, content={"error": "too_large"})
-        if part is None:
-            return JSONResponse(status_code=400, content={"error": "not_pdf"})
-        data, name = part
-        error = check_pdf(data)
-        if error is not None:
-            return JSONResponse(status_code=400, content={"error": error})
-        document_id = str(uuid.uuid4())
-        created = (clock or _clock)()
-        document = Document(
-            id=document_id,
-            owner=user.subject,
-            name=name,
-            blob_location=f"{document_id}.pdf",
-            type="pdf",
-            size=len(data),
-            predefined=False,
-            status="uploaded",
-            stage="uploaded",
-            created=created,
-            updated=created,
-        )
-        uploads.put(document.blob_location, data)
-        documents.add(document)
-        if jobs is not None and queue is not None:
-            document = enqueue_upload(
-                document,
-                jobs,
-                queue,
-                documents,
-                created,
-                record,
-                str(uuid.uuid4()),
-                str(uuid.uuid4()),
-            )
-        return {"id": document.id, "status": document.status, "name": document.name}
-
-    @app.get("/board")
-    def board(request: Request):
-        user = signed_in(request)
-        if user is None:
-            return _unauthorized()
-        rows = [] if documents is None else documents.owned(user.subject)
-        visible = [row for row in rows if row.status != "deleted"]
-        return {"documents": [_view(row) for row in visible]}
-
-    @app.get("/eval/overview")
-    def eval_overview(request: Request):
-        refused = _admin(request)
-        if refused is not None:
-            return refused
-        return overview(documents, jobs, eval_log, users)
-
-    @app.get("/eval/jobs/{job_id}")
-    def eval_job(job_id: str, request: Request):
-        refused = _admin(request)
-        if refused is not None:
-            return refused
-        if jobs is None:
-            return JSONResponse(status_code=404, content={"error": "not_found"})
-        job = jobs.get(job_id)
-        if job is None:
-            return JSONResponse(status_code=404, content={"error": "not_found"})
-        return job_detail(job, documents, jobs, users)
-
-    @app.get("/eval/runs/{run_id}")
-    def eval_run(run_id: int, request: Request):
-        refused = _admin(request)
-        if refused is not None:
-            return refused
-        found = None if eval_log is None else eval_log.run(run_id)
-        if found is None:
-            return JSONResponse(status_code=404, content={"error": "not_found"})
-        return run_view(found)
-
-    @app.get("/documents/{document_id}")
-    def read_document(document_id: str, request: Request):
-        user = signed_in(request)
-        found = _visible_document(documents, document_id, user)
-        if found is not None:
-            return _view(found)
-        if user is None:
-            return _unauthorized()
-        return JSONResponse(status_code=404, content={"error": "not_found"})
-
-    @app.post("/documents/{document_id}/retry")
-    def retry_document(document_id: str, request: Request):
-        user = signed_in(request)
-        if user is None:
-            return _unauthorized()
-        found = _owned_upload(documents, document_id, user)
-        if found is None:
-            return _missing_or_forbidden(documents, document_id)
-        if jobs is None or queue is None:
-            return JSONResponse(status_code=503, content={"error": "unavailable"})
-        failed = [job for job in jobs.for_document(found.id) if job.status == "failed"]
-        if found.status != "failed" or not failed:
-            return JSONResponse(status_code=409, content={"error": "not_failed"})
-        job = max(failed, key=lambda item: item.updated)
-        now = (clock or _clock)()
-        try:
-            queue.send(job.id)
-        except Exception:
-            return _view(found)
-        if jobs.queue_if_unclaimed(job.id, now) is None:
-            current = documents.load(found.id)
-            return _view(current or found)
-        updated = replace(found, status="queued", updated=now)
-        documents.add(updated)
-        return _view(updated)
-
-    @app.post("/documents/{document_id}/analysis")
-    def analyse_again(document_id: str, request: Request):
-        user = signed_in(request)
-        if user is None:
-            return _unauthorized()
-        found = _owned_upload(documents, document_id, user)
-        if found is None:
-            return _missing_or_forbidden(documents, document_id)
-        if found.status != "completed":
-            return JSONResponse(status_code=409, content={"error": "not_complete"})
-        if jobs is None or queue is None:
-            return JSONResponse(status_code=503, content={"error": "unavailable"})
-        now = (clock or _clock)()
-        updated = enqueue_analysis(
-            found,
-            jobs,
-            queue,
-            documents,
-            now,
-            record,
-            str(uuid.uuid4()),
-            str(uuid.uuid4()),
-        )
-        return _view(updated)
-
-    @app.delete("/documents/{document_id}")
-    def delete_document(document_id: str, request: Request):
-        user = signed_in(request)
-        if user is None:
-            return _unauthorized()
-        found = _visible_document(documents, document_id, user)
-        if found is None:
-            return JSONResponse(status_code=404, content={"error": "not_found"})
-        marked = mark_deleted(found, (clock or _clock)())
-        if marked is None or documents is None:
-            return JSONResponse(status_code=403, content={"error": "forbidden"})
-        documents.add(marked)
-        if uploads is not None:
-            uploads.delete(found.blob_location)
-        (remove_chunks or _skip)(found.id)
-        (remove_report or _skip)(found.id)
-        return {"id": found.id, "status": "deleted"}
-
-    def _view(document: Document) -> dict:
-        job_rows = [] if jobs is None else jobs.for_document(document.id)
-        stage_rows = [] if jobs is None else jobs.stages(document.id)
-        return document_view(document, job_rows, stage_rows, _fields(document.id), _stored_report(document.id))
-
-    def _fields(document_id: str) -> dict | None:
-        if jobs is None:
-            return None
-        rows = jobs.analyses(document_id)
-        if not rows:
-            return None
-        return max(rows, key=lambda row: row.version).structured_result
-
-    def _stored_report(document_id: str) -> dict | None:
-        if jobs is None or uploads is None:
-            return None
-        rows = jobs.reports(document_id)
-        if not rows:
-            return None
-        latest = max(rows, key=lambda row: row.version)
-        try:
-            data = json.loads(uploads.get(latest.blob_location))
-        except (KeyError, json.JSONDecodeError):
-            return None
-        if not isinstance(data, dict):
-            return None
-        return data
-
-    return app
-
-
-async def _body(request: Request):
-    try:
-        return await request.json()
-    except Exception:
-        return None
-
-
-def _reject(body) -> tuple[int, str] | None:
-    if not isinstance(body, dict) or any(key not in _FIELDS for key in body):
-        return 400, "unknown_field"
-    if "question" in body and not isinstance(body["question"], str):
-        return 400, "unknown_field"
-    if "request_id" in body and not isinstance(body["request_id"], str):
-        return 400, "unknown_field"
-    if "caller" in body and not isinstance(body["caller"], str):
-        return 400, "unknown_field"
-    if "instrument_ids" in body and not _string_list(body["instrument_ids"]):
-        return 400, "unknown_field"
-    if "question" not in body or not body["question"].strip():
-        return 400, "empty_question"
-    if len(body["question"].strip()) > 1000:
-        return 400, "question_too_long"
-    if "request_id" in body and not _uuid(body["request_id"]):
-        return 400, "invalid_request_id"
-    if "instrument_ids" in body and not _isins(body["instrument_ids"]):
-        return 400, "invalid_instrument_id"
-    if "caller" in body and body["caller"] != "demo":
-        return 401, "unauthorized"
-    if "scope" in body and not isinstance(body["scope"], str):
-        return 400, "unknown_field"
-    if "document_id" in body and not isinstance(body["document_id"], str):
-        return 400, "unknown_field"
-    if _bad_scope(body):
-        return 400, "invalid_scope"
-    return None
-
-
-def _string_list(value) -> bool:
-    return isinstance(value, list) and all(isinstance(item, str) for item in value)
-
-
-def _uuid(value: str) -> bool:
-    try:
-        uuid.UUID(value)
-    except ValueError:
-        return False
-    return True
-
-
-def _isins(values: list[str]) -> bool:
-    return len(values) <= 20 and len(values) == len(set(values)) and all(is_isin(item) for item in values)
-
-
-def _allow(accepted: list[float], now: Callable[[], float]) -> bool:
-    current = now()
-    accepted[:] = [stamp for stamp in accepted if current - stamp < _WINDOW_S]
-    if len(accepted) >= _LIMIT:
-        return False
-    accepted.append(current)
-    return True
-
-
-def _bad_scope(body: dict) -> bool:
-    scope = body.get("scope")
-    document_id = body.get("document_id")
-    if scope is None and document_id is None:
-        return False
-    if scope not in _SCOPES:
-        return True
-    if scope == "document":
-        return not isinstance(document_id, str) or not _safe_document_id(document_id)
-    return document_id is not None
-
-
-def _safe_document_id(value: str) -> bool:
-    return bool(value) and "," not in value and "'" not in value
-
-
-def _caller_owns(documents: DocumentStore | None, document_id: str, caller_id: str) -> bool:
-    if documents is None:
-        return False
-    found = documents.get(document_id, caller_id)
-    return found is not None and not found.predefined and found.owner == caller_id
-
-
-def _envelope(body: dict, owner_id: str | None = None) -> RequestEnvelope:
-    question = body["question"].strip()
-    request_id = str(uuid.UUID(body["request_id"])) if "request_id" in body else str(uuid.uuid4())
-    caller = body.get("caller", "demo")
-    instrument_ids = tuple(body.get("instrument_ids", ()))
-    scope = body.get("scope")
-    document_id = body.get("document_id") if scope == "document" else None
-    return RequestEnvelope(request_id, caller, instrument_ids, question, scope, owner_id, document_id)
-
-
-def _public_trace(trace: dict) -> dict:
-    return {key: value for key, value in trace.items() if key not in _PRIVATE_TRACE}
-
-
-def _keep_ask(eval_log: EvalLog | None, trace: dict | None, clock: Callable[[], datetime], envelope) -> None:
-    if eval_log is None or trace is None:
-        return
-    stored = {key: value for key, value in trace.items() if key != "question"}
-    stored["actor"] = envelope.owner_id or "public"
-    eval_log.add_ask(stored, clock())
-
-
-def _record(write_trace: Callable[[dict], None], error: DependencyFailure) -> None:
-    if error.trace is not None:
-        write_trace(_public_trace(error.trace))
-
-
-def _dependency_line(request_id: str, error: DependencyFailure) -> None:
-    kind = str(error)
-    if kind not in _DEPENDENCY_KINDS:
-        kind = "unavailable"
-    logger.info(
-        "%s",
-        json.dumps(
-            {"request_id": request_id, "kind": kind, "status": "unavailable"},
-            ensure_ascii=False,
-        ),
+    register_ask(
+        app,
+        ask=ask,
+        now=now,
+        signed_in=signed_in,
+        documents=documents,
+        clock=tick,
+        record=record,
+        eval_log=eval_log,
     )
-
-
-def _built_page() -> Path | None:
-    page = Path(__file__).resolve().parents[3] / "frontend" / "dist"
-    if (page / "index.html").is_file():
-        return page
-    return None
+    register_upload(
+        app,
+        signed_in=signed_in,
+        documents=documents,
+        uploads=uploads,
+        check_pdf=check_pdf,
+        jobs=jobs,
+        queue=queue,
+        clock=tick,
+        record=record,
+    )
+    register_board(
+        app,
+        signed_in=signed_in,
+        documents=documents,
+        jobs=jobs,
+        uploads=uploads,
+        queue=queue,
+        clock=tick,
+        record=record,
+        remove_chunks=remove_chunks,
+        remove_report=remove_report,
+    )
+    register_eval(
+        app,
+        signed_in=signed_in,
+        documents=documents,
+        jobs=jobs,
+        eval_log=eval_log,
+        users=users,
+    )
+    return app
 
 
 def _log_trace(trace: dict) -> None:
@@ -516,103 +158,3 @@ def _log_trace(trace: dict) -> None:
 
 def _clock() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def _unauthorized() -> JSONResponse:
-    return JSONResponse(status_code=401, content={"error": "unauthorized"})
-
-
-def _signed_in(
-    request: Request,
-    sign_in: Callable[[Mapping[str, str]], tuple[str, str] | None] | None,
-    users: UserStore | None,
-    clock: Callable[[], datetime],
-) -> User | None:
-    if sign_in is None or users is None:
-        return None
-    pair = sign_in(request.headers)
-    if pair is None:
-        return None
-    subject, email = pair
-    if subject is None or subject == "":
-        return None
-    existing = users.get(subject)
-    user = resolve_user(existing, subject, email, clock())
-    if user is None:
-        return None
-    if existing is None:
-        users.add(user)
-    elif existing.email.casefold() == "user.mail" and "@" in email:
-        user = replace(existing, email=email)
-        users.add(user)
-    elif email and email.casefold() != user.email.casefold():
-        user = replace(user, email=email)
-    return user
-
-
-def _visible_document(
-    documents: DocumentStore | None,
-    document_id: str,
-    user: User | None,
-) -> Document | None:
-    if documents is None:
-        return None
-    return documents.get(document_id, None if user is None else user.subject)
-
-
-def _owned_upload(
-    documents: DocumentStore | None,
-    document_id: str,
-    user: User,
-) -> Document | None:
-    found = _visible_document(documents, document_id, user)
-    if found is None or found.predefined or found.owner == "":
-        return None
-    return found
-
-
-def _missing_or_forbidden(documents: DocumentStore | None, document_id: str) -> JSONResponse:
-    if documents is not None and documents.load(document_id) is not None:
-        return JSONResponse(status_code=403, content={"error": "forbidden"})
-    return JSONResponse(status_code=404, content={"error": "not_found"})
-
-
-def _skip(_document_id: str) -> None:
-    return None
-
-
-def _kept_uploads(documents: DocumentStore, subject: str) -> int:
-    return sum(1 for document in documents.owned(subject) if document.status != "deleted")
-
-
-async def _upload_part(request: Request) -> tuple[bytes, str] | None | str:
-    length = request.headers.get("content-length")
-    if length is not None:
-        try:
-            declared = int(length)
-        except ValueError:
-            return None
-        if declared > MAX_PDF_BYTES + _FORM_OVERHEAD:
-            return "too_large"
-    try:
-        form = await request.form(max_files=1, max_fields=1, max_part_size=MAX_PDF_BYTES)
-    except Exception as error:
-        detail = getattr(error, "detail", "")
-        if isinstance(detail, str) and "maximum size" in detail.casefold():
-            return "too_large"
-        return None
-    file = form.get("file")
-    read = getattr(file, "read", None)
-    if read is None:
-        return None
-    data = await read()
-    if not isinstance(data, bytes):
-        return None
-    return data, _file_name(getattr(file, "filename", None))
-
-
-def _file_name(filename: str | None) -> str:
-    name = Path(filename or "").name
-    if name in {"", ".", ".."}:
-        return "document.pdf"
-    return name

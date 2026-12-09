@@ -6,7 +6,8 @@ from fastapi.testclient import TestClient
 
 from fin_docs_rag.domain.models import Answer
 from fin_docs_rag.domain.records import Document, User, document_for_caller
-from fin_docs_rag.http.app import _FORM_OVERHEAD, _upload_part, create_app
+from fin_docs_rag.http.app import create_app
+from fin_docs_rag.http.upload import _FORM_OVERHEAD, _upload_part
 from fin_docs_rag.ingest.upload_pdf import MAX_PDF_BYTES, upload_error
 
 WHEN = datetime(2026, 12, 1, tzinfo=timezone.utc)

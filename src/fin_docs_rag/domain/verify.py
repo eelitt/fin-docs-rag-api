@@ -56,7 +56,24 @@ def quote_in_text(quote: str, text: str) -> bool:
     folded = collapse(quote).casefold()
     if not folded or len(folded) > _QUOTE_CAP:
         return False
-    return folded in collapse(text).casefold()
+    haystack = collapse(text).casefold()
+    start = 0
+    while True:
+        at = haystack.find(folded, start)
+        if at < 0:
+            return False
+        if not _cuts_figure(haystack, at, at + len(folded)):
+            return True
+        start = at + 1
+
+
+def _cuts_figure(text: str, start: int, end: int) -> bool:
+    for match in _FIGURE.finditer(text):
+        if match.end() <= start or match.start() >= end:
+            continue
+        if match.start() < start or match.end() > end:
+            return True
+    return False
 
 
 def one_figure_matches(quote: str, number: float) -> bool:
@@ -93,7 +110,7 @@ def quote_failure(answer: str, citations: list[tuple[str, str]], chunks: dict[st
         if len(folded) > _QUOTE_CAP:
             return "quote longer than 400"
         chunk = chunks.get(chunk_id)
-        if chunk is None or not folded or folded.casefold() not in collapse(chunk.text).casefold():
+        if chunk is None or not quote_in_text(quote, chunk.text):
             return "quote not in the chunk"
     return "figure not in the quote"
 
