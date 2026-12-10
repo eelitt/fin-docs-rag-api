@@ -7,7 +7,7 @@ This project demonstrates the design, development and deployment of a cloud-base
 
 It combines Retrieval-Augmented Generation (RAG), hybrid search, LLM orchestration and deterministic financial data extraction to deliver traceable, evidence-based answers over Finnish investment fund documentation.
 
-The public fund board stays open with no account. A signed-in person can upload a public or synthetic PDF. A second container app processes that file, and the page shows it moving through the pipeline.
+The public fund board is accessible without an account. Signed-in users can upload public or synthetic PDF documents. A separate worker container app processes uploaded documents asynchronously, while the application provides visibility into their processing status.
 
 Beyond the RAG implementation, the project focuses on engineering reliable AI applications: automated evaluation, citation verification, experiment tracking, observability, CI/CD and secure cloud deployment.
 
@@ -32,7 +32,44 @@ Beyond the RAG implementation, the project focuses on engineering reliable AI ap
 ## Architecture
 
 The application follows a cloud-native architecture built around Azure AI services.
-<img width="1672" height="941" alt="Financial Documents RAG Architecture" src="https://github.com/user-attachments/assets/ed2c6ad2-45f6-4511-884b-980ef0803abe" />
+The architecture consists of three main areas:
+
+1. Document ingestion and indexing.
+2. Application runtime and query processing.
+3. Evaluation, LLMOps and cloud deployment.
+
+The application uses two Azure Container Apps running the same container image:
+
+Web application: Serves the FastAPI backend and React frontend, handles user requests and orchestrates query processing.
+
+Background worker: Processes uploaded documents asynchronously, including PDF parsing, chunking, embedding generation and indexing.
+
+Azure Service Bus decouples document uploads from background processing, while Azure Blob Storage and Azure Database for PostgreSQL maintain uploaded files and application records.
+   
+<img width="1536" height="1024" alt="FinDoc RAG Architecture   LLMOps Pipeline" src="https://github.com/user-attachments/assets/7504a2bd-862b-4ceb-ac30-10bceddb4c27" />
+
+Design Principles
+
+The architecture follows several important principles:
+
+1. Deterministic extraction where possible
+Financial facts that can be extracted reliably should not depend unnecessarily on LLM-generated interpretations.
+
+2. Grounded generation
+Answers should be supported by retrieved source material rather than model knowledge alone.
+
+3. Verifiable financial information
+Citations and numerical-value validation help establish traceability between answers and source documents.
+
+4. Explicit uncertainty
+When evidence is insufficient, the system should be able to abstain rather than fabricate an answer.
+
+5. Separation of responsibilities
+Ingestion, query processing, evaluation and deployment have distinct responsibilities.
+
+6. Least-privilege access
+Runtime and ingestion identities have separate permissions based on their responsibilities.
+
 ### Azure infrastructure
 
 | Component | Technology | Responsibility |
@@ -53,65 +90,85 @@ The application follows a cloud-native architecture built around Azure AI servic
 
 ## Engineering highlights
 
-### 1. Retrieval-Augmented Generation
+1. Retrieval-Augmented Generation
 
-- Hybrid keyword and vector search using Azure AI Search.
-- Semantic processing through Azure OpenAI.
-- Query routing between structured financial facts and document retrieval.
-- Retrieval grading before answer generation.
-- Evidence-based answer generation with source citations.
-- Explicit abstention when the available documentation does not support an answer.
+Hybrid keyword and vector search using Azure AI Search.
+Semantic processing through Azure OpenAI.
+Query routing between structured financial facts and document retrieval.
+Retrieval grading before answer generation.
+Evidence-based answer generation with source citations.
+Explicit abstention when the available documentation does not support an answer.
+Separation between the public document shelf and user-specific uploaded documents.
 
-### 2. Financial data reliability
+2. Financial data reliability
 
 Financial information requires particular attention to accuracy and traceability.
-
 This application uses deterministic Python extraction for key financial product attributes rather than relying entirely on LLM-generated values.
 
 Examples include:
-- Ongoing costs.
-- Risk indicators.
-- Recommended holding periods.
 
+Ongoing costs.
+Risk indicators.
+Recommended holding periods.
 Generated answers undergo additional validation:
-- Every citation must match text in the retrieved document chunks.
-- Every reported numerical value must match the corresponding cited passage.
-- Unsupported answers are rejected rather than presented as facts.
+Every citation must match text in the retrieved document chunks.
+Every reported numerical value must match the corresponding cited passage.
+Unsupported answers are rejected rather than presented as facts.
 
-### 3. LLMOps and evaluation
+This approach combines deterministic extraction for known financial attributes with LLM-based retrieval and generation for questions requiring broader document understanding.
+
+3. LLMOps and evaluation
 
 The project includes an evaluation pipeline designed to assess individual stages of the RAG workflow.
 
-**Evaluation capabilities:**
-- Golden dataset with labelled questions and expected behaviour.
-- Separate evaluation of routing, retrieval, grading and answer generation.
-- Automated regression testing in CI.
-- Live evaluation experiments tracked with MLflow.
-- Retrieval hit-rate measurement.
-- Latency, token consumption and cost tracking.
+Evaluation capabilities:
 
-**Latest live evaluation:** See the evaluation results below.
+Golden dataset with labelled questions and expected behaviour.
+Separate evaluation of routing, retrieval, grading and answer generation.
+Automated regression testing in CI.
+Live evaluation experiments tracked with MLflow.
+Retrieval hit-rate measurement.
+Latency, token consumption and cost tracking.
+
+Latest live evaluation: See the evaluation results below.
+
 <img width="1867" height="909" alt="mlflowlastrun" src="https://github.com/user-attachments/assets/93726cf5-bab3-40b5-938e-0480380ee6d1" />
-
 
 The evaluation dataset currently contains 29 questions across structured fact retrieval, document retrieval and refusal scenarios.
 
-### 4. Cloud engineering and deployment
+4. Cloud engineering and deployment
 
 The application is deployed to Azure Container Apps.
 
 The deployment workflow includes:
-- Docker-based application packaging.
-- GitHub Actions CI/CD.
-- Container image publishing to GitHub Container Registry.
-- Infrastructure definitions using Azure Bicep.
-- Separate identities and permissions for application runtime and document ingestion.
+
+Docker-based application packaging.
+GitHub Actions CI/CD.
+Container image publishing to GitHub Container Registry.
+Infrastructure definitions using Azure Bicep.
+Separate identities and permissions for application runtime and document ingestion.
+Asynchronous background processing using Azure Service Bus.
 
 The architecture separates read-only application access from ingestion operations, reducing the permissions available to the public-facing application.
 
-The website and the worker share one image and run as two Container Apps. The website identity stays read-only on blob and search. The worker identity can write the uploads container and the search index. An upload is stored, a job row is written, and the job id is put on Service Bus. The worker parses, chunks, embeds, and indexes that PDF. Search for a signed-in person returns that person's documents, or those documents plus the public shelf. A shelf question with no account stays on the public documents.
+The website and the worker share one image and run as two Container Apps. The website identity stays read-only on Blob Storage and Azure AI Search. The worker identity can write to the uploads container and the search index.
 
-Sign-in in this code is Microsoft Entra External ID, email and password, with no password stored here. The account control sits at the top of the page. The linked live demo is the last deployed image. That image still has the temporary Sign in control in the side panel. Entra reaches that site when a new image is deployed and `ENTRA_CLIENT_ID` and `ENTRA_AUTHORITY` are set on `ca-fin-docs-rag`. The deploy workflow does not set those two.
+The upload workflow is asynchronous:
+
+A signed-in user uploads a document.
+The PDF is stored in Azure Blob Storage.
+A document job record is created in PostgreSQL.
+A message containing the job ID is published to Azure Service Bus.
+The background worker consumes the message.
+The worker parses, chunks and embeds the document.
+The resulting chunks are indexed in Azure AI Search.
+The document processing status is updated.
+
+Search for a signed-in person returns that person's documents, or those documents together with the public shelf. A question from an unauthenticated visitor is restricted to public documents.
+
+Sign-in in this code uses Microsoft Entra External ID with email and password authentication. The application does not store passwords. The account control sits at the top of the page.
+
+The linked live demo is the last deployed image. That image still has the temporary Sign in control in the side panel. Entra reaches that site when a new image is deployed and ENTRA_CLIENT_ID and ENTRA_AUTHORITY are set on ca-fin-docs-rag. The deployment workflow does not currently set those two variables.
 
 ## Technology stack
 
@@ -172,15 +229,43 @@ Sign in on this code starts only when `ENTRA_CLIENT_ID` and `ENTRA_AUTHORITY` ar
 A push to `main` runs `.github/workflows/deploy.yml`, builds `ghcr.io/eelitt/fin-docs-rag-api:<sha>`, and updates `ca-fin-docs-rag`. A commit message that contains `[skip ci]` skips that. There is no Azure Container Registry and no second host for the page. The same workflow does not update the worker and does not set the Entra variables. Those two variables belong on `ca-fin-docs-rag` only.
 
 
-## Limitations and future development
+Scalability considerations
+
+The current architecture separates interactive query processing from asynchronous document ingestion. This provides a foundation for scaling the two workloads independently as usage grows.
+
+Several design choices support this approach:
+
+Independent application and worker workloads: The web application handles user requests while the worker performs resource-intensive PDF processing and embedding generation.
+Asynchronous job processing: Azure Service Bus decouples document uploads from processing, allowing jobs to be queued rather than requiring users to wait for ingestion to finish.
+Scale-to-zero background processing: The worker currently uses a minimum replica count of zero, avoiding continuously running compute when there are no ingestion jobs.
+Stateless application execution: Application instances can be scaled horizontally without relying on local container storage for persistent documents or application records.
+
+Managed data services: Blob Storage, PostgreSQL and Azure AI Search provide separate storage and retrieval capabilities rather than requiring these responsibilities to run inside the application container.
+
+Potential improvements as workload and user demand increase:
+
+Worker concurrency: Introduce controlled parallel job processing and configurable concurrency limits to increase ingestion throughput while respecting Azure OpenAI and search service quotas.
+Queue-based scaling: Scale worker replicas according to Service Bus queue depth and message age, rather than relying only on a fixed replica configuration.
+Query workload scaling: Scale the web application independently based on HTTP traffic, concurrent requests and response latency.
+Search performance: Monitor Azure AI Search query latency, indexing throughput and service capacity. Adjust service resources and indexing strategies as the document corpus grows.
+Embedding throughput: Batch embedding requests where appropriate, while applying rate limits, retries and backoff to handle model throttling.
+Database capacity: Monitor PostgreSQL connection usage, query performance and storage growth. Consider connection pooling and database scaling as concurrent users and job volumes increase.
+Resilience and retries: Add or extend retry policies, idempotent job handling and dead-letter queue processing to handle transient failures without duplicating document ingestion.
+Observability: Track queue depth, processing duration, failed jobs, API latency, token consumption and cost to identify bottlenecks before they affect users.
+
+These are scalability considerations rather than claims that all of these optimizations are already implemented. The current implementation provides the separation of workloads and managed-service foundation on which they can be developed.
+
+Limitations and future development
 
 This is an independently developed portfolio project with a deliberately limited financial document corpus.
 
 Potential areas of further development include:
-- Expanding the financial document corpus and evaluation dataset.
-- More comprehensive LLM observability and production monitoring.
-- Advanced agent orchestration and tool integration.
-- Further exploration of enterprise data and AI platforms such as Databricks.
+
+Expanding the financial document corpus and evaluation dataset.
+More comprehensive LLM observability and production monitoring.
+Improved worker concurrency and queue-based autoscaling.
+Advanced agent orchestration and tool integration.
+Further exploration of enterprise data and AI platforms such as Databricks.
 
 ## Purpose
 
