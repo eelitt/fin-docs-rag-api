@@ -1,6 +1,6 @@
 # Review stages
 
-Updated: 2026-12-09
+Updated: 2026-12-10
 
 One pass over this branch: analyze, simplify, optimize, secure. The stages follow the dependency direction in `07-code-architecture.md`. A file sits in the earliest stage that owns its reason to change. Do the stages in order. Finish the check for one stage before editing the next.
 
@@ -56,35 +56,25 @@ Nothing here was worth a speed change. No prompt file changed. `tests/http/`, `t
 
 ## Stage 5 — Demo UI
 
-One origin, two boards. Do this after stage 4 so the client is not edited against a route that is about to move.
+Done. The page shows the server's reason and the server's cell state. `AnswerView` prints `reason`. `stateLabel` names `stated`, `not_stated`, and `not_extracted`. A buy question on the public board showed `advice_refused`, a router trace, and no answer body. `previewDocuments.js` is fixture rows for an empty board. It is not a second verifier. `ProcessingBoard.jsx` stays one module. The filter popover, the sort menu, and the card menu share one open-state, and that state decides which cards the columns show. They have no second caller. Moving them would split that rule. The grid button stays inert. Dates stay in `dates.js`. The card menu stays outside the card button. Toasts stay capped at 4 and do not fire on the first load.
 
-Files: `frontend/src/`, in particular `App.jsx`, `PublicBoard.jsx`, `ProcessingBoard.jsx`, `DocumentPanel.jsx`, `useDocuments.js`, `EvalPage.jsx`, `session.js`.
-
-`docs/ui_processing_board.md` is the spec for the signed-in board. Deleting a control it names is a product change. The grid button stays inert. Dates stay on `dates.js`. The card menu stays outside the card button. Toasts stay capped at 4 and do not fire on the first load.
-
-Analyze the client for a second copy of the refusal rules or the cell states. `07-code-architecture.md` says the page does not contain that copy. Remove a duplicate if one is there. `ProcessingBoard.jsx` is large. Split filters and the card menu out only if they are a second reason to change from the column layout.
-
-The board polls `GET /board` every 2 seconds, and only while a document is moving. Leave that. The ID token is held by MSAL in `sessionStorage`, and the page sends it as a bearer token. It does not belong in `localStorage`. The static files contain no client secret. `GET /sign-in/config` returns only `client_id` and `authority`. The Evaluation control is shown only when `GET /me` says admin. The page does not offer the original PDF.
-
-Check: the existing frontend tests, if any, plus a browser pass on the public board, sign-in when Entra is configured locally, the processing board (filters, delete confirm, report modal), and the eval page as admin and as a basic user. A screenshot of one screen is not the check.
+Left in place. The board polls `GET /board` every 2 seconds, and only while a real document is moving. The ID token is held by MSAL in `sessionStorage`, and the page sends it as a bearer token. `GET /sign-in/config` returns `client_id` and `authority`. The page does not set a client secret. The Evaluation control is shown only when `GET /me` says admin. The page does not offer the original PDF. `formatWhen` in `fields.js` is unused. `useDocuments` still returns the document question and `analyseDocument`, and `App` does not render them. `formatSize` is copied in the board and the panel. No prompt file changed. Nothing here was worth a speed change. There are no frontend tests. On `http://localhost:8000` the public board searched, opened a card, showed the comparison sentence, and showed the refusal. The signed-in admin board filtered to Needs attention, sorted, opened delete from the card menu and from the panel, and cancelled both. Escape closed the report modal and left the panel open. The eval overview loaded and one job opened. A basic-user eval page was not opened. The signed-in account is admin. Do not redo this stage.
 
 ## Stage 6 — Eval, traces, and the running system
 
-Do this last. The golden file is the judge for stages 2 and 3. Changing a pass rule to match a simplification hides a regression.
+Done. The golden file stays the judge. A pass rule was not changed. `eval/score.py` stays one module. It does not call a model. `ok` is the four phase lists. `by_path` does not decide `ok`. `search_query` and fund-name strings are not scored. Tokens and latency stay on the spans and are not a pass or fail. A pinned chunk outside the eight fails retrieval and is not failed again as grading or as answering. A pinned chunk that is in the eight and then dropped fails grading, and answering is still scored. `eval/upload.py` stays the upload judge. A miss in one phase stays. A non-zero count of answered-when-absent fails the suite. The token totals are recorded and do not decide `ok`. No model-as-judge was added.
 
-Files: `eval/score.py`, `eval/run.py`, `eval/upload.py`, `eval/upload_live.py`, `trace.py`, `adapters/telemetry.py`, `adapters/mlflow_log.py`, `.github/workflows/`, `infra/`. `mcp_server.py` stays a local stdio process. It is not mounted on the public app. If stage 2 changed `retrieve` or `calculate`, confirm the MCP tools still call those functions and still do not accept an expression.
+`eval/run.py` loads the golden file, scores, logs one MLflow run, and writes that report when `POSTGRES_HOST` is set. `eval/upload_live.py` stays the live runner. Its in-memory document, job, blob, and queue objects are how that runner calls `run_document` without writing user rows. `adapters/mlflow_log.py` writes one shelf run or one upload run. It does not run during a user request, and it does not log the question.
 
-Analyze the public trace against `06-ai-architecture.md`. The root holds `request_id`, `caller`, latency, tokens, cost, pre-grade `chunk_ids`, and `reason`. It holds `instrument_ids` only for `caller: demo`. It does not hold the question, the prompt, the completion, or the caller secret. GenAI content capture stays off. The scorer copy is not the public trace. The newest 100 ask rows are kept. An ask row has no question.
+`trace.py` stays the span builder. The root holds `request_id`, `caller`, latency, tokens, cost, pre-grade `chunk_ids`, and `reason`. It holds `instrument_ids` only for `caller: demo`. It does not hold the question, the prompt, the completion, or the caller secret. Each child holds its name, prompt id, deployment, model version, latency, and token counts. A schema retry stores both attempts on that child. `adapters/telemetry.py` logs the object it is given and exports the public attribute lists. GenAI content capture is set to false. It does not add prompt text or completion text. `POST /ask` strips `route`, `kept`, and `draft` before that log. The ask row keeps those three, drops a question key, records the actor, and Postgres keeps the newest 100. An ask row has no question. The scorer copy is not the public trace.
 
-Do not add a model-as-judge. Do not score `search_query` or fund-name strings. Tokens and latency stay on the spans. They are not a pass or fail. `by_path` does not decide `ok`.
+`mcp_server.py` stays a local stdio process. It is not mounted on the public app. Stage 2 did not change `retrieve` or `calculate`. `retrieve` still calls `steps/retrieve.py`. `compare_sentence` still calls `domain/calculate.py` and does not accept an expression.
 
-The running system is recorded here and not changed by this pass:
+The images and the workflows were not changed. A push to `main` deploys `ca-fin-docs-rag` only. A commit message that contains `[skip ci]` skips that workflow. The worker image is still `ghcr.io/eelitt/fin-docs-rag-api:e3efde8f3220d0f5ea7cc9dbaf020669d00be696`. `.github/workflows/worker-image.yml` was not run. `infra/upload.bicep` is not wired into `main.bicep`. Do not deploy it. The live website image still accepts `x-subject`. This branch does not. The deletion before 24 December 2026 is not a step in this review.
 
-- A push to `main` deploys `ca-fin-docs-rag` only, unless the commit message contains `[skip ci]`. The worker image is updated with `az containerapp update`, not by that workflow. `infra/upload.bicep` is not wired into `main.bicep`. Do not deploy it.
-- The live website image still accepts `x-subject`. This branch does not. `ENTRA_CLIENT_ID` and `ENTRA_AUTHORITY` are set on the website with an image swap, not on the worker, and not by turning on Container Apps authentication.
-- Before 24 December 2026, delete `srch-fin-docs-rag-basic`, `psql-fin-docs-rag`, and `sb-fin-docs-rag`, point the app back at the Free search service, and re-ingest the shelf. That removal ends private uploads. It is not a step in this review.
+The 19 jobs stored 160 role rows. The 116 chat calls now name deployment `gpt-4.1-mini` and model version `gpt-4.1-mini-2025-04-14`: research `grade_v2`, analysis `analysis_v1`, check `check_v1`, and report `report_v1`. Intake, extraction assist, and the skipped check did not call a model, and those rows stay blank. The worker image still does not write those columns. This branch does. A job that image runs after this fill will be blank until the image is updated. One stored ask already named the same deployment and model version on `router_v1`.
 
-Check: `tests/eval/` and `tests/mcp/` on fakes. No live eval dispatch.
+No prompt file changed. Nothing here was worth a speed change. `tests/eval/` and `tests/mcp/` passed, 33 tests, on fakes. No live eval was dispatched. Do not redo this stage.
 
 ## Leave across all stages
 

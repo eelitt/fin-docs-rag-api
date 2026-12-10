@@ -158,12 +158,12 @@ Install [uv](https://docs.astral.sh/uv/) and Node.js. Put Azure settings in an u
 ```
 npm ci --prefix frontend
 npm run build --prefix frontend
-uv run uvicorn fin_docs_rag.http.serve:app --host 127.0.0.1 --port 8000
+uv run uvicorn fin_docs_rag.http.serve:app --host localhost --port 8000
 ```
 
-Open `http://127.0.0.1:8000`. Questions from the page send `caller: demo`. The public board needs no account.
+Open `http://localhost:8000`. Questions from the page send `caller: demo`. The public board needs no account.
 
-Sign in on this code starts only when `ENTRA_CLIENT_ID` and `ENTRA_AUTHORITY` are in the environment, and the Entra app allows `http://127.0.0.1:8000/` as a redirect. Without those, the public board still opens and Sign in does nothing. The live demo does not run this sign-in. There is no second hosted site for this branch.
+Sign in on this code starts only when `ENTRA_CLIENT_ID` and `ENTRA_AUTHORITY` are in the environment, and the Entra app allows `http://localhost:8000/` as a redirect. Without those, the public board still opens and Sign in does nothing. The live demo does not run this sign-in. There is no second hosted site for this branch.
 
 `uv run python scripts/download_sources.py` downloads the PDFs. `uv run ingest search` embeds and uploads chunks. `uv run ingest sheet` rewrites ongoing cost, risk indicator, and holding period from the local KIDs and does not call a model. `uv run ingest index` also calls the model to rebuild the sheet; run `ingest sheet` after it.
 
