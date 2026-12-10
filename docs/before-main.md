@@ -1,6 +1,6 @@
 # Before main
 
-Updated: 2026-12-08
+Updated: 2026-12-10
 
 Do this before pushing `feature/agentic-document-process` to `main`. This file is the gate. It is not a license to deploy.
 
@@ -12,7 +12,7 @@ Set `ENTRA_CLIENT_ID` to `152e645e-9c1b-4240-a4db-a3f04dedaa85` and `ENTRA_AUTHO
 
 The worker is still `ghcr.io/eelitt/fin-docs-rag-api:e3efde8f3220d0f5ea7cc9dbaf020669d00be696`, set with `az containerapp update`. `.github/workflows/worker-image.yml` builds an image on this branch and then fails Azure login, so a push does not switch the worker. If the worker must match the website commit, set that image with `az containerapp update`. Do not deploy `infra/upload.bicep` again.
 
-`live-eval` run https://github.com/eelitt/fin-docs-rag-api/actions/runs/47091004833 failed before a model call because `AZURE_OPENAI_ENDPOINT` is not a repository secret. No MLflow run was stored. This branch changes prompts, and a prompt change is not done until one shelf run and one upload run are stored. Add the missing secret, dispatch once, and leave a red run stored. Do not dispatch again to turn it green.
+`AZURE_OPENAI_ENDPOINT` is a repository secret. `live-eval` run https://github.com/eelitt/fin-docs-rag-api/actions/runs/48498989487 checked out `4308fd0`. The shelf run is stored in the `mlruns` artifact and `ok` is false. Routing passed 28 of 29 (`advice-phoebus-retirement` came back `low`). Answering passed 25 of 29 (`report-pharos-size`, `report-pharos-quarter`, `near-eurooppa`, `retrieve-bad-quote`). Retrieval and grading had no phase failures. `POSTGRES_HOST` was empty, so that report was not written to Postgres. The upload run raised `two-dates-2025 did not complete` before `log_upload_run`, so no upload run was stored. Do not dispatch again.
 
 Leave document `71e14451-3345-4393-90a4-8978521fc8c5` on subject `s11-live`. That upload reached `completed`.
 
