@@ -130,7 +130,7 @@ Live evaluation experiments tracked with MLflow.
 Retrieval hit-rate measurement.
 Latency, token consumption and cost tracking.
 
-Latest live evaluation: See the evaluation results below.
+A recorded evaluation run is shown below.
 
 <img width="1867" height="909" alt="mlflowlastrun" src="https://github.com/user-attachments/assets/93726cf5-bab3-40b5-938e-0480380ee6d1" />
 
@@ -166,9 +166,9 @@ The document processing status is updated.
 
 Search for a signed-in person returns that person's documents, or those documents together with the public shelf. A question from an unauthenticated visitor is restricted to public documents.
 
-Sign-in in this code uses Microsoft Entra External ID with email and password authentication. The application does not store passwords. The account control sits at the top of the page.
+Sign-in uses Microsoft Entra External ID with email and password authentication. The application does not store passwords. The account control sits at the top of the page.
 
-The linked live demo is the last deployed image. That image still has the temporary Sign in control in the side panel. Entra reaches that site when a new image is deployed and ENTRA_CLIENT_ID and ENTRA_AUTHORITY are set on ca-fin-docs-rag. The deployment workflow does not currently set those two variables.
+The linked live demo runs that sign-in. `ENTRA_CLIENT_ID` and `ENTRA_AUTHORITY` are set on `ca-fin-docs-rag`. The deployment workflow does not set those two variables.
 
 ## Technology stack
 
@@ -220,7 +220,7 @@ uv run uvicorn fin_docs_rag.http.serve:app --host localhost --port 8000
 
 Open `http://localhost:8000`. Questions from the page send `caller: demo`. The public board needs no account.
 
-Sign in on this code starts only when `ENTRA_CLIENT_ID` and `ENTRA_AUTHORITY` are in the environment, and the Entra app allows `http://localhost:8000/` as a redirect. Without those, the public board still opens and Sign in does nothing. The live demo does not run this sign-in. There is no second hosted site for this branch.
+Sign in locally starts only when `ENTRA_CLIENT_ID` and `ENTRA_AUTHORITY` are in the environment, and the Entra app allows `http://localhost:8000/` as a redirect. Without those, the public board still opens and Sign in does nothing. The live demo runs this sign-in. There is one hosted site.
 
 `uv run python scripts/download_sources.py` downloads the PDFs. `uv run ingest search` embeds and uploads chunks. `uv run ingest sheet` rewrites ongoing cost, risk indicator, and holding period from the local KIDs and does not call a model. `uv run ingest index` also calls the model to rebuild the sheet; run `ingest sheet` after it.
 
