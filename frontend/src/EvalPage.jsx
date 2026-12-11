@@ -59,6 +59,7 @@ export function EvalPage({ user }) {
 function Overview({ overview, onJob, onRun }) {
   return (
     <>
+      <Usage usage={overview.usage} />
       <section className="panel">
         <h2>Operations</h2>
         <Counts title="Documents" counts={overview.documents} />
@@ -72,6 +73,7 @@ function Overview({ overview, onJob, onRun }) {
               <tr>
                 <th>Document</th>
                 <th>Who</th>
+                <th>Model</th>
                 <th>Error</th>
                 <th>Trace</th>
               </tr>
@@ -85,6 +87,7 @@ function Overview({ overview, onJob, onRun }) {
                     </button>
                   </td>
                   <td>{row.actor}</td>
+                  <td>{modelText(row.models)}</td>
                   <td className="error">{row.reason}</td>
                   <td>{row.trace_id}</td>
                 </tr>
@@ -335,6 +338,166 @@ function RunDetail({ run, onBack }) {
   );
 }
 
+function Usage({ usage }) {
+  const days = usage?.days || [];
+  const people = usage?.users || [];
+  return (
+    <section className="panel">
+      <h2>Usage</h2>
+      <p className="intro">
+        Bars are tokens that day. The line is the running total, drawn to the height of the chart. Days are UTC.
+        Ask days include only the newest {usage?.asks_retained ?? 100} traces. Job calls are kept.
+      </p>
+      {days.length ? (
+        <>
+          <UsageChart days={days} />
+          <p className="usage-legend">
+            <span>
+              <i className="usage-swatch input" />
+              Input
+            </span>
+            <span>
+              <i className="usage-swatch output" />
+              Output
+            </span>
+            <span>
+              <i className="usage-swatch total" />
+              Running total
+            </span>
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th>Day</th>
+                <th>Calls</th>
+                <th>Embed</th>
+                <th>Chat</th>
+                <th>Cost</th>
+              </tr>
+            </thead>
+            <tbody>
+              {days.map((day) => (
+                <tr key={day.day}>
+                  <td>{day.day}</td>
+                  <td>{day.calls}</td>
+                  <td>{day.embed_tokens}</td>
+                  <td>{day.chat_tokens}</td>
+                  <td>{money(day.cost_usd)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <h3>Tokens by user</h3>
+          {people.length ? (
+            <table>
+              <thead>
+                <tr>
+                  <th>Day</th>
+                  <th>Who</th>
+                  <th>Tokens</th>
+                  <th>In</th>
+                  <th>Out</th>
+                  <th>Cost</th>
+                  <th>Jobs</th>
+                  <th>Asks</th>
+                </tr>
+              </thead>
+              <tbody>
+                {people.map((row) => (
+                  <tr key={`${row.day}-${row.actor}`}>
+                    <td>{row.day}</td>
+                    <td>{row.actor}</td>
+                    <td>{row.tokens}</td>
+                    <td>{row.input_tokens}</td>
+                    <td>{row.output_tokens}</td>
+                    <td>{money(row.cost_usd)}</td>
+                    <td>{row.job_tokens}</td>
+                    <td>{row.ask_tokens}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="intro">No token usage stored.</p>
+          )}
+        </>
+      ) : (
+        <p className="intro">No token usage stored.</p>
+      )}
+    </section>
+  );
+}
+
+function UsageChart({ days }) {
+  const width = 640;
+  const height = 200;
+  const padTop = 12;
+  const padBottom = 32;
+  const plotH = height - padTop - padBottom;
+  const plotW = width - 8;
+  const slot = plotW / days.length;
+  const barW = Math.min(28, slot * 0.55);
+  const maxDay = Math.max(...days.map((day) => day.tokens), 1);
+  let running = 0;
+  const points = days.map((day) => {
+    running += day.tokens;
+    return running;
+  });
+  const maxTotal = Math.max(points[points.length - 1], 1);
+  const base = padTop + plotH;
+  const coords = days.map((day, index) => {
+    const x = 4 + slot * index + slot / 2;
+    const y = base - (points[index] / maxTotal) * plotH;
+    return { x, y, day };
+  });
+  return (
+    <svg className="usage-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Tokens per day">
+      <title>Tokens per day. The line is the running total.</title>
+      {coords.map(({ x, day }) => {
+        const inH = (day.input_tokens / maxDay) * plotH;
+        const outH = (day.output_tokens / maxDay) * plotH;
+        return (
+          <g key={day.day}>
+            <rect className="usage-output" x={x - barW / 2} y={base - inH - outH} width={barW} height={outH} />
+            <rect className="usage-input" x={x - barW / 2} y={base - inH} width={barW} height={inH} />
+            <title>{`${day.day}: ${day.tokens} tokens`}</title>
+          </g>
+        );
+      })}
+      {coords.length > 1 ? (
+        <polyline className="usage-total" points={coords.map(({ x, y }) => `${x},${y}`).join(" ")} />
+      ) : (
+        <circle className="usage-total" cx={coords[0].x} cy={coords[0].y} r="3" />
+      )}
+      {coords.map(({ x, day }, index) =>
+        showDay(index, days.length) ? (
+          <text key={day.day} x={x} y={height - 10} textAnchor="middle">
+            {day.day.slice(5)}
+          </text>
+        ) : null,
+      )}
+    </svg>
+  );
+}
+
+function showDay(index, count) {
+  if (count <= 10) return true;
+  const step = Math.ceil(count / 8);
+  return index === 0 || index === count - 1 || index % step === 0;
+}
+
+function modelText(models) {
+  if (!models || !models.length) return "not recorded";
+  return models
+    .map((row) => (row.model_version ? `${row.deployment} / ${row.model_version}` : row.deployment))
+    .join(", ");
+}
+
+function money(value) {
+  if (value == null || Number.isNaN(Number(value))) return "";
+  return String(Number(Number(value).toFixed(6)));
+}
+
 function Counts({ title, counts }) {
   const entries = Object.entries(counts || {});
   if (!entries.length) return null;
@@ -453,6 +616,7 @@ function JobTable({ rows, onJob }) {
         <tr>
           <th>Document</th>
           <th>Who</th>
+          <th>Model</th>
           <th>Type</th>
           <th>Status</th>
           <th>Updated</th>
@@ -467,6 +631,7 @@ function JobTable({ rows, onJob }) {
               </button>
             </td>
             <td>{row.actor}</td>
+            <td>{modelText(row.models)}</td>
             <td>{row.type}</td>
             <td>
               <StatusText status={row.status} />

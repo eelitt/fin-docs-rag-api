@@ -300,9 +300,9 @@ class PostgresJobs:
             """
             INSERT INTO role_calls (
                 job_id, role, prompt_version, tokens, evidence_ids, status, latency_ms, pass_number,
-                deployment, model_version, input_tokens, output_tokens
+                deployment, model_version, input_tokens, output_tokens, time
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
             """,
             (
                 job_id,
@@ -442,6 +442,58 @@ class PostgresJobs:
     def token_totals(self) -> dict[str, int]:
         rows = self._db.many("SELECT role, COALESCE(SUM(tokens), 0) AS n FROM role_calls GROUP BY role")
         return {row["role"]: int(row["n"]) for row in rows}
+
+    def usage_rows(self) -> list[dict]:
+        rows = self._db.many(
+            """
+            SELECT
+                (COALESCE(c.time, j.updated) AT TIME ZONE 'UTC')::date AS day,
+                COALESCE(d.owner, '') AS subject,
+                c.role,
+                c.deployment,
+                c.model_version,
+                COALESCE(SUM(c.input_tokens), 0) AS input_tokens,
+                COALESCE(SUM(c.output_tokens), 0) AS output_tokens,
+                COUNT(*) AS calls
+            FROM role_calls AS c
+            JOIN jobs AS j ON j.id = c.job_id
+            LEFT JOIN documents AS d ON d.id = j.document_id
+            GROUP BY 1, 2, 3, 4, 5
+            ORDER BY 1
+            """
+        )
+        return [
+            {
+                "day": row["day"],
+                "subject": row["subject"],
+                "role": row["role"],
+                "deployment": row["deployment"],
+                "model_version": row["model_version"],
+                "input_tokens": int(row["input_tokens"]),
+                "output_tokens": int(row["output_tokens"]),
+                "calls": int(row["calls"]),
+            }
+            for row in rows
+        ]
+
+    def models_for(self, job_ids: list[str]) -> dict[str, list[dict]]:
+        if not job_ids:
+            return {}
+        rows = self._db.many(
+            """
+            SELECT DISTINCT job_id, deployment, model_version
+            FROM role_calls
+            WHERE job_id = ANY(%s) AND role <> 'embed' AND deployment <> ''
+            ORDER BY job_id, deployment, model_version
+            """,
+            (list(job_ids),),
+        )
+        found: dict[str, list[dict]] = {}
+        for row in rows:
+            found.setdefault(row["job_id"], []).append(
+                {"deployment": row["deployment"], "model_version": row["model_version"]}
+            )
+        return found
 
     def field_states(self) -> dict[str, int]:
         rows = self._db.many(

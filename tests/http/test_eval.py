@@ -53,6 +53,12 @@ class Jobs:
     def token_totals(self):
         return {"analysis": 4}
 
+    def usage_rows(self):
+        return []
+
+    def models_for(self, job_ids):
+        return {}
+
     def field_states(self):
         return {"stated": 1, "not_stated": 0, "not_extracted": 1}
 
@@ -405,6 +411,102 @@ def test_checked_fields_belong_to_the_job_that_wrote_them():
     assert detail.json()["fields"] == [
         {"path": "isin", "state": "stated", "quote": "FI", "number": None}
     ]
+
+
+def test_usage_fills_the_quiet_day_prices_embed_apart_from_chat_and_leaves_a_blank_model_unrecorded():
+    users = Users()
+    users.add(User("basic", "a@example.com", WHEN))
+    users.add(User("other", "other@example.com", WHEN))
+    later = datetime(2026, 12, 8, 15, tzinfo=timezone.utc)
+    jobs = Jobs()
+    named = Job("job-2", "doc-1", "index", "completed", 0, later, later, "", "", "", "trace-2")
+    jobs.recent = lambda limit: [jobs.job, named][:limit]
+    jobs.failed = lambda limit: [jobs.job][:limit]
+    jobs.usage_rows = lambda: [
+        {
+            "day": WHEN.date(),
+            "subject": "basic",
+            "role": "analysis",
+            "deployment": "gpt",
+            "model_version": "2026",
+            "input_tokens": 1_000_000,
+            "output_tokens": 0,
+            "calls": 1,
+        },
+        {
+            "day": WHEN.date(),
+            "subject": "basic",
+            "role": "embed",
+            "deployment": "embed-dep",
+            "model_version": "embed-model",
+            "input_tokens": 1_000_000,
+            "output_tokens": 0,
+            "calls": 1,
+        },
+    ]
+    jobs.models_for = lambda job_ids: {"job-2": [{"deployment": "gpt", "model_version": "2026"}]}
+    client, log = _client(users, jobs=jobs)
+    log.asks = lambda limit: [
+        {
+            "id": 1,
+            "time": later,
+            "trace": {
+                "actor": "other",
+                "children": [{"name": "answer", "input_tokens": 0, "output_tokens": 1_000_000}],
+            },
+        }
+    ][:limit]
+    with client:
+        overview = client.get("/eval/overview", headers=ADMIN)
+        refused = client.get("/eval/overview", headers=BASIC)
+    assert refused.status_code == 403
+    body = overview.json()
+    assert body["usage"]["asks_retained"] == 100
+    first, quiet, third = body["usage"]["days"]
+    assert first["day"] == "2026-12-06"
+    assert first["calls"] == 2
+    assert first["embed_tokens"] == 1_000_000
+    assert first["chat_tokens"] == 1_000_000
+    assert first["job_tokens"] == 2_000_000
+    assert first["ask_tokens"] == 0
+    assert abs(first["cost_usd"] - (0.40 + 0.02)) < 1e-12
+    assert quiet == {
+        "day": "2026-12-07",
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "tokens": 0,
+        "cost_usd": 0.0,
+        "calls": 0,
+        "job_tokens": 0,
+        "ask_tokens": 0,
+        "embed_tokens": 0,
+        "chat_tokens": 0,
+    }
+    assert third["day"] == "2026-12-08"
+    assert third["calls"] == 1
+    assert third["chat_tokens"] == 1_000_000
+    assert third["embed_tokens"] == 0
+    assert third["ask_tokens"] == 1_000_000
+    assert third["job_tokens"] == 0
+    assert abs(third["cost_usd"] - 1.60) < 1e-12
+    owner, asker = body["usage"]["users"]
+    assert owner["day"] == "2026-12-06"
+    assert owner["actor"] == "a@example.com"
+    assert owner["tokens"] == 2_000_000
+    assert owner["job_tokens"] == 2_000_000
+    assert owner["ask_tokens"] == 0
+    assert abs(owner["cost_usd"] - (0.40 + 0.02)) < 1e-12
+    assert asker["day"] == "2026-12-08"
+    assert asker["actor"] == "other@example.com"
+    assert asker["tokens"] == 1_000_000
+    assert asker["input_tokens"] == 0
+    assert asker["output_tokens"] == 1_000_000
+    assert asker["job_tokens"] == 0
+    assert asker["ask_tokens"] == 1_000_000
+    blank, recorded = body["recent_jobs"]
+    assert blank["models"] == []
+    assert recorded["models"] == [{"deployment": "gpt", "model_version": "2026"}]
+    assert body["failures"][0]["models"] == []
 
 
 def test_a_role_row_names_the_model_and_prices_the_split():

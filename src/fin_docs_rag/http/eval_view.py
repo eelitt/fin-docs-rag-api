@@ -1,9 +1,11 @@
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 
 from fin_docs_rag.domain.records import Job
 from fin_docs_rag.domain.verify import walk_leaves
 from fin_docs_rag.ports import DocumentStore, EvalLog, JobStore, ModelCall, UserStore
 from fin_docs_rag.trace import cost_usd
+
+_ASKS_KEPT = 100
 
 _CODE_WORDS = frozenset({"rejected", "unavailable", "unexpected", "dead-lettered", "dead_letter"})
 _FALLBACKS = {
@@ -23,13 +25,16 @@ def overview(
 ) -> dict:
     failures = [] if jobs is None else [_named(job, documents, users) for job in jobs.failed(20)]
     recent = [] if jobs is None else [_named(job, documents, users) for job in jobs.recent(40)]
+    _attach_models(failures, recent, jobs)
     asks = [] if eval_log is None else [_ask_view(row, users) for row in eval_log.asks(40)]
+    kept = [] if eval_log is None else eval_log.asks(_ASKS_KEPT)
     runs = [] if eval_log is None else [_run_summary(row) for row in eval_log.runs(40)]
     return {
         "documents": {} if documents is None else documents.status_counts(),
         "jobs": {} if jobs is None else jobs.status_counts(),
         "tokens": {} if jobs is None else jobs.token_totals(),
         "fields": {"stated": 0, "not_stated": 0, "not_extracted": 0} if jobs is None else jobs.field_states(),
+        "usage": _usage([] if jobs is None else jobs.usage_rows(), kept, users),
         "failures": failures,
         "recent_jobs": recent,
         "asks": asks,
@@ -76,6 +81,159 @@ def run_view(row: dict) -> dict:
     body = _run_summary(row)
     body["report"] = row["report"]
     return body
+
+
+def _attach_models(failures: list[dict], recent: list[dict], jobs: JobStore | None) -> None:
+    ids = [row["id"] for row in failures]
+    ids.extend(row["id"] for row in recent if row["id"] not in ids)
+    found = {} if jobs is None else jobs.models_for(ids)
+    for row in failures:
+        row["models"] = found.get(row["id"], [])
+    for row in recent:
+        row["models"] = found.get(row["id"], [])
+
+
+def _usage(rows: list[dict], asks: list[dict], users: UserStore | None) -> dict:
+    days: dict[date, dict] = {}
+    people: dict[tuple[date, str], dict] = {}
+    for row in rows:
+        day = _utc_day(row.get("day"))
+        if day is None:
+            continue
+        name = "embed" if row.get("role") == "embed" else "chat"
+        _add(
+            days,
+            people,
+            day,
+            _person(row.get("subject") or ""),
+            name,
+            int(row.get("input_tokens") or 0),
+            int(row.get("output_tokens") or 0),
+            int(row.get("calls") or 0),
+            "job",
+        )
+    for ask in asks:
+        day = _utc_day(ask.get("time"))
+        if day is None:
+            continue
+        trace = ask.get("trace") or {}
+        subject = _person(trace.get("actor") or "")
+        for child in trace.get("children") or []:
+            name = "embed" if (child.get("name") or child.get("role")) == "embed" else "chat"
+            _add(
+                days,
+                people,
+                day,
+                subject,
+                name,
+                int(child.get("input_tokens") or 0),
+                int(child.get("output_tokens") or 0),
+                1,
+                "ask",
+            )
+    return {
+        "days": [_day_view(day, days.get(day)) for day in _span(days)],
+        "users": [_user_view(day, subject, bucket, users) for day, subject, bucket in _user_rows(people)],
+        "asks_retained": _ASKS_KEPT,
+    }
+
+
+def _add(days, people, day, subject, name, inputs, outputs, calls, source) -> None:
+    for bucket in (days.setdefault(day, _bucket()), people.setdefault((day, subject), _bucket())):
+        tokens = inputs + outputs
+        bucket["input_tokens"] += inputs
+        bucket["output_tokens"] += outputs
+        bucket["calls"] += calls
+        bucket["cost_usd"] += _priced(name, inputs, outputs)
+        bucket["embed_tokens" if name == "embed" else "chat_tokens"] += tokens
+        bucket["job_tokens" if source == "job" else "ask_tokens"] += tokens
+
+
+def _bucket() -> dict:
+    return {
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "calls": 0,
+        "job_tokens": 0,
+        "ask_tokens": 0,
+        "embed_tokens": 0,
+        "chat_tokens": 0,
+        "cost_usd": 0.0,
+    }
+
+
+def _span(days: dict[date, dict]) -> list[date]:
+    if not days:
+        return []
+    start = min(days)
+    end = max(days)
+    found = []
+    cursor = start
+    while cursor <= end:
+        found.append(cursor)
+        cursor += timedelta(days=1)
+    return found
+
+
+def _day_view(day: date, bucket: dict | None) -> dict:
+    body = _bucket() if bucket is None else bucket
+    return {
+        "day": day.isoformat(),
+        "input_tokens": body["input_tokens"],
+        "output_tokens": body["output_tokens"],
+        "tokens": body["input_tokens"] + body["output_tokens"],
+        "cost_usd": body["cost_usd"],
+        "calls": body["calls"],
+        "job_tokens": body["job_tokens"],
+        "ask_tokens": body["ask_tokens"],
+        "embed_tokens": body["embed_tokens"],
+        "chat_tokens": body["chat_tokens"],
+    }
+
+
+def _user_rows(people: dict[tuple[date, str], dict]) -> list[tuple[date, str, dict]]:
+    ordered = sorted(people, key=lambda key: (key[0].isoformat(), key[1]))
+    return [(day, subject, people[(day, subject)]) for day, subject in ordered]
+
+
+def _user_view(day: date, subject: str, bucket: dict, users: UserStore | None) -> dict:
+    return {
+        "day": day.isoformat(),
+        "actor": _who(subject, users),
+        "tokens": bucket["input_tokens"] + bucket["output_tokens"],
+        "input_tokens": bucket["input_tokens"],
+        "output_tokens": bucket["output_tokens"],
+        "cost_usd": bucket["cost_usd"],
+        "job_tokens": bucket["job_tokens"],
+        "ask_tokens": bucket["ask_tokens"],
+    }
+
+
+def _person(subject: str) -> str:
+    if subject == "" or subject == "public":
+        return "public"
+    return subject
+
+
+def _priced(name: str, inputs: int, outputs: int) -> float:
+    if not inputs and not outputs:
+        return 0.0
+    return cost_usd([(name, ModelCall(name, "", "", 0, inputs, outputs))])
+
+
+def _utc_day(value) -> date | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc).date()
+    if isinstance(value, date):
+        return value
+    text = str(value)
+    if "T" in text or " " in text:
+        return _utc_day(datetime.fromisoformat(text.replace("Z", "+00:00")))
+    return date.fromisoformat(text[:10])
 
 
 def _named(job: Job, documents: DocumentStore | None, users: UserStore | None) -> dict:

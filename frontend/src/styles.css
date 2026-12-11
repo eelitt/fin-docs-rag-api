@@ -365,6 +365,31 @@ button.tab.active { background: #e8f1ff; }
   color: #344156;
 }
 
+.usage-chart { width: 100%; height: auto; display: block; }
+.usage-chart text { fill: #526277; font-size: 11px; }
+.usage-input { fill: #9bb8d3; }
+.usage-output { fill: #3d6f99; }
+.usage-total { fill: none; stroke: #57936d; stroke-width: 2; }
+.usage-chart circle.usage-total { fill: #57936d; stroke: none; }
+.usage-legend {
+  display: flex;
+  gap: 1rem;
+  margin: 0.35rem 0 0.8rem;
+  color: #526277;
+  font-size: 12px;
+}
+.usage-swatch {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.35rem;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+.usage-swatch.input { background: #9bb8d3; }
+.usage-swatch.output { background: #3d6f99; }
+.usage-swatch.total { background: #57936d; }
+
 .account-menu {
   position: absolute;
   top: calc(100% + 6px);

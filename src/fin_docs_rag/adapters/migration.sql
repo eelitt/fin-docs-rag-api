@@ -84,7 +84,8 @@ CREATE TABLE IF NOT EXISTS role_calls (
     deployment text NOT NULL DEFAULT '',
     model_version text NOT NULL DEFAULT '',
     input_tokens integer NOT NULL DEFAULT 0,
-    output_tokens integer NOT NULL DEFAULT 0
+    output_tokens integer NOT NULL DEFAULT 0,
+    time timestamptz
 );
 
 ALTER TABLE role_calls ADD COLUMN IF NOT EXISTS latency_ms integer NOT NULL DEFAULT 0;
@@ -93,6 +94,12 @@ ALTER TABLE role_calls ADD COLUMN IF NOT EXISTS deployment text NOT NULL DEFAULT
 ALTER TABLE role_calls ADD COLUMN IF NOT EXISTS model_version text NOT NULL DEFAULT '';
 ALTER TABLE role_calls ADD COLUMN IF NOT EXISTS input_tokens integer NOT NULL DEFAULT 0;
 ALTER TABLE role_calls ADD COLUMN IF NOT EXISTS output_tokens integer NOT NULL DEFAULT 0;
+ALTER TABLE role_calls ADD COLUMN IF NOT EXISTS time timestamptz;
+
+UPDATE role_calls AS c
+SET time = j.updated
+FROM jobs AS j
+WHERE c.job_id = j.id AND c.time IS NULL;
 
 ALTER TABLE analyses ADD COLUMN IF NOT EXISTS job_id text NOT NULL DEFAULT '';
 
