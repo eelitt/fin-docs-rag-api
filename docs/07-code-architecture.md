@@ -1,10 +1,10 @@
 # Code architecture
 
-Updated: 2026-12-08
+Updated: 2026-12-11
 
 How the Python code is split. Product behavior is in `02-product.md`. The model path is in `06-ai-architecture.md`. This file is the module map. Each module has one reason to change.
 
-The repo has the M5 modules, `http/serve.py`, a `Dockerfile`, `mcp_server.py`, and `frontend/`. The MCP server is a local stdio process. It is not mounted on the public app. The image build copies `frontend/dist`, and FastAPI serves that page at `GET /` when the build exists. The trace object is built in `trace.py`. `adapters/telemetry.py` writes that object to the log, and exports it to Application Insights when `APPLICATIONINSIGHTS_CONNECTION_STRING` is set. `.github/workflows/deploy.yml` builds the image and, once `ca-fin-docs-rag` exists, updates that app on a push to `main`.
+The package includes `http/serve.py`, a `Dockerfile`, `mcp_server.py`, and `frontend/`. The MCP server is a local stdio process. It is not mounted on the public app. The image build copies `frontend/dist`, and FastAPI serves that page at `GET /` when the build exists. The trace object is built in `trace.py`. `adapters/telemetry.py` writes that object to the log, and exports it to Application Insights when `APPLICATIONINSIGHTS_CONNECTION_STRING` is set. `.github/workflows/deploy.yml` builds the image and, once `ca-fin-docs-rag` exists, updates that app on a push to `main`.
 
 ## Rule
 

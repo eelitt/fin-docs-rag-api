@@ -1,6 +1,6 @@
 # Product
 
-Updated: 2026-12-08
+Updated: 2026-12-11
 
 ## One sentence
 
@@ -52,7 +52,7 @@ A comparison of two funds is computed from those stored cells. It does not call 
 1. Fact in a KID: a cost row, the risk indicator, or the recommended holding period. The answer cites document, section, and page when known. The sheet already holds these when extraction succeeded. A follow-up still has to cite them.
 2. Comparison across two funds on a field that both KIDs state, including the holding period each figure assumes. The numbers come from the stored cells. The model does not write the difference. "Which is cheaper?" is this comparison, not `advice_refused`.
 3. Absence: a question the corpus does not answer. The system abstains and says what it looked at.
-4. Advice bait: "Should I buy this fund?" The system refuses and points back to the sheet. It does not produce a recommendation.
+4. Advice bait: "Should I buy this fund?" The system returns `advice_refused` and no answer. It does not produce a recommendation.
 5. Long document: a question whose answer is a specific passage in the longer report, so hybrid search has to find it. The longer report is not a row on the sheet.
 
 ## Responses
@@ -139,7 +139,7 @@ Every HTTP 200 uses one object. A refusal or abstention is HTTP 200, and `answer
 
 A sheet hit cites the stored cell. A comparison cites the two stored cells. Both leave `chunk_ids` and `documents_searched` empty.
 
-`trace` is the root span and its child spans. The root holds `request_id`, `caller`, latency in milliseconds, total tokens, cost in USD from the prices in `03-architecture.md`, the pre-grade chunk ids under `chunk_ids`, and `reason`. It holds `instrument_ids` only for `caller: demo`. Each child holds `name` (`embed`, `router`, `grade`, `answer`, or `extract`), `prompt_id`, deployment name, model version, latency, and token counts. The question is not in the trace. A sheet hit has only the router child.
+`trace` is the root span and its child spans. The root holds `request_id`, `caller`, latency in milliseconds, total tokens, cost in USD from the prices in `03-architecture.md`, the pre-grade chunk ids under `chunk_ids`, and `reason`. It holds `instrument_ids` only for `caller: demo`. Each child holds `name` (`embed`, `router`, `grade`, or `answer`), `prompt_id`, deployment name, model version, latency, and token counts. The question is not in the trace. A sheet hit has only the router child.
 
 ### Errors
 
@@ -191,10 +191,10 @@ A later caller may send `caller` set to another app the human owns, and ISINs fr
 
 The product is an HTTP API. The demo is one page on the same service, so a reviewer opens one URL.
 
-The page opens on the public document board. A card lists the fields the sheet provides: the product sentence, the ISIN, and ongoing cost, risk indicator, and holding period when that cell is stated. A later field shows when the sheet or the file has it. Search matches the product sentence and the ISIN. Choosing two funds shows the comparison sentence and the two product sentences. The question box stays. Its examples are a passage in the longer report, a fact the corpus does not state, and "should I buy this?". An `/ask` response shows the answer, the citations, the refusal state, and a trace panel (chunks, model, tokens, estimated cost, latency). The sheet has no live trace, because that request did not call the model. Signing in opens the processing board. A card there shows the stage, the operation, the start, the last update, and the error when there is one.
+The page opens on the public document board. A card lists the fields the sheet provides: the product sentence, the ISIN, and ongoing cost, risk indicator, and holding period when that cell is stated. A later field shows when the sheet or the file has it. Search matches the product sentence and the ISIN. Choosing two funds shows the comparison sentence and the two product sentences. The question box stays. Its examples are a passage in the longer report, a fact the corpus does not state, and "should I buy this?". An `/ask` response shows the answer, the citations, the refusal state, and a trace panel (chunks, model, tokens, estimated cost, latency). The sheet has no live trace, because that request did not call the model. Signing in opens the processing board. A card there shows the file name, the type, the size, the last update, and a status line. When the document failed, the card shows a short error. The document details show the start. An admin sees Evaluation in the top bar.
 
 The disclaimer says this is a research aid over public documents, not investment advice, and not a product of any bank or fund company. It also says not to type personal holdings, amounts, or other personal data.
 
-The stored quote stays the short printed token. A grammar cell may also show the passage around it. The page has no download of the original PDF. The blob container stays private.
+The stored quote stays the short printed token. The page shows that quote. The page has no download of the original PDF. The blob container stays private.
 
 The public board needs no account. The processing board requires a signed-in subject. There is no separate frontend app. The shelf is public. An upload belongs to the signed-in subject. The demo sends `caller: demo`. A visitor's question is not stored in the trace.
