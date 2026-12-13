@@ -53,6 +53,7 @@ def create_app(
     eval_log: EvalLog | None = None,
     entra_client_id: str = "",
     entra_authority: str = "",
+    ping_db: Callable[[], None] | None = None,
 ) -> FastAPI:
     record = write_trace or _log_trace
     app = FastAPI()
@@ -85,6 +86,8 @@ def create_app(
         try:
             read_sheet()
             ping()
+            if ping_db is not None:
+                ping_db()
         except DependencyFailure:
             return JSONResponse(status_code=503, content={"error": "unavailable"})
         return {"status": "ok"}

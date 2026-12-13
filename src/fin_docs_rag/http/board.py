@@ -7,11 +7,12 @@ from datetime import datetime
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from fin_docs_rag.domain.board import document_view
-from fin_docs_rag.domain.records import Document, User, mark_deleted
+from fin_docs_rag.domain.board import document_view, stale_running, system_retrying
+from fin_docs_rag.domain.jobs import fail_job
+from fin_docs_rag.domain.records import Document, Stage, User, mark_deleted
 from fin_docs_rag.http.sign_in import unauthorized
 from fin_docs_rag.ports import BlobStore, DocumentStore, JobQueue, JobStore
-from fin_docs_rag.worker import enqueue_analysis
+from fin_docs_rag.worker import _failure_line, enqueue_analysis
 
 
 def register_board(
@@ -53,9 +54,11 @@ def register_board(
             return unauthorized()
         found = _owned_upload(documents, document_id, user)
         if found is None:
-            return _missing_or_forbidden(documents, document_id)
+            return JSONResponse(status_code=404, content={"error": "not_found"})
         if jobs is None or queue is None:
             return JSONResponse(status_code=503, content={"error": "unavailable"})
+        if _retry_in_progress(found, jobs):
+            return JSONResponse(status_code=409, content={"error": "not_failed"})
         failed = [job for job in jobs.for_document(found.id) if job.status == "failed"]
         if found.status != "failed" or not failed:
             return JSONResponse(status_code=409, content={"error": "not_failed"})
@@ -79,7 +82,7 @@ def register_board(
             return unauthorized()
         found = _owned_upload(documents, document_id, user)
         if found is None:
-            return _missing_or_forbidden(documents, document_id)
+            return JSONResponse(status_code=404, content={"error": "not_found"})
         if found.status != "completed":
             return JSONResponse(status_code=409, content={"error": "not_complete"})
         if jobs is None or queue is None:
@@ -116,9 +119,31 @@ def register_board(
         return {"id": found.id, "status": "deleted"}
 
     def _view(document: Document) -> dict:
+        document = _fail_stale(document)
         job_rows = [] if jobs is None else jobs.for_document(document.id)
         stage_rows = [] if jobs is None else jobs.stages(document.id)
         return document_view(document, job_rows, stage_rows, _fields(document.id), _stored_report(document.id))
+
+    def _fail_stale(document: Document) -> Document:
+        if jobs is None or documents is None:
+            return document
+        rows = jobs.for_document(document.id)
+        if not rows:
+            return document
+        latest = max(rows, key=lambda job: job.updated)
+        stage_rows = jobs.stages(document.id)
+        now = clock()
+        if not stale_running(document, latest, stage_rows, now):
+            return document
+        failed = fail_job(latest, "unavailable", "The job stopped updating.", now)
+        jobs.add(failed)
+        matched = [stage.measured_progress for stage in stage_rows if stage.name == document.stage]
+        progress = matched[-1] if matched else None
+        jobs.save_stage(Stage(document.id, document.stage, "failed", progress, now, now))
+        updated = replace(document, status="failed", updated=now)
+        documents.add(updated)
+        _failure_line(failed, "stale")
+        return updated
 
     def _fields(document_id: str) -> dict | None:
         if jobs is None:
@@ -144,6 +169,12 @@ def register_board(
         return data
 
 
+def _retry_in_progress(document: Document, jobs: JobStore) -> bool:
+    if any(job.status in {"running", "queued"} for job in jobs.for_document(document.id)):
+        return True
+    return system_retrying(document, jobs.stages(document.id))
+
+
 def _visible_document(
     documents: DocumentStore | None,
     document_id: str,
@@ -163,12 +194,6 @@ def _owned_upload(
     if found is None or found.predefined or found.owner == "":
         return None
     return found
-
-
-def _missing_or_forbidden(documents: DocumentStore | None, document_id: str) -> JSONResponse:
-    if documents is not None and documents.load(document_id) is not None:
-        return JSONResponse(status_code=403, content={"error": "forbidden"})
-    return JSONResponse(status_code=404, content={"error": "not_found"})
 
 
 def _skip(_document_id: str) -> None:

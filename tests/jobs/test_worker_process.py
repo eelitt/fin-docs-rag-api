@@ -1,4 +1,5 @@
 from fin_docs_rag.ports import Delivery
+from fin_docs_rag.worker import LockLost
 from fin_docs_rag.worker_process import process_one
 
 
@@ -31,3 +32,14 @@ def test_worker_process_calls_handle_once_for_one_message():
     assert source.renewed == ["job-1"]
     assert source.completed == ["job-1"]
     assert source.abandoned == []
+
+
+def test_a_lost_lock_abandons_the_message_and_does_not_complete_it():
+    source = OneMessage()
+
+    def handle(_message) -> None:
+        raise LockLost()
+
+    process_one(source, handle)
+    assert source.abandoned == ["job-1"]
+    assert source.completed == []

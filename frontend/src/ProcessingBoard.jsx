@@ -511,6 +511,7 @@ function Toast({ notice, onDismiss }) {
 }
 
 function cardStatus(document, shownColumn) {
+  if (document.retrying) return "Retrying";
   if (document.status === "failed") return "Failed";
   if (isWaiting(document)) return "Queued";
   if (shownColumn === "Completed") return "Report ready";

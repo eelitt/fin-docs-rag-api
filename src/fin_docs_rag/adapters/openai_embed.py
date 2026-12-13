@@ -2,9 +2,9 @@ import threading
 import time
 from collections.abc import Callable
 
-from openai import APIStatusError, AzureOpenAI, RateLimitError
+from openai import APIConnectionError, APIStatusError, APITimeoutError, AzureOpenAI, RateLimitError
 
-from fin_docs_rag.ports import ModelCall
+from fin_docs_rag.ports import DependencyFailure, ModelCall
 
 _BATCH = 16
 
@@ -59,11 +59,14 @@ class OpenAIEmbedder:
         for attempt in range(8):
             try:
                 response = self._client.embeddings.create(model=self._deployment, input=texts)
+            except (APITimeoutError, APIConnectionError) as error:
+                kind = "timeout" if isinstance(error, APITimeoutError) else "unavailable"
+                raise DependencyFailure(kind) from error
             except (RateLimitError, APIStatusError) as error:
                 status = getattr(error, "status_code", None)
-                if status not in (None, 429) or attempt == 7:
+                if status not in (None, 429, 503) or attempt == 7:
                     raise
-                time.sleep(_retry_seconds(error, delay))
+                time.sleep(min(_retry_seconds(error, delay), 60))
                 delay = min(delay * 2, 60)
                 continue
             ordered = sorted(response.data, key=lambda item: item.index)

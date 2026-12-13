@@ -1,8 +1,19 @@
 import pytest
+from azure.core.exceptions import ServiceResponseError
 
-from fin_docs_rag.adapters.search import _index, _query_filter, search_document
+from fin_docs_rag.adapters.search import AzureSearch, _index, _query_filter, search_document
 from fin_docs_rag.domain.models import Chunk
 from fin_docs_rag.domain.scope import document_scope, owned_and_public_scope, owned_scope, shelf_scope
+from fin_docs_rag.ports import DependencyFailure
+
+
+class _ReadError:
+    def __init__(self, error: Exception) -> None:
+        self._error = error
+
+    def search(self, **_kwargs):
+        raise self._error
+        yield
 
 
 def test_source_title_is_searchable_and_content_stays_the_citation_text():
@@ -47,3 +58,28 @@ def test_a_shelf_id_is_quoted_and_a_comma_or_an_apostrophe_is_rejected():
             _query_filter(None, None, owned_scope(bad))
         with pytest.raises(ValueError):
             _query_filter(None, None, document_scope("user-a", bad))
+
+
+def test_a_search_blip_while_reading_is_a_dependency_failure():
+    def hybrid(search):
+        search.hybrid("costs", [0.1], None)
+
+    def delete(search):
+        search._delete_document("doc-1")
+
+    def ping(search):
+        search.ping()
+
+    for read in (hybrid, delete, ping):
+        search = AzureSearch.__new__(AzureSearch)
+        search._docs = _ReadError(ServiceResponseError("down"))
+        with pytest.raises(DependencyFailure) as raised:
+            read(search)
+        assert str(raised.value) == "search"
+
+
+def test_a_search_read_that_is_not_transient_propagates():
+    search = AzureSearch.__new__(AzureSearch)
+    search._docs = _ReadError(ValueError("bad"))
+    with pytest.raises(ValueError):
+        search.hybrid("costs", [0.1], None)

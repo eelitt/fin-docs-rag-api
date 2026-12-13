@@ -35,20 +35,32 @@ from fin_docs_rag.ports import (
 from fin_docs_rag.steps.roles import EXTRA_SEARCHES, run_analysis, write_report
 
 _ATTEMPTS = 3
-_BACKOFF_S = 0.2
+_BACKOFF_S = 2
 _RENEW_S = 20
 _MAX_DELIVERY = 10
+_NINTH_DELIVERY = _MAX_DELIVERY - 2
 _DEPENDENCY_KINDS = frozenset({"search", "timeout", "schema", "unavailable"})
+_TRANSIENT = frozenset({"search", "timeout", "unavailable"})
 _ANALYSIS_STAGES = ("research", "analysis", "check", "report")
 logger = logging.getLogger(__name__)
 
 
-def _keep_lock(queue: JobQueue, job_id: str, done: threading.Event) -> None:
+class LockLost(Exception):
+    pass
+
+
+class Stopped(Exception):
+    pass
+
+
+def _keep_lock(queue: JobQueue, job_id: str, done: threading.Event, lost: threading.Event) -> None:
     while not done.wait(_RENEW_S):
         try:
             queue.renew(job_id)
         except Exception:
             logger.exception("renew failed")
+            lost.set()
+            return
 
 
 @dataclass
@@ -138,12 +150,63 @@ def _after_send(
     return queued
 
 
+def _delete_blob(blobs, name: str) -> None:
+    try:
+        blobs.delete(name)
+    except Exception as error:
+        if error.__class__.__name__ != "ResourceNotFoundError":
+            raise
+
+
+def _delete_report_blob(deps: WorkerDeps, document_id: str) -> None:
+    rows = deps.jobs.analyses(document_id)
+    if not rows:
+        return
+    version = max(row.version for row in rows)
+    _delete_blob(deps.blobs, f"reports/{document_id}/{version}.json")
+
+
+def _clear_stage(deps: WorkerDeps, document_id: str, name: str) -> None:
+    if name == "index":
+        deps.index.replace_document(document_id, [])
+    elif name == "report":
+        _delete_report_blob(deps, document_id)
+
+
+def _release_deleted(job: Job, deps: WorkerDeps) -> bool:
+    row = deps.documents.load(job.document_id)
+    if row is not None and row.status != "deleted":
+        return False
+    deps.index.replace_document(job.document_id, [])
+    _delete_report_blob(deps, job.document_id)
+    if job.status not in ("completed", "stopped"):
+        deps.jobs.add(stop_job(job, deps.clock()))
+    return True
+
+
+def _restart_analysis(deps: WorkerDeps, job: Job) -> bool:
+    if job.type != "analyse":
+        return False
+    if not stage_finished(deps.jobs.stages(job.document_id), "report"):
+        return False
+    return all(row.job_id != job.id for row in deps.jobs.analyses(job.document_id))
+
+
+def _require_document(deps: WorkerDeps, document_id: str) -> None:
+    row = deps.documents.load(document_id)
+    if row is None or row.status == "deleted":
+        raise Stopped()
+
+
 def handle(delivery: Delivery, deps: WorkerDeps, worker_id: str = "worker") -> None:
     job = deps.jobs.get(delivery.job_id)
     if job is None:
         return
-    if delivery.dead or delivery.delivery_count >= _MAX_DELIVERY - 1:
-        _dead_letter(job, deps)
+    if _release_deleted(job, deps):
+        return
+    if delivery.dead or delivery.delivery_count >= _NINTH_DELIVERY:
+        if job.status not in ("completed", "stopped"):
+            _dead_letter(job, deps)
         return
     run_document(delivery.job_id, deps, worker_id, delivery.delivery_count > 0)
 
@@ -152,7 +215,7 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
     claimed = deps.jobs.claim(job_id, worker_id, deps.clock(), redelivered)
     if claimed is None:
         return
-    if claimed.type == "analyse":
+    if _restart_analysis(deps, claimed):
         deps.jobs.drop_stages(claimed.document_id, _ANALYSIS_STAGES)
     log = _logger(claimed)
     deps.write_trace({"trace_id": claimed.trace_id, "job_id": claimed.id, "name": "worker"})
@@ -160,6 +223,8 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
     chunks: list[Chunk] | None = None
     children: list[dict] = []
     passes = {"n": 0}
+    lost = threading.Event()
+    automatic = {"on": redelivered}
 
     def publish() -> None:
         deps.write_trace(
@@ -208,7 +273,18 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
 
     def mark(name: str, fraction: float) -> None:
         now = deps.clock()
-        deps.jobs.save_stage(Stage(document_id, name, "running", fraction, now, now))
+        state = "retrying" if automatic["on"] else "running"
+        deps.jobs.save_stage(Stage(document_id, name, state, fraction, now, now))
+
+    def hold(name: str, status: str) -> None:
+        now = deps.clock()
+        try:
+            row = document()
+            if row is not None and row.status != "deleted":
+                deps.documents.add(replace(row, status=status, stage=name, updated=now))
+            deps.jobs.save_stage(Stage(document_id, name, "retrying", kept(name), now, now))
+        except DependencyFailure:
+            log.exception("retry status")
 
     def wrote(name: str) -> None:
         deps.jobs.save_role(job_id, RoleCall(name, "", 0, (), "ok"))
@@ -230,51 +306,71 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
 
     def run(name: str, status: str, work: Callable[[], None]) -> bool:
         if deleted():
+            _clear_stage(deps, document_id, name)
             stop()
             return False
         if stage_finished(deps.jobs.stages(document_id), name):
             log.info("skip %s", name)
             return True
         for attempt in range(_ATTEMPTS):
-            row = document()
-            if row is None or row.status == "deleted":
-                stop()
-                return False
-            deps.queue.renew(job_id)
-            deps.documents.add(replace(row, status=status, stage=name, updated=deps.clock()))
-            if name == "index":
-                mark(name, 0)
+            automatic["on"] = redelivered or attempt > 0
+            try:
+                deps.queue.renew(job_id)
+            except Exception:
+                log.exception("renew failed")
+                hold(name, status)
+                raise LockLost()
             done = threading.Event()
-            renewer = threading.Thread(target=_keep_lock, args=(deps.queue, job_id, done), daemon=True)
+            lost.clear()
+            renewer = threading.Thread(target=_keep_lock, args=(deps.queue, job_id, done, lost), daemon=True)
             renewer.start()
             try:
-                work()
-            except DependencyFailure as error:
-                if attempt + 1 == _ATTEMPTS:
-                    kind = _failure_kind(name, error)
-                    message = "unavailable"
-                    if kind == "schema":
-                        message = "The model reply did not match the required format, including after one retry."
-                    fail(name, "unavailable", message, kind)
+                try:
+                    row = document()
+                    if row is None or row.status == "deleted":
+                        _clear_stage(deps, document_id, name)
+                        raise Stopped()
+                    if automatic["on"]:
+                        hold(name, status)
+                    deps.documents.add(replace(row, status=status, stage=name, updated=deps.clock()))
+                    if name == "index":
+                        mark(name, 0)
+                    work()
+                    if lost.is_set():
+                        raise LockLost()
+                except Stopped:
+                    stop()
                     return False
-                deps.sleep(_BACKOFF_S * 2**attempt)
-                continue
-            except NoTextLayer:
-                fail(name, "rejected", "The PDF has no text layer, so it could not be read.", name)
-                return False
-            except ValueError as error:
-                fail(name, "rejected", str(error), name)
-                return False
-            except Exception:
-                log.exception("unexpected %s", name)
-                fail(name, "unexpected", "unexpected", name)
-                return False
+                except LockLost:
+                    hold(name, status)
+                    raise
+                except DependencyFailure as error:
+                    kind = _failure_kind(name, error)
+                    if kind not in _TRANSIENT or attempt + 1 == _ATTEMPTS:
+                        message = "unavailable"
+                        if kind == "schema":
+                            message = "The model reply did not match the required format, including after one retry."
+                        fail(name, "unavailable", message, kind)
+                        return False
+                    hold(name, status)
+                    deps.sleep(_BACKOFF_S * 2**attempt)
+                    continue
+                except NoTextLayer:
+                    fail(name, "rejected", "The PDF has no text layer, so it could not be read.", name)
+                    return False
+                except ValueError as error:
+                    fail(name, "rejected", str(error), name)
+                    return False
+                except Exception:
+                    log.exception("unexpected %s", name)
+                    fail(name, "unexpected", "unexpected", name)
+                    return False
+                finish(name)
+                log.info("%s", name)
+                return True
             finally:
                 done.set()
                 renewer.join()
-            finish(name)
-            log.info("%s", name)
-            return True
         return False
 
     try:
@@ -290,7 +386,11 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
             return
         if ran_assist:
             wrote("extraction_assist")
-        if not run("index", "indexing", lambda: _index(document(), texts(), deps, lambda fraction: mark("index", fraction))):
+        if not run(
+            "index",
+            "indexing",
+            lambda: _index(document(), texts(), deps, lambda fraction: mark("index", fraction), lost.is_set),
+        ):
             return
 
         def analyse() -> None:
@@ -300,11 +400,21 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
                 job_id,
                 children,
                 on_progress=lambda fraction: mark("analysis", fraction),
+                stop=lost.is_set,
             )
 
         if not run("analysis", "analysing", analyse):
             return
-        if not run("report", "generating_report", lambda: write_report(document(), deps, job_id, children)):
+        if not run(
+            "report",
+            "generating_report",
+            lambda: write_report(document(), deps, job_id, children, stop=lost.is_set),
+        ):
+            return
+        if deleted():
+            deps.index.replace_document(document_id, [])
+            _delete_report_blob(deps, document_id)
+            stop()
             return
         now = deps.clock()
         row = document()
@@ -316,10 +426,14 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
         publish()
 
 
-def _index(document: Document, chunks: list[Chunk], deps: WorkerDeps, mark) -> None:
+def _index(document: Document, chunks: list[Chunk], deps: WorkerDeps, mark, stop: Callable[[], bool]) -> None:
+    _require_document(deps, document.id)
     total = len(chunks)
     rows = []
     for index, chunk in enumerate(chunks):
+        if stop():
+            raise LockLost()
+        _require_document(deps, document.id)
         rows.append(
             index_row(
                 chunk,
@@ -333,7 +447,14 @@ def _index(document: Document, chunks: list[Chunk], deps: WorkerDeps, mark) -> N
         )
         if total:
             mark((index + 1) / total)
+    if stop():
+        raise LockLost()
+    _require_document(deps, document.id)
     deps.index.replace_document(document.id, rows)
+    row = deps.documents.load(document.id)
+    if row is None or row.status == "deleted":
+        deps.index.replace_document(document.id, [])
+        raise Stopped()
 
 
 def _stage_progress(deps: WorkerDeps, document_id: str, name: str) -> float | None:
@@ -341,15 +462,24 @@ def _stage_progress(deps: WorkerDeps, document_id: str, name: str) -> float | No
     return matched[-1] if matched else None
 
 
+def settle_dead_letters(source, deps: WorkerDeps) -> None:
+    for job_id in source.dead_letters():
+        job = deps.jobs.get(job_id)
+        if job is not None and job.status not in ("completed", "stopped"):
+            _dead_letter(job, deps)
+        source.complete_dead(job_id)
+
+
 def _dead_letter(job: Job, deps: WorkerDeps) -> None:
     now = deps.clock()
     row = deps.documents.load(job.document_id)
+    kind = row.stage if row is not None else "dead_letter"
     if row is not None:
         deps.jobs.save_stage(Stage(row.id, row.stage, "failed", _stage_progress(deps, row.id, row.stage), now, now))
         if row.status != "deleted":
             deps.documents.add(replace(row, status="failed", stage=row.stage, updated=now))
-        _failure_line(job, row.stage)
     deps.jobs.add(fail_job(job, "dead_letter", "dead-lettered", now))
+    _failure_line(job, kind, "dead_letter")
     _logger(job).info("dead-lettered")
 
 
@@ -360,11 +490,17 @@ def _failure_kind(stage: str, error: DependencyFailure) -> str:
     return stage
 
 
-def _failure_line(job: Job, kind: str) -> None:
+def _failure_line(job: Job, kind: str, signal: str = "job_failed") -> None:
     _logger(job).info(
         "%s",
         json.dumps(
-            {"trace_id": job.trace_id, "job_id": job.id, "kind": kind, "status": "failed"},
+            {
+                "trace_id": job.trace_id,
+                "job_id": job.id,
+                "kind": kind,
+                "status": "failed",
+                "signal": signal,
+            },
             ensure_ascii=False,
         ),
     )

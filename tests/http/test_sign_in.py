@@ -43,6 +43,9 @@ class MemoryDocumentStore:
             if document.owner == caller_id and not document.predefined
         ]
 
+    def load(self, document_id: str) -> Document | None:
+        return self.documents.get(document_id)
+
 
 class MemoryBlob:
     def __init__(self) -> None:
@@ -158,6 +161,25 @@ def test_board_delete_and_another_users_document_require_a_subject():
     assert missing_delete.status_code == 404
     assert documents.get("own-doc", "user-a") == own
     assert documents.get("shelf-doc", None) == shelf
+
+
+def test_another_user_cannot_delete_retry_or_analyse():
+    documents = MemoryDocumentStore()
+    other = _document("other-doc", "user-b", False)
+    shelf = _document("shelf-doc", "", True)
+    documents.add(other)
+    documents.add(shelf)
+    headers = {"x-subject": "user-a", "x-email": "a@example.com"}
+    with TestClient(_app(MemoryUserStore(), documents)) as client:
+        deleted = client.delete("/documents/other-doc", headers=headers)
+        retry = client.post("/documents/other-doc/retry", headers=headers)
+        analysis = client.post("/documents/other-doc/analysis", headers=headers)
+        shelf_retry = client.post("/documents/shelf-doc/retry", headers=headers)
+    assert deleted.status_code == 404
+    assert retry.status_code == 404
+    assert analysis.status_code == 404
+    assert shelf_retry.status_code == 404
+    assert documents.load("other-doc") == other
 
 
 def test_sign_in_config_is_public_and_missing_when_unset():

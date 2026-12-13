@@ -1,4 +1,4 @@
-from azure.servicebus import ServiceBusClient, ServiceBusMessage
+from azure.servicebus import ServiceBusClient, ServiceBusMessage, ServiceBusSubQueue
 
 from fin_docs_rag.ports import Delivery
 
@@ -11,6 +11,8 @@ class ServiceBusQueue:
         self._service = None
         self._receiver = None
         self._held: dict[str, object] = {}
+        self._dead_receiver = None
+        self._dead_held: dict[str, object] = {}
 
     def send(self, job_id: str) -> None:
         with self._bus().get_queue_sender(self._queue) as sender:
@@ -38,6 +40,41 @@ class ServiceBusQueue:
         if message is None or self._receiver is None:
             return
         self._receiver.complete_message(message)
+
+    def dead_letters(self) -> list[str]:
+        receiver = self._bus().get_queue_receiver(
+            queue_name=self._queue,
+            sub_queue=ServiceBusSubQueue.DEAD_LETTER,
+            max_wait_time=1,
+        )
+        receiver.__enter__()
+        self._dead_receiver = receiver
+        try:
+            messages = receiver.receive_messages(max_message_count=50, max_wait_time=1)
+        except Exception:
+            self._close_dead()
+            raise
+        found = []
+        for message in messages:
+            job_id = _text(message.body)
+            self._dead_held[job_id] = message
+            found.append(job_id)
+        if not found:
+            self._close_dead()
+        return found
+
+    def complete_dead(self, job_id: str) -> None:
+        message = self._dead_held.pop(job_id, None)
+        if message is not None and self._dead_receiver is not None:
+            self._dead_receiver.complete_message(message)
+        if not self._dead_held:
+            self._close_dead()
+
+    def _close_dead(self) -> None:
+        receiver = self._dead_receiver
+        self._dead_receiver = None
+        if receiver is not None:
+            receiver.__exit__(None, None, None)
 
     def abandon(self, job_id: str) -> None:
         message = self._held.pop(job_id, None)

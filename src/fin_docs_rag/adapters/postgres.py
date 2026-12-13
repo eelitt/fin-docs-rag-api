@@ -1,9 +1,13 @@
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 import psycopg
+from psycopg import InterfaceError, OperationalError
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+
+from fin_docs_rag.ports import DependencyFailure
 
 from fin_docs_rag.domain.records import (
     Analysis,
@@ -19,8 +23,9 @@ from fin_docs_rag.domain.verify import walk_leaves
 
 
 class Database:
-    def __init__(self, conn) -> None:
+    def __init__(self, conn, connect: Callable[[], object]) -> None:
         self.conn = conn
+        self._connect = connect
         self._lock = threading.Lock()
 
     def migrate(self) -> None:
@@ -31,21 +36,33 @@ class Database:
             self.conn.commit()
 
     def one(self, sql: str, params: tuple = ()) -> dict | None:
-        with self._lock:
-            row = self.conn.execute(sql, params).fetchone()
-            self.conn.commit()
-            return row
+        return self._read(lambda: self.conn.execute(sql, params).fetchone())
 
     def many(self, sql: str, params: tuple = ()) -> list[dict]:
-        with self._lock:
-            rows = self.conn.execute(sql, params).fetchall()
-            self.conn.commit()
-            return rows
+        return self._read(lambda: self.conn.execute(sql, params).fetchall())
 
     def run(self, sql: str, params: tuple = ()) -> None:
+        self._read(lambda: self.conn.execute(sql, params))
+
+    def _read(self, query):
         with self._lock:
-            self.conn.execute(sql, params)
-            self.conn.commit()
+            try:
+                result = query()
+                self.conn.commit()
+            except (OperationalError, InterfaceError) as error:
+                self._reconnect()
+                raise DependencyFailure("unavailable") from error
+            return result
+
+    def _reconnect(self) -> None:
+        try:
+            self.conn.close()
+        except Exception:
+            pass
+        try:
+            self.conn = self._connect()
+        except Exception:
+            pass
 
 
 class Stores:
@@ -58,16 +75,18 @@ class Stores:
 
 
 def connect_stores(host: str, database: str, user: str, password: str) -> Stores:
-    conn = psycopg.connect(
-        host=host,
-        dbname=database,
-        user=user,
-        password=password,
-        sslmode="require",
-        connect_timeout=10,
-        row_factory=dict_row,
-    )
-    db = Database(conn)
+    def connect():
+        return psycopg.connect(
+            host=host,
+            dbname=database,
+            user=user,
+            password=password,
+            sslmode="require",
+            connect_timeout=10,
+            row_factory=dict_row,
+        )
+
+    db = Database(connect(), connect)
     db.migrate()
     return Stores(db, PostgresUsers(db), PostgresDocuments(db), PostgresJobs(db), PostgresEval(db))
 
@@ -115,6 +134,7 @@ class PostgresDocuments:
                 stage = EXCLUDED.stage,
                 created = EXCLUDED.created,
                 updated = EXCLUDED.updated
+            WHERE documents.status <> 'deleted' OR EXCLUDED.status = 'deleted'
             """,
             _document_values(document),
         )

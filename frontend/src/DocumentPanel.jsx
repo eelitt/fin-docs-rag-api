@@ -56,7 +56,7 @@ export function DocumentPanel({ document, onClose, onRetry, onDelete, retrying }
   }, [reportOpen, confirmingDelete]);
   if (!document) return null;
   const progress = panelProgress(document);
-  const badge = currentStageState(document);
+  const badge = document.retrying ? "retrying" : currentStageState(document);
   const activity = activityItems(document);
   const reportFields = document.report?.fields || document.fields;
   const fields = fieldEntries(reportFields);
@@ -273,6 +273,7 @@ function StatusBadge({ status }) {
     queued: "Queued",
     pending: "Pending",
     failed: "Failed",
+    retrying: "Retrying",
   };
   return (
     <span className={`detail-status ${status}`}>
@@ -395,7 +396,7 @@ function activityItems(document) {
     ];
   }
   return rows.map((item) => ({
-    status: item.status === "failed" ? "failed" : item.status === "running" ? "active" : "completed",
+    status: item.status === "failed" ? "failed" : item.status === "running" || item.status === "retrying" ? "active" : "completed",
     title: activityTitle(item),
     detail: item.status === "failed" ? failureGuide(document)?.short || "" : "",
     time: item.updated,
@@ -407,6 +408,7 @@ function activityTitle(item) {
   if (item.status === "completed") return `${name} completed`;
   if (item.status === "failed") return `${name} failed`;
   if (item.status === "running") return `${name} in progress`;
+  if (item.status === "retrying") return `${name} retrying`;
   return name;
 }
 

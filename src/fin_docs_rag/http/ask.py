@@ -190,7 +190,7 @@ def _dependency_line(request_id: str, error: DependencyFailure) -> None:
     logger.info(
         "%s",
         json.dumps(
-            {"request_id": request_id, "kind": kind, "status": "unavailable"},
+            {"request_id": request_id, "kind": kind, "status": "unavailable", "signal": "ask_unavailable"},
             ensure_ascii=False,
         ),
     )

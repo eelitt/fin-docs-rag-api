@@ -77,7 +77,7 @@ const DELETE_FILE = {
 };
 
 export function failureGuide(document) {
-  if (!document || document.status !== "failed") return null;
+  if (!document || document.retrying || document.status !== "failed") return null;
   const error = document.error || "";
   if (error === "unavailable" && document.column === "Uploaded") {
     return {

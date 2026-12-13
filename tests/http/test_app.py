@@ -53,7 +53,7 @@ def _answer() -> Answer:
     )
 
 
-def _client(sheet=None, ask=None, now=None, ping=None, write_trace=None, static_dir=None):
+def _client(sheet=None, ask=None, now=None, ping=None, write_trace=None, static_dir=None, ping_db=None):
     calls = {"n": 0}
 
     def read_sheet():
@@ -72,6 +72,7 @@ def _client(sheet=None, ask=None, now=None, ping=None, write_trace=None, static_
         now=now or Clock(),
         write_trace=write_trace,
         static_dir=static_dir,
+        ping_db=ping_db,
     )
     return app, calls
 
@@ -194,6 +195,20 @@ def test_a_rejected_ask_does_not_advance_the_rate_limit():
     assert len(seen) == 21
 
 
+def test_ready_fails_when_postgres_is_down_and_the_sheet_still_opens():
+    def ping_db():
+        raise DependencyFailure("unavailable")
+
+    app, _calls = _client(ping_db=ping_db)
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+        ready = client.get("/ready")
+        sheet = client.get("/sheet")
+    assert ready.status_code == 503
+    assert ready.json() == {"error": "unavailable"}
+    assert sheet.status_code == 200
+
+
 def test_dependency_failure_is_unavailable_and_hides_the_trace():
     request_id = str(uuid.uuid4())
     written = []
@@ -229,7 +244,9 @@ def test_a_dependency_failure_writes_one_json_line(caplog):
         for record in caplog.records
         if record.name == "fin_docs_rag.http.ask" and record.getMessage().startswith("{")
     ]
-    assert lines == [{"request_id": request_id, "kind": "search", "status": "unavailable"}]
+    assert lines == [
+        {"request_id": request_id, "kind": "search", "status": "unavailable", "signal": "ask_unavailable"}
+    ]
     assert question not in caplog.text
 
 

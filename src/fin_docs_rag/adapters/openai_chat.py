@@ -10,6 +10,8 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from fin_docs_rag.domain.models import REPORT_FIELDS
 from fin_docs_rag.ports import DependencyFailure, ModelCall, PromptSource
 
+_RATE_STATUSES = frozenset({429, 503})
+_RATE_TRIES = 8
 _COLUMNS = (
     "product",
     "sri",
@@ -291,7 +293,11 @@ class OpenAIChat:
         started = time.perf_counter()
         self._local.records = []
         response = None
-        for attempt in (1, 2):
+        schema_attempts = 0
+        rate_attempts = 0
+        delay = 2.0
+        while True:
+            attempt = schema_attempts + rate_attempts + 1
             attempt_started = time.perf_counter()
             try:
                 response = self._client.chat.completions.create(
@@ -308,18 +314,29 @@ class OpenAIChat:
                 )
                 content = response.choices[0].message.content or ""
                 parsed = model.model_validate(json.loads(content))
-            except (APITimeoutError, APIConnectionError, APIStatusError) as error:
+            except (APITimeoutError, APIConnectionError) as error:
                 self._save(prompt_id, started, attempt_started, attempt, None)
                 kind = "timeout" if isinstance(error, APITimeoutError) else "unavailable"
                 raise DependencyFailure(kind) from error
+            except APIStatusError as error:
+                self._save(prompt_id, started, attempt_started, attempt, None)
+                status = getattr(error, "status_code", None)
+                if status in _RATE_STATUSES and rate_attempts + 1 < _RATE_TRIES:
+                    rate_attempts += 1
+                    time.sleep(min(_retry_seconds(error, delay), 60))
+                    delay = min(delay * 2, 60)
+                    continue
+                if status in _RATE_STATUSES:
+                    raise DependencyFailure("unavailable") from error
+                raise DependencyFailure("http") from error
             except (json.JSONDecodeError, ValidationError) as error:
                 self._save(prompt_id, started, attempt_started, attempt, response)
-                if attempt == 2:
+                schema_attempts += 1
+                if schema_attempts >= 2:
                     raise DependencyFailure("schema") from error
                 continue
             self._save(prompt_id, started, attempt_started, attempt, response)
             return parsed.model_dump()
-        raise DependencyFailure("schema")
 
     def _save(self, prompt_id: str, started: float, attempt_started: float, attempts: int, response) -> None:
         usage = getattr(response, "usage", None) if response is not None else None
@@ -342,3 +359,17 @@ class OpenAIChat:
             attempts=attempts,
             attempt_records=tuple(records),
         )
+
+
+def _retry_seconds(error: Exception, fallback: float) -> float:
+    response = getattr(error, "response", None)
+    headers = getattr(response, "headers", None)
+    if headers is None:
+        return fallback
+    raw = headers.get("retry-after")
+    if raw is None:
+        return fallback
+    try:
+        return float(raw)
+    except ValueError:
+        return fallback

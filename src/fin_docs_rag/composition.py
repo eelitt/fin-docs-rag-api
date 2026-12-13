@@ -91,6 +91,24 @@ def build_ask_deps(settings: Settings) -> AskDeps:
     return AskDeps(chat=chat, embedder=embedder, search=search, sheet=sheet)
 
 
+def _remove_report(jobs, blobs, document_id: str) -> None:
+    from azure.core.exceptions import ResourceNotFoundError
+
+    for report in jobs.reports(document_id):
+        try:
+            blobs.delete(report.blob_location)
+        except ResourceNotFoundError:
+            continue
+
+
+def _remove_chunks(jobs, queue, document_id: str) -> None:
+    rows = jobs.for_document(document_id)
+    if not rows:
+        return
+    latest = max(rows, key=lambda job: job.updated)
+    queue.send(latest.id)
+
+
 def build_app(settings: Settings):
     blob, embedder, search = build_ingest(settings)
     chat = build_chat(settings)
@@ -117,15 +135,31 @@ def build_app(settings: Settings):
         )
 
     ports = {}
+    ping_db = None
     if settings.postgres_host:
         stores = _stores(settings)
+
+        def ping_db() -> None:
+            stores.db.one("SELECT 1")
+
+        uploads = _uploads(settings)
+        queue = _queue(settings)
+
+        def remove_report(document_id: str) -> None:
+            _remove_report(stores.jobs, uploads, document_id)
+
+        def remove_chunks(document_id: str) -> None:
+            _remove_chunks(stores.jobs, queue, document_id)
+
         ports = {
             "users": stores.users,
             "documents": stores.documents,
             "jobs": stores.jobs,
             "eval_log": stores.eval,
-            "queue": _queue(settings),
-            "uploads": _uploads(settings),
+            "queue": queue,
+            "uploads": uploads,
+            "remove_chunks": remove_chunks,
+            "remove_report": remove_report,
             "sign_in": lambda headers: entra_sign_in(
                 headers, settings.entra_client_id, settings.entra_authority
             ),
@@ -138,6 +172,7 @@ def build_app(settings: Settings):
         check_pdf=upload_error,
         entra_client_id=settings.entra_client_id,
         entra_authority=settings.entra_authority,
+        ping_db=ping_db,
         **ports,
     )
 

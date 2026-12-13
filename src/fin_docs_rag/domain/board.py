@@ -1,4 +1,9 @@
+from datetime import datetime, timedelta
+
 from fin_docs_rag.domain.records import Document, Job, Stage
+
+_STALE = timedelta(minutes=15)
+_IDLE = {"failed", "completed", "deleted", "stopped"}
 
 _STATUS_COLUMN = {
     "uploaded": "Uploaded",
@@ -27,6 +32,30 @@ def board_column(status: str, stage: str) -> str:
     if status in {"failed", "queued"}:
         return _STAGE_COLUMN.get(stage, "Uploaded")
     return _STATUS_COLUMN.get(status, _STAGE_COLUMN.get(stage, "Uploaded"))
+
+
+def stale_running(
+    document: Document,
+    job: Job | None,
+    stage_rows: list[Stage],
+    now: datetime,
+) -> bool:
+    if job is None or job.status != "running" or document.status in _IDLE:
+        return False
+    updated = document.updated
+    if stage_rows:
+        updated = max(updated, max(stage.updated for stage in stage_rows))
+    return now - updated >= _STALE
+
+
+def system_retrying(document: Document, stage_rows: list[Stage]) -> bool:
+    if document.status in {"failed", "completed", "deleted", "stopped"}:
+        return False
+    matched = [stage for stage in stage_rows if stage.name == document.stage]
+    if not matched:
+        return False
+    latest = max(matched, key=lambda stage: stage.updated)
+    return latest.status == "retrying"
 
 
 def document_view(
@@ -61,6 +90,8 @@ def document_view(
     error = _error(document, job_rows)
     if error:
         body["error"] = error
+    if system_retrying(document, stage_rows):
+        body["retrying"] = True
     if fields is not None:
         body["fields"] = fields
     if report is not None:

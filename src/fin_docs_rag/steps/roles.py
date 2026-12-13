@@ -31,7 +31,14 @@ _GAP_TERMS = {
 }
 
 
-def run_analysis(document: Document, deps, job_id: str, children: list[dict], on_progress=None) -> int:
+def _halt(stop) -> None:
+    if stop is not None and stop():
+        from fin_docs_rag.worker import LockLost
+
+        raise LockLost()
+
+
+def run_analysis(document: Document, deps, job_id: str, children: list[dict], on_progress=None, stop=None) -> int:
     version = _next_version(deps, document.id)
     passes = 0
     beats = 0
@@ -52,6 +59,7 @@ def run_analysis(document: Document, deps, job_id: str, children: list[dict], on
     while passes < 1 + EXTRA_SEARCHES:
         query = _QUERY if stored is None else _gap_query(stored)
         fresh, call = _research(document, deps, query)
+        _halt(stop)
         embed_call = deps.embedder.last_call
         if not fresh and stored is None:
             empty += 1
@@ -79,6 +87,7 @@ def run_analysis(document: Document, deps, job_id: str, children: list[dict], on
             return _analyse(found, deps, prior)
 
         data, call = once(chunks, rejected)
+        _halt(stop)
         noted(deps, job_id, children, "analysis", call.prompt_id, call, _claim_ids(data), passes)
         stored, rejected = checked_report(data, chunks)
         dropped = dropped + rejected
@@ -88,7 +97,9 @@ def run_analysis(document: Document, deps, job_id: str, children: list[dict], on
         if not _gaps(stored) or passes == 1 + EXTRA_SEARCHES:
             noted(deps, job_id, children, "check", "", None, evidence, passes)
             break
+        _halt(stop)
         data = deps.chat.complete("check_v1", {"fields": _states(stored)})
+        _halt(stop)
         call = deps.chat.last_call
         if call is None:
             raise DependencyFailure("check")
@@ -98,13 +109,19 @@ def run_analysis(document: Document, deps, job_id: str, children: list[dict], on
     return passes
 
 
-def write_report(document: Document, deps, job_id: str, children: list[dict]) -> None:
+def write_report(document: Document, deps, job_id: str, children: list[dict], stop=None) -> None:
     analysis = _latest(deps, document.id)
     quotes = stated_quotes(analysis.structured_result)
     data = deps.chat.complete("report_v1", {"quotes": quotes})
+    _halt(stop)
     call = deps.chat.last_call
     if call is None:
         raise DependencyFailure("report")
+    from fin_docs_rag.worker import Stopped, _delete_blob
+
+    row = deps.documents.load(document.id)
+    if row is None or row.status == "deleted":
+        raise Stopped()
     sentences = data.get("sentences")
     if not isinstance(sentences, list) or any(not isinstance(item, str) for item in sentences):
         raise ValueError("The model did not return a list of sentences.")
@@ -112,6 +129,10 @@ def write_report(document: Document, deps, job_id: str, children: list[dict]) ->
     body = {"fields": analysis.structured_result, "summary": kept}
     location = f"reports/{document.id}/{analysis.version}.json"
     deps.blobs.put(location, json.dumps(body).encode())
+    row = deps.documents.load(document.id)
+    if row is None or row.status == "deleted":
+        _delete_blob(deps.blobs, location)
+        raise Stopped()
     deps.jobs.save_report(Report(document.id, analysis.version, location, analysis.version, deps.clock()))
     _wrote(deps, job_id, children, "report", call.prompt_id, call, [], None)
 

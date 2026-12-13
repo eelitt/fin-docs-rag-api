@@ -1,5 +1,15 @@
-from azure.core.exceptions import ResourceExistsError
+from azure.core.exceptions import (
+    HttpResponseError,
+    ResourceExistsError,
+    ResourceNotFoundError,
+    ServiceRequestError,
+    ServiceResponseError,
+)
 from azure.storage.blob import BlobServiceClient, ContentSettings
+
+from fin_docs_rag.ports import DependencyFailure
+
+_TRANSIENT_STATUS = frozenset({408, 429, 500, 502, 503, 504})
 
 
 class AzureBlobStore:
@@ -19,15 +29,37 @@ class AzureBlobStore:
 
     def put(self, name: str, data: bytes) -> None:
         media = "application/json" if name.endswith(".json") else "application/pdf"
-        self._client.upload_blob(
-            name,
-            data,
-            overwrite=True,
-            content_settings=ContentSettings(content_type=media),
-        )
+
+        def upload() -> None:
+            self._client.upload_blob(
+                name,
+                data,
+                overwrite=True,
+                content_settings=ContentSettings(content_type=media),
+            )
+
+        _call(upload)
 
     def get(self, name: str) -> bytes:
-        return self._client.download_blob(name).readall()
+        return _call(lambda: self._client.download_blob(name).readall())
 
     def delete(self, name: str) -> None:
-        self._client.delete_blob(name)
+        _call(lambda: self._client.delete_blob(name))
+
+
+def _call(action):
+    try:
+        return action()
+    except ResourceNotFoundError:
+        raise
+    except Exception as error:
+        if _transient(error):
+            raise DependencyFailure("unavailable") from error
+        raise
+
+
+def _transient(error: Exception) -> bool:
+    if isinstance(error, (ServiceRequestError, ServiceResponseError)):
+        return True
+    status = getattr(error, "status_code", None)
+    return isinstance(error, HttpResponseError) and status in _TRANSIENT_STATUS

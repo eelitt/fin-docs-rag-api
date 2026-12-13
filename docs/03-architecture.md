@@ -1,6 +1,6 @@
 # Architecture
 
-Updated: 2026-12-08
+Updated: 2026-12-13
 
 ## Stack
 
@@ -59,9 +59,13 @@ The same process serves:
 - `GET /compare` — `isin_a` and `isin_b`, and the ongoing-cost sentence. The body is in `02-product.md`. No model call.
 - `POST /ask` — the follow-up. Body is the request envelope in `02-product.md`. HTTP 200 is the answer object there, including `request_id` and the trace. A failed check is the error object there. A field outside the envelope in `02-product.md` is HTTP 400 and does not call the model.
 - `GET /health` — liveness. The process is up. It does not touch Azure.
-- `GET /ready` — readiness. It reads `sheet.json` and pings search. It does not call a model. A missing sheet or a missing index is HTTP 503.
+- `GET /ready` — readiness. It reads `sheet.json`, pings search, and checks Postgres when that database is configured. It does not call a model. A missing sheet, a missing index, or a database the app cannot reach is HTTP 503.
 
-The web app liveness probe is `/health`. The readiness probe is `/ready`. An unavailable Basic search service then stops traffic without a restart loop. Before 24 December 2026, delete Basic search, Postgres, and Service Bus, point `ca-fin-docs-rag` back at the Free search service, and re-ingest the shelf.
+The web app liveness probe is `/health`. The readiness probe is `/ready`. An unavailable Basic search service then stops traffic without a restart loop.
+
+A card that says Retrying has no Retry button. When a service did not respond, or the stage stopped unexpectedly, press Retry. A file that cannot be read offers delete. Ready is 503 when the blob, search, or Postgres is down. The worker fails a job that is not completed or stopped on the ninth delivery and completes that message. The tenth delivery stays on the main queue when that fail was not saved. A card that is still running is marked failed when the board or the document is read if the document or its latest stage has not updated for 15 minutes, and Retry sends it again. A dead-lettered job that is not completed or stopped is marked failed when a worker starts. Ask failures, failed jobs, and dead letters are the log signals `ask_unavailable`, `job_failed`, and `dead_letter`. Those signals are not wired to an alert rule. That stands through the removal before 24 December 2026.
+
+Before 24 December 2026, delete Basic search, Postgres, and Service Bus, point `ca-fin-docs-rag` back at the Free search service, and re-ingest the shelf.
 
 The UI is a Vite React app in `frontend/`. The image build produces static files, and FastAPI serves them at `/` on the same origin. There is no Node process in production, no Static Web Apps site, and no second host. The page is a demo client.
 

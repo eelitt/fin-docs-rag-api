@@ -1,6 +1,6 @@
 # Product
 
-Updated: 2026-12-11
+Updated: 2026-12-13
 
 ## One sentence
 
@@ -191,7 +191,7 @@ A later caller may send `caller` set to another app the human owns, and ISINs fr
 
 The product is an HTTP API. The demo is one page on the same service, so a reviewer opens one URL.
 
-The page opens on the public document board. A card lists the fields the sheet provides: the product sentence, the ISIN, and ongoing cost, risk indicator, and holding period when that cell is stated. A later field shows when the sheet or the file has it. Search matches the product sentence and the ISIN. Choosing two funds shows the comparison sentence and the two product sentences. The question box stays. Its examples are a passage in the longer report, a fact the corpus does not state, and "should I buy this?". An `/ask` response shows the answer, the citations, the refusal state, and a trace panel (chunks, model, tokens, estimated cost, latency). The sheet has no live trace, because that request did not call the model. Signing in opens the processing board. A card there shows the file name, the type, the size, the last update, and a status line. When the document failed, the card shows a short error. The document details show the start. An admin sees Evaluation in the top bar.
+The page opens on the public document board. A card lists the fields the sheet provides: the product sentence, the ISIN, and ongoing cost, risk indicator, and holding period when that cell is stated. A later field shows when the sheet or the file has it. Search matches the product sentence and the ISIN. Choosing two funds shows the comparison sentence and the two product sentences. The question box stays. Its examples are a passage in the longer report, a fact the corpus does not state, and "should I buy this?". An `/ask` response shows the answer, the citations, the refusal state, and a trace panel (chunks, model, tokens, estimated cost, latency). The sheet has no live trace, because that request did not call the model. Signing in opens the processing board. A card there shows the file name, the type, the size, the last update, and a status line. While the system is retrying, the status line says Retrying and the card has no Retry button. When a service did not respond, or the stage stopped unexpectedly, the card shows that short error and Retry is available. Any other failure says the file cannot be read and offers delete. The document details show the start. An admin sees Evaluation in the top bar.
 
 The disclaimer says this is a research aid over public documents, not investment advice, and not a product of any bank or fund company. It also says not to type personal holdings, amounts, or other personal data.
 

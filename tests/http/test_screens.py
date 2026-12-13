@@ -1,4 +1,6 @@
 import json
+import logging
+from dataclasses import replace
 from datetime import datetime, timezone
 
 from fastapi.testclient import TestClient
@@ -199,6 +201,52 @@ def _app(documents: MemoryDocuments, jobs: MemoryJobs, blobs: MemoryBlobs, queue
         queue=queue,
         static_dir=None,
     )
+
+
+def test_a_silent_running_job_fails_on_the_board_and_a_fresh_one_stays(caplog):
+    caplog.set_level(logging.INFO, logger="fin_docs_rag.worker")
+    documents = MemoryDocuments()
+    jobs = MemoryJobs()
+    stale = replace(_document("stale-doc", "indexing", "index"), updated=WHEN)
+    fresh = _document("fresh-doc", "indexing", "index")
+    documents.add(stale)
+    documents.add(fresh)
+    jobs.add(_job("job-stale", stale.id, "running", ""))
+    jobs.add(_job("job-fresh", fresh.id, "running", ""))
+    app = _app(documents, jobs, MemoryBlobs(), MemoryQueue())
+    with TestClient(app) as client:
+        board = client.get("/board", headers=_HEADERS)
+        refused = client.post("/documents/fresh-doc/retry", headers=_HEADERS)
+    rows = {row["id"]: row for row in board.json()["documents"]}
+    assert rows["stale-doc"]["status"] == "failed"
+    assert rows["fresh-doc"]["status"] == "indexing"
+    assert refused.status_code == 409
+    assert jobs.get("job-stale").status == "failed"
+    assert jobs.get("job-fresh").status == "running"
+    assert any('"signal": "job_failed"' in record.getMessage() and '"kind": "stale"' in record.getMessage() for record in caplog.records)
+
+
+def test_a_recent_stage_stays_running_and_an_old_stage_keeps_its_progress():
+    documents = MemoryDocuments()
+    jobs = MemoryJobs()
+    moving = replace(_document("moving-doc", "indexing", "index"), updated=WHEN)
+    stuck = replace(_document("stuck-doc", "indexing", "index"), updated=WHEN)
+    documents.add(moving)
+    documents.add(stuck)
+    jobs.add(_job("job-moving", moving.id, "running", ""))
+    jobs.add(_job("job-stuck", stuck.id, "running", ""))
+    jobs.save_stage(Stage(moving.id, "index", "running", 0.5, WHEN, LATER))
+    jobs.save_stage(Stage(stuck.id, "index", "running", 0.4, WHEN, WHEN))
+    app = _app(documents, jobs, MemoryBlobs(), MemoryQueue())
+    with TestClient(app) as client:
+        board = client.get("/board", headers=_HEADERS)
+    rows = {row["id"]: row for row in board.json()["documents"]}
+    assert rows["moving-doc"]["status"] == "indexing"
+    assert rows["stuck-doc"]["status"] == "failed"
+    assert rows["stuck-doc"]["progress"] == 0.4
+    assert jobs.get("job-moving").status == "running"
+    assert jobs.get("job-stuck").status == "failed"
+    assert jobs.stage_rows[stuck.id, "index"].measured_progress == 0.4
 
 
 def test_the_board_shows_the_failed_column_and_a_later_read_sees_the_retry():

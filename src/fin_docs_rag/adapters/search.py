@@ -1,7 +1,13 @@
 from collections.abc import Sequence
 
 from azure.core.credentials import AzureKeyCredential
-from azure.core.exceptions import ResourceNotFoundError
+from azure.core.exceptions import (
+    HttpResponseError,
+    ResourceNotFoundError,
+    ServiceRequestError,
+    ServiceResponseError,
+)
+
 from azure.search.documents import SearchClient
 from azure.search.documents.indexes import SearchIndexClient
 from azure.search.documents.indexes.models import (
@@ -21,6 +27,9 @@ from azure.search.documents.models import VectorizedQuery
 from fin_docs_rag.domain.isin import is_isin
 from fin_docs_rag.domain.models import Chunk
 from fin_docs_rag.domain.scope import PUBLIC_OWNER, SearchScope, index_row
+from fin_docs_rag.ports import DependencyFailure
+
+_TRANSIENT_STATUS = frozenset({408, 429, 500, 502, 503, 504})
 
 _TOP = 8
 _UPLOAD_BATCH = 50
@@ -55,10 +64,10 @@ class AzureSearch:
 
     def upload(self, documents: Sequence[dict]) -> None:
         for start in range(0, len(documents), _UPLOAD_BATCH):
-            results = self._docs.upload_documents(list(documents[start : start + _UPLOAD_BATCH]))
+            results = _call(lambda: self._docs.upload_documents(list(documents[start : start + _UPLOAD_BATCH])))
             failed = [item for item in results if not item.succeeded]
             if failed:
-                raise RuntimeError(failed[0].error_message or "index upload failed")
+                raise DependencyFailure("search")
 
     def replace_document(self, doc_id: str, documents: Sequence[dict]) -> None:
         if any(item["doc_id"] != doc_id for item in documents):
@@ -72,22 +81,24 @@ class AzureSearch:
         filt = f"doc_id eq '{doc_id}'"
         seen: set[str] = set()
         while True:
-            found = list(
-                self._docs.search(
-                    search_text="*",
-                    filter=filt,
-                    top=_DELETE_PAGE,
-                    select=["chunk_key"],
+            found = _call(
+                lambda: list(
+                    self._docs.search(
+                        search_text="*",
+                        filter=filt,
+                        top=_DELETE_PAGE,
+                        select=["chunk_key"],
+                    )
                 )
             )
             keys = [hit["chunk_key"] for hit in found if hit["chunk_key"] not in seen]
             if not keys:
                 return
             seen.update(keys)
-            results = self._docs.delete_documents([{"chunk_key": key} for key in keys])
+            results = _call(lambda: self._docs.delete_documents([{"chunk_key": key} for key in keys]))
             failed = [item for item in results if not item.succeeded]
             if failed:
-                raise RuntimeError(failed[0].error_message or "index delete failed")
+                raise DependencyFailure("search")
             if len(found) < _DELETE_PAGE:
                 return
 
@@ -99,18 +110,22 @@ class AzureSearch:
         doc_ids: Sequence[str] | None = None,
         scope: SearchScope | None = None,
     ) -> list[Chunk]:
-        results = self._docs.search(
-            search_text=query,
-            vector_queries=[
-                VectorizedQuery(
-                    vector=list(vector),
-                    k_nearest_neighbors=_TOP,
-                    fields="content_vector",
+        hits = _call(
+            lambda: list(
+                self._docs.search(
+                    search_text=query,
+                    vector_queries=[
+                        VectorizedQuery(
+                            vector=list(vector),
+                            k_nearest_neighbors=_TOP,
+                            fields="content_vector",
+                        )
+                    ],
+                    filter=_query_filter(isin_filter, doc_ids, scope),
+                    top=_TOP,
+                    select=["id", "content", "doc_id", "source_title", "page", "section"],
                 )
-            ],
-            filter=_query_filter(isin_filter, doc_ids, scope),
-            top=_TOP,
-            select=["id", "content", "doc_id", "source_title", "page", "section"],
+            )
         )
         return [
             Chunk(
@@ -122,13 +137,12 @@ class AzureSearch:
                 text=hit["content"],
                 title=hit.get("source_title") or "",
             )
-            for hit in results
+            for hit in hits
         ]
 
     def ping(self) -> None:
         # Document query: Search Index Data Reader cannot call get_index.
-        results = self._docs.search(search_text="*", top=1, select=["id"])
-        next(iter(results), None)
+        _call(lambda: next(iter(self._docs.search(search_text="*", top=1, select=["id"])), None))
 
 
 def search_document(
@@ -244,3 +258,16 @@ def _index(name: str) -> SearchIndex:
             ],
         ),
     )
+
+
+def _call(action):
+    try:
+        return action()
+    except ResourceNotFoundError:
+        raise
+    except Exception as error:
+        if isinstance(error, (ServiceRequestError, ServiceResponseError)) or (
+            isinstance(error, HttpResponseError) and getattr(error, "status_code", None) in _TRANSIENT_STATUS
+        ):
+            raise DependencyFailure("search") from error
+        raise

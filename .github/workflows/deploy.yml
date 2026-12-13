@@ -31,9 +31,16 @@ jobs:
       - uses: azure/cli@v2
         with:
           inlineScript: |
-            if az containerapp show --name ca-fin-docs-rag --resource-group rg-fin-docs-rag --output none; then
-              az containerapp update --name ca-fin-docs-rag --resource-group rg-fin-docs-rag --image ${{ steps.names.outputs.image }} --output none
+            image="${{ steps.names.outputs.image }}"
+            if az containerapp show --name ca-fin-docs-rag-worker --resource-group rg-fin-docs-rag --output none; then
+              az containerapp update --name ca-fin-docs-rag-worker --resource-group rg-fin-docs-rag --image "$image" --output none
             else
-              echo "ca-fin-docs-rag does not exist yet. The image is ${{ steps.names.outputs.image }}. Create the app with the command in docs/m6-setup.md, then rerun this workflow."
+              echo "ca-fin-docs-rag-worker does not exist yet. The image is $image."
+              exit 1
+            fi
+            if az containerapp show --name ca-fin-docs-rag --resource-group rg-fin-docs-rag --output none; then
+              az containerapp update --name ca-fin-docs-rag --resource-group rg-fin-docs-rag --image "$image" --output none
+            else
+              echo "ca-fin-docs-rag does not exist yet. The image is $image."
               exit 1
             fi

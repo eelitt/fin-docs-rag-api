@@ -226,7 +226,7 @@ Sign in locally starts only when `ENTRA_CLIENT_ID` and `ENTRA_AUTHORITY` are in 
 
 ## Deployment
 
-A push to `main` runs `.github/workflows/deploy.yml`, builds `ghcr.io/eelitt/fin-docs-rag-api:<sha>`, and updates `ca-fin-docs-rag`. A commit message that contains `[skip ci]` skips that. There is no Azure Container Registry and no second host for the page. The same workflow does not update the worker and does not set the Entra variables. Those two variables belong on `ca-fin-docs-rag` only.
+A push to `main` runs `.github/workflows/deploy.yml`, builds `ghcr.io/eelitt/fin-docs-rag-api:<sha>`, and updates `ca-fin-docs-rag-worker`, then `ca-fin-docs-rag`. A commit message that contains `[skip ci]` skips that. There is no Azure Container Registry and no second host for the page. The workflow does not set the Entra variables. Those two variables belong on `ca-fin-docs-rag` only.
 
 
 Scalability considerations

@@ -1,6 +1,8 @@
+import pytest
+
 from fin_docs_rag.domain.models import Chunk, RequestEnvelope
 from fin_docs_rag.pipeline import AskDeps, answer_question
-from fin_docs_rag.ports import ModelCall
+from fin_docs_rag.ports import DependencyFailure, ModelCall
 
 
 def _cite(quote: str, section: str = "costs", page: int = 3, doc: str = "FI0008804729") -> dict:
@@ -426,3 +428,19 @@ def test_other_callers_keep_instrument_ids_off_the_trace():
     )
     assert "instrument_ids" not in result.trace
     assert result.trace["caller"] == "later"
+
+
+def test_a_search_failure_calls_search_once():
+    class Down(FakeSearch):
+        def __init__(self) -> None:
+            super().__init__()
+            self.calls = 0
+
+        def hybrid(self, query, vector, isin_filter, doc_ids=None, scope=None):
+            self.calls += 1
+            raise DependencyFailure("search")
+
+    search = Down()
+    with pytest.raises(DependencyFailure):
+        _ask(FakeChat({"router_v1": _route("lookup")}), "where is that in the long report", search)
+    assert search.calls == 1
