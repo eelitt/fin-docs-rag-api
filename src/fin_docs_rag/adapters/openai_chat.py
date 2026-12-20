@@ -121,6 +121,11 @@ class ReportOut(BaseModel):
     sentences: list[str]
 
 
+class RewriteOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question: str
+
+
 _MODELS = {
     "router_v1": RouterOut,
     "grade_v2": GradeOut,
@@ -129,6 +134,7 @@ _MODELS = {
     "analysis_v1": AnalysisOut,
     "check_v1": CheckOut,
     "report_v1": ReportOut,
+    "rewrite_v1": RewriteOut,
 }
 
 _OBJECT = "object"
@@ -256,6 +262,7 @@ _SCHEMAS = {
     ),
     "check_v1": _schema({"search": {"type": "boolean"}}, ["search"]),
     "report_v1": _schema({"sentences": {"type": "array", "items": _STRING}}, ["sentences"]),
+    "rewrite_v1": _schema({"question": _STRING}, ["question"]),
 }
 
 

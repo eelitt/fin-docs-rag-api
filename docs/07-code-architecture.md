@@ -1,6 +1,6 @@
 # Code architecture
 
-Updated: 2026-12-13
+Updated: 2026-12-20
 
 How the Python code is split. Product behavior is in `02-product.md`. The model path is in `06-ai-architecture.md`. This file is the module map. Each module has one reason to change.
 
@@ -42,6 +42,7 @@ src/fin_docs_rag/
     calculate.py
     kid_cost.py
     jobs.py
+    report_chat.py
   ports.py
   worker.py
   worker_process.py
@@ -51,7 +52,9 @@ src/fin_docs_rag/
     grade.py
     answer.py
     extract.py
+    rewrite.py
   pipeline.py
+  report_chat.py
   adapters/
     openai_chat.py
     openai_embed.py
@@ -70,6 +73,7 @@ src/fin_docs_rag/
     app.py
     page.py
     ask.py
+    chat.py
     upload.py
     board.py
     eval_gate.py
@@ -81,6 +85,7 @@ src/fin_docs_rag/
     score.py
     run.py
     upload.py
+    report_chat.py
   trace.py
   config.py
   composition.py
@@ -89,6 +94,7 @@ prompts/
   grade_v2.md
   answer_v2.md
   extract_v1.md
+  rewrite_v1.md
 frontend/
 infra/
 tests/
@@ -116,6 +122,7 @@ Pure data and pure rules. No Azure, no FastAPI, no prompt wording.
 | `domain/calculate.py` | The difference of two `stated` cells, both holding periods, and the comparison template. An empty cell produces no difference. The template does not rank the funds | Extract numbers from prose, or read the blob |
 | `domain/scope.py` | Who a search may return: the public shelf, one document the caller owns, that caller's documents, or those plus the shelf. The key `{doc_id}_{index}`, the index row for one chunk, and the keys left after reindex. A missing owner matches nothing | Call search |
 | `domain/jobs.py` | Claim a job, finish it, fail it, or stop it. Skip a finished stage. Intake and extraction assist, which do not call a model | Open a queue, parse a PDF, or embed |
+| `domain/report_chat.py` | Map a question to one report field, answer from a stated cell, and decide `out_of_context` from known funds and documents. If the report ISIN cell is empty, an ISIN in the document name is this document | Search, call a model, or read HTTP |
 
 ## Ports
 
@@ -140,7 +147,7 @@ A fake in tests is a small class in the test file that implements one protocol. 
 
 ## Steps
 
-One step, one model or search action. A step returns a domain object. It does not catch a failure and turn it into an answer. The pipeline sets `ungrounded` or `not_in_corpus`. The sheet, the comparison, and `POST /ask` map a dependency failure to HTTP 503.
+One step, one model or search action. A step returns a domain object. It does not catch a failure and turn it into an answer. The pipeline sets `ungrounded` or `not_in_corpus`. The sheet, the comparison, `POST /ask`, and report chat map a dependency failure to HTTP 503.
 
 | Module | Owns | Does not |
 | --- | --- | --- |
@@ -150,12 +157,13 @@ One step, one model or search action. A step returns a domain object. It does no
 | `steps/answer.py` | The lookup call. Returns the draft answer and its citations | Run `verify`, or discard the draft |
 | `steps/extract.py` | The ingest extract call for one KID. Returns raw column items | Compute a difference, assign `stated`, or fill the template |
 | `steps/roles.py` | Research, analysis, check, and report for one uploaded document. The fields are the upload report fields in `domain/models.py`, with one performance-scenario record per printed horizon. At most two extra searches after the first pass. One analysis call per pass. The report keeps a sentence only when it is a quote that passed | Call the assistant, or store the prompt or the completion on the public trace |
+| `steps/rewrite.py` | The rewrite call. Returns a standalone question | Answer, search, or keep history after the rewrite |
 
 The step names the prompt id (`router_v1`, and the others). Wording changes happen in `prompts/`. Call-shape changes happen in the step.
 
 ## Pipeline
 
-`pipeline.py` orchestrates a question. `run_document` orchestrates an upload. `answer_question(envelope, deps) -> Answer`. The envelope is the one in `02-product.md`. `caller` is copied onto the trace and is not sent to a step.
+`pipeline.py` orchestrates a question. `report_chat.py` orchestrates report chat: rewrite, advice, out of context, field mapping from the latest question when that question names exactly one field, a stated report cell, or the document ask path. `run_document` orchestrates an upload. `answer_question(envelope, deps) -> Answer`. The envelope is the one in `02-product.md`. `caller` is copied onto the trace and is not sent to a step.
 
 It sequences the steps from `06-ai-architecture.md`. A sheet-column question on the shelf, or on a scope that includes the shelf, reads the stored sheet and calls `calculate`. A scope of one owned document, or of the caller's documents only, does not. Any other question applies the fund-name preference after grading, then calls `verify`. It builds the trace via `trace.py`. It does not talk to a vendor SDK, read prompt files, or know HTTP status codes. Ingest, not the question pipeline, calls `extract`.
 
@@ -183,9 +191,10 @@ One adapter, one external system.
 | Module | Owns | Does not |
 | --- | --- | --- |
 | `mcp_server.py` | Local stdio MCP server. Tools `retrieve` and `compare_sentence` call `steps/retrieve.py` and `domain/calculate.py`. `compare_sentence` reads the stored sheet and fills the template. `main` builds the adapters through `composition.py` | Mount a route on the public app, accept an expression, or run a second search query |
-| `http/app.py` | Build the app and register the page, the ask check, the upload, the board, and the eval gate. `GET /health`, `GET /ready`, `GET /sheet`, `GET /compare`, `GET /me`, and `GET /sign-in/config`. `GET /sheet` and `GET /compare` stay open with no subject. `GET /me` returns the email and the role. The subject `ecec6852-0b39-4626-81ec-eaa7e89d8e72` is admin and every other subject is basic. `GET /sign-in/config` returns `client_id` and `authority`, or 404 when either is unset. A bearer ID token is checked before the subject is accepted. The stored subject is the `oid`. The API stores no session and does not log the Authorization header. Access logs omit the body. A dependency failure on the sheet or the comparison is 503 | Call Azure from a route handler, branch on intent, build the sheet, log a body or a secret, or store a password |
+| `http/app.py` | Build the app and register the page, the ask check, report chat, the upload, the board, and the eval gate. `GET /health`, `GET /ready`, `GET /sheet`, `GET /compare`, `GET /me`, and `GET /sign-in/config`. `GET /sheet` and `GET /compare` stay open with no subject. `GET /me` returns the email and the role. The subject `ecec6852-0b39-4626-81ec-eaa7e89d8e72` is admin and every other subject is basic. `GET /sign-in/config` returns `client_id` and `authority`, or 404 when either is unset. A bearer ID token is checked before the subject is accepted. The stored subject is the `oid`. The API stores no session and does not log the Authorization header. Access logs omit the body. A dependency failure on the sheet or the comparison is 503 | Call Azure from a route handler, branch on intent, build the sheet, log a body or a secret, or store a password |
 | `http/page.py` | Serve `frontend/dist` at `GET /` when that build exists. Otherwise serve the short disclaimer page. The page tells the person to upload a public or synthetic PDF | Call a model, or read a document |
 | `http/sign_in.py` | Resolve the request to a stored user. A missing sign-in check, a missing user store, or an empty subject is no user. The 401 body is `unauthorized` | Log the Authorization header, or store a password |
+| `http/chat.py` | `POST /documents/{id}/chat`. Signed-in owner, readable stored report, body checks, sibling report reads, and the separate chat cap. A missing sibling report is skipped. A blob-store outage is 503. Failed checks and those reads do not count until they succeed. Chat traces are logged and stay off the stored question log | Branch on the report field, or call a model |
 | `http/ask.py` | `POST /ask`. The bodies and the check order are in `02-product.md`. Assign `request_id` only after those checks pass. A caller other than `demo` is HTTP 401 in v1, with no secret header. Count only accepted `/ask` calls toward the process limit of 20 per 10 minutes. The next one is HTTP 429 and is not traced. Map an `Answer` to status 200 and a dependency failure to 503 `{ "error": "unavailable", "request_id": "…" }`. That failure logs `signal` `ask_unavailable`. The trace is logged, and when an eval log is configured the stored copy drops the question and records the actor, the signed-in subject or `public`. The response still omits `route`, `kept`, `draft`, and the actor. `POST /ask` with no `scope` stays open. `POST /ask` with `scope` requires that subject and searches only the scope in `domain/scope.py` | Branch on intent, treat the request limit as a spend cap, or run the upload worker |
 | `http/upload.py` | `POST /upload` requires a signed-in subject. It stores a PDF of at most 15 MB, and at most 20 documents for one subject that are not deleted. A request larger than 15 MB plus the form wrapper is refused before the parser runs. A larger file, a non-PDF, a password-protected file, a corrupt file, and a 21st kept document are refused before a document row and before a job row. When a job store and a queue are provided, the handler writes the job, puts the job id on the queue, sets the document to `queued`, and returns. It does not run the worker and it does not call a model. Without those ports the document stays `uploaded` | Run the upload worker inside the request, or search |
 | `http/board.py` | `GET /board`, `GET /documents/{id}`, `POST /documents/{id}/retry`, `POST /documents/{id}/analysis`, and `DELETE /documents/{id}`. A document that is not on the shelf requires a signed-in subject. Delete marks the owner's document `deleted`, deletes that PDF and the stored report blobs, and sends the latest job id so the worker clears the chunks. A shelf delete is refused. A deleted document is left off the board. The board and document responses include the stage, the operation, the start, the last update, the error when the document failed, the report when one is stored, and `retrying` while an automatic retry is in progress. `POST /documents/{id}/retry` requeues that same failed job, and returns 409 while the job is running, queued, or the card is retrying. Retry and re-analyse return 404 when the caller does not own the upload. A running document is marked failed when the board or the document is read if that document or its latest stage has not updated for 15 minutes, the failed stage keeps its last progress, and that read logs `signal` `job_failed`. `POST /documents/{id}/analysis` enqueues a new analysis when the document is completed | Call a model, or run the worker |
@@ -193,7 +202,7 @@ One adapter, one external system.
 | `http/eval_view.py` | The JSON for `GET /eval/overview`, `GET /eval/jobs/{id}`, and `GET /eval/runs/{id}` | Decide who is admin, or read the request |
 | `worker.py` | `enqueue_upload` writes the job and sends the job id. `enqueue_analysis` starts a finished document again at research and does not clear the index stage. `handle` claims the job, then `run_document` runs intake, parse, extraction assist, index, analysis, and report. A finished stage is skipped. An analyse job drops research, analysis, check, and report only when the report stage is finished and no stored analysis has this job's id. Before claim, a missing or deleted document clears that document's chunks and the latest report blob, stops a job that is not completed or stopped, and the message is completed. During index and report, a delete clears the artifact just written and stops the job. A transient search, timeout, or unavailable failure retries inside the stage, then the job stays failed. A schema, check, report, or analysis failure fails on the first escape. A redelivery or a later attempt writes the stage as `retrying` before the work. While that retry is in progress the stage status is `retrying` and the document stays in its working status. A second delivery does not start an owned job. The lock is renewed while a stage runs. If the renewal fails, the attempt stops before an analysis or report write, the stage stays unfinished, and the message is left for another delivery. The ninth delivery fails a job that is not completed or stopped and completes the message. The tenth delivery stays on the main queue when that fail was not saved. A dead-lettered delivery fails a job that is not completed or stopped. On worker start, a dead-lettered job that is not completed or stopped is marked failed. A failed job logs `signal` `job_failed`, and a dead letter logs `signal` `dead_letter`. The worker log line carries the job id and the enqueue trace id. Uploaded PDFs are chunked as KID sections. The public trace has one root and one child per role call | Open Service Bus from this module, or run the assistant. The queue port is the bus. The role functions call the model |
 | `worker_process.py` | Settle dead-lettered job ids, receive one message, renew its lock, and call `handle` once. Complete the message, or abandon it when the lock was lost. The worker container runs this instead of uvicorn | Serve HTTP |
-| `frontend/` | The Vite React page: public document board, comparison, follow-up, disclaimer, the processing board after sign-in, and an evaluation page. The Evaluation button is in the global top bar, and it is shown only when `GET /me` says admin. Calls same-origin `/sheet`, `/compare`, `/ask`, `/board`, `/upload`, the document routes, `/me`, and the eval routes | Contain a second copy of the refusal rules, call a model, or offer the original PDF |
+| `frontend/` | The Vite React page: public document board, comparison, follow-up, disclaimer, the processing board after sign-in, report chat in the opened report, and an evaluation page. The Evaluation button is in the global top bar, and it is shown only when `GET /me` says admin. Calls same-origin `/sheet`, `/compare`, `/ask`, `/board`, `/upload`, the document routes, `/documents/{id}/chat`, `/me`, and the eval routes | Contain a second copy of the refusal rules, call a model, or offer the original PDF |
 | `ingest/parse_pdf.py` | PDF bytes to pages of text, including table text in reading order | Chunk, embed, upload, or call Document Intelligence |
 | `ingest/upload_pdf.py` | Reject an upload that is over 15 MB, not a PDF, password-protected, or corrupt | Call a model, store a blob, or open a job |
 | `ingest/run.py` | The ingest command: parse, chunk, upload, embed, push, extract one row per KID, verify, write `sheet.json` | Answer a question |
@@ -210,12 +219,12 @@ One adapter, one external system.
 
 | Folder | Exercises | Uses |
 | --- | --- | --- |
-| `tests/domain/` | Chunking, stable chunk ids, ISIN, verify, calculate, and the intact cost and risk-indicator strings from one real KID | No fakes and no network |
-| `tests/steps/` | One step | A fake of the one port that step calls |
-| `tests/pipeline/` | The five question types in `02-product.md`, a sheet-column question that does not call extract, and a search failure that calls search once | Fake steps or fake ports, never Azure |
-| `tests/eval/` | The golden file on fakes, the path and refusal gate, the upload fixtures on fakes, and the MLflow logs | Fake ports, never Azure |
+| `tests/domain/` | Chunking, stable chunk ids, ISIN, verify, calculate, the intact cost and risk-indicator strings from one real KID, report-field mapping, a stated report answer, `out_of_context`, and an empty report ISIN cell using an ISIN in the document name | No fakes and no network |
+| `tests/steps/` | One step, including rewrite of a follow-up into a standalone question | A fake of the one port that step calls |
+| `tests/pipeline/` | The five question types in `02-product.md`, a sheet-column question that does not call extract, a search failure that calls search once, and report chat on a stated cell, a PDF fallback, advice, `out_of_context`, a rewritten follow-up, latest-question field mapping, and empty or too-long rewrite output | Fake steps or fake ports, never Azure |
+| `tests/eval/` | The golden file on fakes, the path and refusal gate, the upload fixtures on fakes, the report-chat golden on fakes, and the MLflow logs | Fake ports, never Azure |
 | `tests/jobs/` | A repeated index leaves one chunk set, a blob blip leaves one chunk set, three index failures then a retry skips finished stages, a second attempt is retrying and refuses a manual retry, the ninth delivery fails a running job without running, a completed or stopped job on that delivery stays, and the delivery before it still runs, a lost lock stops before the index write and the worker process abandons that message, a lost lock during analysis does not save the analysis, a redelivered intake says Retrying before its work, a schema failure does not retry the stage, two claims at once and one wins, a chat rate limit waits and then succeeds, a second delivery does not start an owned job, a deleted document stops the worker, a failed stage stays failed, a dead letter fails the job, a dead letter on start fails the job without reading the PDF, the worker log shares the enqueue trace id, a stated field, a not-stated field, a not-extracted field, a summary sentence dropped because it is not a passed quote, a search past two extra searches, a second analysis that does not re-index, a redelivery that keeps an analysis this job already wrote, a save during an unfinished analysis stage still running that stage, a working status that does not replace deleted, a delete during index or report that leaves no chunks and no report, a later delivery of a deleted document that clears the index and completes the message, intake and extraction assist making no model call, and the worker process calling `handle` once for one message | A fake queue, blob, index, search, and chat. No Azure |
-| `tests/http/` | Status codes, the error object in `02-product.md`, a 400 that does not advance the rate limit, `question_too_long`, `GET /compare` for an ISIN that is not a row, `GET /sheet` making no model call, an envelope with a forbidden field returning 400 without a model call, a signed-in subject accepted on `POST /upload`, a missing subject rejected there, `GET /sheet` with no subject, a rejected upload with no job, a stored PDF, an owner delete, a refused shelf delete, another user cannot delete, retry, or re-analyse, a silent running job fails on a board read and a fresh one stays, a stage that moved inside 15 minutes stays, and an older stage fails and keeps its progress, a failed card's column, a retry of that job, a second analysis, a later status read, ready fails when Postgres is down, and `build_app` passing the stores and the delete callbacks only when `POSTGRES_HOST` is set | The pipeline, the sheet, the blob, and the signed-in subject replaced with fakes. No model call |
+| `tests/http/` | Status codes, the error object in `02-product.md`, a 400 that does not advance the rate limit, `question_too_long`, `GET /compare` for an ISIN that is not a row, `GET /sheet` making no model call, an envelope with a forbidden field returning 400 without a model call, a signed-in subject accepted on `POST /upload`, a missing subject rejected there, `GET /sheet` with no subject, a rejected upload with no job, a stored PDF, an owner delete, a refused shelf delete, another user cannot delete, retry, or re-analyse, a silent running job fails on a board read and a fresh one stays, a stage that moved inside 15 minutes stays, and an older stage fails and keeps its progress, a failed card's column, a retry of that job, a second analysis, a later status read, ready fails when Postgres is down, `build_app` passing the stores and the delete callbacks only when `POSTGRES_HOST` is set, and report chat for the owner, another user, a missing report, a missing or unreadable report blob, a missing sibling report, a blob-store outage, a bad body, history limits, an apostrophe id, rewrite 400, and the separate chat cap | The pipeline, the sheet, the blob, and the signed-in subject replaced with fakes. No model call |
 | `tests/mcp/` | Tool names and schemas, one local client call, and the public app having no MCP route | Fake embedder, search, and sheet. Never Azure |
 | `tests/integration/` | Ingest and one live question, and a second claim of an owned job changing no row | Azure credentials. Skipped when the credentials are absent |
 

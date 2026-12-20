@@ -21,6 +21,7 @@ export function fieldEntries(fields) {
   return Object.entries(fields)
     .filter(([key, cell]) => key !== "performance_scenarios" && key !== "minimum_return" && cell?.state)
     .map(([key, cell]) => ({
+      key,
       label: FIELD_LABELS[key] || key,
       state: cell.state,
       value: cell.state === "stated" ? cell.quote || "" : "",

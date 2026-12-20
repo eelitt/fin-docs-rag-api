@@ -1,12 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isMoving } from "./fields";
 import { UPLOAD_ERRORS } from "./labels";
-import { isPreviewId, previewDocuments } from "./previewDocuments";
 import { authHeaders } from "./session";
-
-function listedOrPreview(documents) {
-  return documents.length ? documents : previewDocuments();
-}
 
 export function useDocuments(user) {
   const [documents, setDocuments] = useState([]);
@@ -70,19 +65,17 @@ export function useDocuments(user) {
         })
         .then((body) => {
           if (stop) return;
-          const next = listedOrPreview(body.documents || []);
+          const next = body.documents || [];
           const previous = documentsRef.current;
           commitDocuments(next);
           noteTransitions(previous, next);
         })
-        .catch(() => {
-          if (!stop) commitDocuments(previewDocuments());
-        });
+        .catch(() => {});
     };
     pull();
     const timer = setInterval(() => {
       const current = documentsRef.current;
-      if (current.some((item) => !isPreviewId(item.id) && isMoving(item))) pull();
+      if (current.some((item) => isMoving(item))) pull();
     }, 2000);
     return () => {
       stop = true;
@@ -130,12 +123,6 @@ export function useDocuments(user) {
 
   async function deleteDocument(id) {
     const name = documentsRef.current.find((item) => item.id === id)?.name || "Document";
-    if (isPreviewId(id)) {
-      commitDocuments(documentsRef.current.filter((item) => item.id !== id));
-      setSelectedId("");
-      pushNotice({ tone: "success", message: `${name} deleted` });
-      return;
-    }
     try {
       const result = await changeDocument(`/documents/${id}`, "DELETE");
       if (!result.ok) pushNotice({ tone: "danger", message: "This document could not be deleted." });
@@ -148,16 +135,6 @@ export function useDocuments(user) {
   async function retryDocument(id) {
     setRetryingId(id);
     try {
-      if (isPreviewId(id)) {
-        const updated = new Date().toISOString();
-        commitDocuments(
-          documentsRef.current.map((item) =>
-            item.id === id ? { ...item, status: "extracting", error: "", updated } : item,
-          ),
-        );
-        setSelectedId(id);
-        return;
-      }
       const result = await changeDocument(`/documents/${id}/retry`, "POST");
       if (!result.ok || result.payload?.status === "failed") {
         pushNotice({ tone: "danger", message: "Retry did not start processing." });
@@ -170,18 +147,6 @@ export function useDocuments(user) {
   }
 
   function analyseDocument(id) {
-    if (isPreviewId(id)) {
-      const updated = new Date().toISOString();
-      commitDocuments(
-        documentsRef.current.map((item) =>
-          item.id === id
-            ? { ...item, status: "analysing", column: "Analysis", operation: "Analysis", updated }
-            : item,
-        ),
-      );
-      setSelectedId(id);
-      return;
-    }
     return changeDocument(`/documents/${id}/analysis`, "POST");
   }
 

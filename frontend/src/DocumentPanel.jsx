@@ -4,7 +4,29 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { formatBoardWhen, formatUploadedLine } from "./dates";
 import { fieldEntries, isWaiting, minimumReturn, scenarioGroups, stateLabel } from "./fields";
 import { COLUMNS, STAGE_LABELS, failureGuide } from "./labels";
+import { authHeaders } from "./session";
 import "./DocumentPanel.css";
+
+const CHAT_EXAMPLES = [
+  { label: "A report field", question: "What is the ongoing cost?" },
+  { label: "A follow-up", question: "And the holding period?" },
+  { label: "Another fund", question: "What is the ongoing cost of FI0008804687?" },
+  { label: "Advice", question: "Should I buy this fund?" },
+];
+
+const CHAT_REASONS = {
+  out_of_context: "That question is about another fund or another document.",
+  not_in_corpus: "This report and this document do not state that.",
+  advice_refused: "This question asks for investment advice.",
+  ungrounded: "The answer could not be tied to a quote in this document.",
+};
+
+const CHAT_ERRORS = {
+  rate_limited: "The question limit for this chat is used up. Try again later.",
+  unavailable: "The question could not be answered just now.",
+  unauthorized: "Sign in again to ask about this report.",
+  not_found: "This report is no longer available.",
+};
 
 const STAGE_COLUMN = {
   uploaded: "Uploaded",
@@ -17,15 +39,39 @@ const STAGE_COLUMN = {
   report: "Review",
 };
 
-export function DocumentPanel({ document, onClose, onRetry, onDelete, retrying }) {
+export function DocumentPanel({ document, onClose, onRetry, onDelete, retrying, user }) {
   const [reportOpen, setReportOpen] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [seenId, setSeenId] = useState(document?.id);
+  const [question, setQuestion] = useState("");
+  const [thread, setThread] = useState([]);
+  const [asking, setAsking] = useState(false);
+  const [chatNote, setChatNote] = useState("");
+  const [signInNote, setSignInNote] = useState("");
   const backRef = useRef(null);
+  const askSeq = useRef(0);
+  const reportKey = document?.report ? JSON.stringify(document.report) : "";
+  const seenReport = useRef(reportKey);
   if (document?.id !== seenId) {
     setSeenId(document?.id);
     setReportOpen(false);
     setConfirmingDelete(false);
+    setQuestion("");
+    setThread([]);
+    setAsking(false);
+    setChatNote("");
+    setSignInNote("");
+    askSeq.current += 1;
+  }
+  if (reportOpen && reportKey && seenReport.current && reportKey !== seenReport.current) {
+    seenReport.current = reportKey;
+    setQuestion("");
+    setThread([]);
+    setAsking(false);
+    setChatNote("The report was updated.");
+    askSeq.current += 1;
+  } else if (reportKey !== seenReport.current) {
+    seenReport.current = reportKey;
   }
   useEffect(() => {
     if (!reportOpen || confirmingDelete) return undefined;
@@ -35,7 +81,7 @@ export function DocumentPanel({ document, onClose, onRetry, onDelete, retrying }
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        setReportOpen(false);
+        closeReport();
         return;
       }
       if (event.key !== "Tab" || !root) return;
@@ -65,9 +111,87 @@ export function DocumentPanel({ document, onClose, onRetry, onDelete, retrying }
   const summary = document.report?.summary || [];
   const hasAnalysis = fields.length > 0 || summary.length > 0 || groups.length > 0 || Boolean(minimum);
   const guide = failureGuide(document);
+  const canChat = Boolean(document.report);
   const analysis = (
-    <Analysis summary={summary} fields={fields} groups={groups} minimum={minimum} hasAnalysis={hasAnalysis} />
+    <Analysis
+      summary={summary}
+      fields={fields}
+      groups={groups}
+      minimum={minimum}
+      hasAnalysis={hasAnalysis}
+      onAsk={canChat ? fillQuestion : undefined}
+    />
   );
+
+  function closeReport() {
+    askSeq.current += 1;
+    setReportOpen(false);
+    setQuestion("");
+    setThread([]);
+    setAsking(false);
+    setChatNote("");
+  }
+
+  function fillQuestion(text) {
+    setQuestion(text);
+  }
+
+  async function sendQuestion(event) {
+    event.preventDefault();
+    const asked = question.trim();
+    if (!asked || asking || !canChat) return;
+    const seq = askSeq.current + 1;
+    askSeq.current = seq;
+    setAsking(true);
+    setChatNote("");
+    const history = thread.slice(-6).map((item) => ({ question: item.question, answer: item.answer }));
+    try {
+      const response = await fetch(`/documents/${document.id}/chat`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...authHeaders(user) },
+        body: JSON.stringify({ question: asked, history }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (seq !== askSeq.current) return;
+      if (response.status === 401) {
+        closeReport();
+        setSignInNote(CHAT_ERRORS.unauthorized);
+        return;
+      }
+      if (response.status === 404) {
+        closeReport();
+        onClose();
+        return;
+      }
+      if (!response.ok) {
+        setThread((current) => [
+          ...current,
+          { question: asked, answer: CHAT_ERRORS[body.error] || CHAT_ERRORS.unavailable, quote: "", source: "" },
+        ]);
+        setQuestion("");
+        return;
+      }
+      const answer = body.answer || CHAT_REASONS[body.reason] || "This report and this document do not state that.";
+      setThread((current) => [
+        ...current,
+        {
+          question: asked,
+          answer,
+          quote: body.citations?.[0]?.quote || "",
+          source: body.answer ? body.source || "" : "",
+        },
+      ]);
+      setQuestion("");
+    } catch {
+      if (seq !== askSeq.current) return;
+      setThread((current) => [
+        ...current,
+        { question: asked, answer: CHAT_ERRORS.unavailable, quote: "", source: "" },
+      ]);
+    } finally {
+      if (seq === askSeq.current) setAsking(false);
+    }
+  }
 
   return (
     <>
@@ -97,6 +221,7 @@ export function DocumentPanel({ document, onClose, onRetry, onDelete, retrying }
             <span>{formatUploadedLine(document.started)}</span>
           </div>
           {guide ? <p className="detail-error">{guide.detail}</p> : null}
+          {signInNote ? <p className="detail-error">{signInNote}</p> : null}
           <section className="detail-section">
             <SectionHeading title={progressTitle(document)} action={progress == null ? "" : `${progress}%`} />
             <div className="detail-progress-track">
@@ -193,7 +318,7 @@ export function DocumentPanel({ document, onClose, onRetry, onDelete, retrying }
                     type="button"
                     className="panel-quiet-button"
                     ref={backRef}
-                    onClick={() => setReportOpen(false)}
+                    onClick={closeReport}
                   >
                     Back to overview
                   </button>
@@ -201,6 +326,18 @@ export function DocumentPanel({ document, onClose, onRetry, onDelete, retrying }
                 <div className="panel-body">
                   <h3 className="report-kicker">Analysis</h3>
                   {analysis}
+                  {canChat ? (
+                    <ReportChat
+                      question={question}
+                      thread={thread}
+                      asking={asking}
+                      note={chatNote}
+                      onQuestion={setQuestion}
+                      onSend={sendQuestion}
+                    />
+                  ) : hasAnalysis ? (
+                    <p className="chat-wait">Questions open when the report is ready.</p>
+                  ) : null}
                 </div>
               </div>
             </div>,
@@ -221,7 +358,7 @@ export function DocumentPanel({ document, onClose, onRetry, onDelete, retrying }
   );
 }
 
-function Analysis({ summary, fields, groups, minimum, hasAnalysis }) {
+function Analysis({ summary, fields, groups, minimum, hasAnalysis, onAsk }) {
   if (!hasAnalysis) return <p className="detail-empty">No analysis yet.</p>;
   return (
     <>
@@ -233,7 +370,12 @@ function Analysis({ summary, fields, groups, minimum, hasAnalysis }) {
       {fields.length ? (
         <div className="metadata-grid">
           {fields.map((field) => (
-            <Metadata key={field.label} label={field.label} value={field.value || stateLabel(field.state)} />
+            <Metadata
+              key={field.label}
+              label={field.label}
+              value={field.value || stateLabel(field.state)}
+              onAsk={onAsk ? () => onAsk(`What is the ${field.label.toLowerCase()}?`) : undefined}
+            />
           ))}
         </div>
       ) : null}
@@ -243,19 +385,38 @@ function Analysis({ summary, fields, groups, minimum, hasAnalysis }) {
           {groups.map((group) => (
             <div className="scenario-group" key={group.year}>
               <h5>{group.title}</h5>
-              {group.example ? <Metadata label="Example amount" value={group.example} /> : null}
+              {group.example ? (
+                <Metadata
+                  label="Example amount"
+                  value={group.example}
+                  onAsk={onAsk ? () => onAsk(`What is the ${group.title} example amount?`) : undefined}
+                />
+              ) : null}
               <div className="scenario-table">
                 {group.columns.map((column) => (
-                  <div className="scenario-column" key={column.label}>
+                  <button
+                    type="button"
+                    className="scenario-column"
+                    key={column.label}
+                    onClick={onAsk ? () => onAsk(`What is the ${group.title} ${column.label.toLowerCase()} return?`) : undefined}
+                  >
                     <span>{column.label}</span>
                     <strong>{column.amount}</strong>
                     <em>{column.annualReturn}</em>
-                  </div>
+                  </button>
                 ))}
               </div>
               <div className="metadata-grid">
-                <Metadata label="Total cost" value={group.totalCost} />
-                <Metadata label="Cost impact" value={group.costImpact} />
+                <Metadata
+                  label="Total cost"
+                  value={group.totalCost}
+                  onAsk={onAsk ? () => onAsk(`What is the ${group.title} total cost?`) : undefined}
+                />
+                <Metadata
+                  label="Cost impact"
+                  value={group.costImpact}
+                  onAsk={onAsk ? () => onAsk(`What is the ${group.title} cost impact?`) : undefined}
+                />
               </div>
             </div>
           ))}
@@ -263,6 +424,45 @@ function Analysis({ summary, fields, groups, minimum, hasAnalysis }) {
         </div>
       ) : null}
     </>
+  );
+}
+
+function ReportChat({ question, thread, asking, note, onQuestion, onSend }) {
+  return (
+    <section className="report-chat">
+      <h3 className="report-kicker">Questions</h3>
+      <p className="chat-hint">Ask about this report. Do not type personal data.</p>
+      {note ? <p className="chat-note">{note}</p> : null}
+      <div className="chat-examples">
+        {CHAT_EXAMPLES.map((example) => (
+          <button key={example.label} type="button" className="panel-quiet-button" onClick={() => onQuestion(example.question)}>
+            {example.label}
+          </button>
+        ))}
+      </div>
+      <div className="chat-thread">
+        {thread.map((item, index) => (
+          <div className="chat-turn" key={`${item.question}-${index}`}>
+            <p className="chat-user">{item.question}</p>
+            <p className="chat-assistant">{item.answer}</p>
+            {item.quote ? <p className="chat-quote">{item.quote}</p> : null}
+            {item.source ? <p className="chat-source">{item.source === "report" ? "From the report" : "From the document"}</p> : null}
+          </div>
+        ))}
+      </div>
+      <form onSubmit={onSend}>
+        <label htmlFor="report-question">Question</label>
+        <textarea
+          id="report-question"
+          value={question}
+          maxLength={1000}
+          onChange={(event) => onQuestion(event.target.value)}
+        />
+        <button type="submit" className="panel-primary-button" disabled={asking || !question.trim()}>
+          {asking ? "Asking…" : "Send"}
+        </button>
+      </form>
+    </section>
   );
 }
 
@@ -310,13 +510,21 @@ function Disclosure({ title, children }) {
   );
 }
 
-function Metadata({ label, value }) {
+function Metadata({ label, value, onAsk }) {
   if (!value) return null;
-  return (
-    <div className="metadata-item">
+  const body = (
+    <>
       <span>{label}</span>
       <strong>{value}</strong>
-    </div>
+    </>
+  );
+  if (!onAsk) {
+    return <div className="metadata-item">{body}</div>;
+  }
+  return (
+    <button type="button" className="metadata-item metadata-ask" onClick={onAsk}>
+      {body}
+    </button>
   );
 }
 

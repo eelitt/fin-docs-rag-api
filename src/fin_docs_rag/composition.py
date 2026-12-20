@@ -16,6 +16,7 @@ from fin_docs_rag.http.app import create_app
 from fin_docs_rag.ingest.upload_pdf import upload_error
 from fin_docs_rag.pipeline import AskDeps, answer_question
 from fin_docs_rag.ports import DependencyFailure
+from fin_docs_rag.report_chat import answer_report_chat
 
 
 def build_ingest(settings: Settings) -> tuple[AzureBlobStore, OpenAIEmbedder, AzureSearch]:
@@ -134,6 +135,12 @@ def build_app(settings: Settings):
             AskDeps(chat=chat, embedder=embedder, search=search, sheet=read_sheet()),
         )
 
+    def chat_document(ask_body):
+        return answer_report_chat(
+            ask_body,
+            AskDeps(chat=chat, embedder=embedder, search=search, sheet=read_sheet()),
+        )
+
     ports = {}
     ping_db = None
     if settings.postgres_host:
@@ -168,6 +175,7 @@ def build_app(settings: Settings):
         read_sheet=read_sheet,
         ping=ping,
         ask=ask,
+        chat_document=chat_document,
         write_trace=Telemetry(settings.app_insights_connection_string).write,
         check_pdf=upload_error,
         entra_client_id=settings.entra_client_id,

@@ -14,6 +14,8 @@ from fin_docs_rag.domain.models import Answer, RequestEnvelope
 from fin_docs_rag.domain.records import User, role_of
 from fin_docs_rag.http.ask import record_failure, register_ask
 from fin_docs_rag.http.board import register_board
+from fin_docs_rag.http.chat import register_chat
+from fin_docs_rag.report_chat import ChatAsk, ChatResult
 from fin_docs_rag.http.eval_gate import register_eval
 from fin_docs_rag.http.page import built_page, register_page
 from fin_docs_rag.http.sign_in import signed_in_user, unauthorized
@@ -37,6 +39,7 @@ def create_app(
     read_sheet: Callable[[], dict],
     ping: Callable[[], None],
     ask: Callable[[RequestEnvelope], Answer],
+    chat_document: Callable[[ChatAsk], ChatResult] | None = None,
     now: Callable[[], float] = time.monotonic,
     write_trace: Callable[[dict], None] | None = None,
     static_dir: Path | None | object = _AUTO,
@@ -143,6 +146,17 @@ def create_app(
         record=record,
         remove_chunks=remove_chunks,
         remove_report=remove_report,
+    )
+    register_chat(
+        app,
+        chat_document=chat_document,
+        now=now,
+        signed_in=signed_in,
+        documents=documents,
+        jobs=jobs,
+        uploads=uploads,
+        read_sheet=read_sheet,
+        record=record,
     )
     register_eval(
         app,

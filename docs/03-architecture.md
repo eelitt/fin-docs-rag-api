@@ -1,6 +1,6 @@
 # Architecture
 
-Updated: 2026-12-13
+Updated: 2026-12-20
 
 ## Stack
 
@@ -15,14 +15,14 @@ Updated: 2026-12-13
 | Host | Two Container Apps, Consumption, min replicas 0 | `ca-fin-docs-rag` serves the API and the page. `ca-fin-docs-rag-worker` runs an upload job and scales with the queue. |
 | IaC | Bicep | One language for the resource group. |
 | CI | GitHub Actions | Tests on every push. Live eval is a separate workflow so a pull request does not spend tokens. |
-| Traces | OpenTelemetry to Application Insights | One root span per `/ask`, one child span per model call. Latency, tokens, result type, retrieved ids. |
+| Traces | OpenTelemetry to Application Insights | One root span per `/ask` or report-chat call, one child span per model call. Latency, tokens, result type, retrieved ids. |
 | Eval log | MLflow, file store locally | Prompt and eval-set versions get a run. The tracking URI can move later. A Databricks workspace is not required for this. |
 | Tools | MCP server exposing search and `domain/calculate.py` | Same functions the API uses. The compare path fills a template. There is no general calculator. |
 | UI | Vite and React, built to static files and served by FastAPI at `/` | Logged out, a public document board. Signed in, a processing board. One Container App. No Node process in production, and no second host. |
 
 ## Workflow
 
-Three paths. The fact sheet is built once, at ingest. A question is one Python function. An upload is `run_document`. The queue message is only the job id, and the order lives in that function. Durable Task was not selected. None of these paths is a swarm of agents. Calls, schemas, the quote check, and rejected libraries are in `06-ai-architecture.md`. The columns and cell states are in `02-product.md`.
+Four paths. The fact sheet is built once, at ingest. A public question is one Python function. Report chat is a second question path on one stored report. An upload is `run_document`. The queue message is only the job id, and the order lives in that function. Durable Task was not selected. None of these paths is a swarm of agents. Calls, schemas, the quote check, and rejected libraries are in `06-ai-architecture.md`. The columns and cell states are in `02-product.md`.
 
 ### Sheet, at ingest
 
@@ -48,6 +48,16 @@ Three paths. The fact sheet is built once, at ingest. A question is one Python f
 
 The question path is one Python function. It is not several chat models choosing tools. MCP exposes the same search function and `domain/calculate.py`.
 
+### Report chat, `POST /documents/{id}/chat`
+
+The website stays one copy. Public `/ask` keeps its in-process cap of 20 per 10 minutes. Report chat has its own in-process cap of 20 per 10 minutes.
+
+1. Check sign-in, ownership, a readable stored report, and the body. Read this report and the other owned reports. A missing sibling report is skipped. A blob-store outage is HTTP 503. Count the call only after those checks and reads pass.
+2. If the browser sent earlier turns, one rewrite call writes a standalone question.
+3. Sure advice is `advice_refused`. A question that names another known fund or another owned document is `out_of_context` and does not search. If the report ISIN cell is empty, an ISIN in the document name is this document.
+4. Field mapping uses the latest question when that question names exactly one field. If the latest question names no field, mapping uses the rewritten question. If that maps to exactly one stated report cell, Python answers from that stored quote. No router. No search.
+5. Otherwise run the document-scoped ask path on this PDF: route, search, grade, answer, quote check.
+
 ## Deploy and demo
 
 Two Container Apps in `rg-fin-docs-rag`, Sweden Central. `ca-fin-docs-rag` serves the page and the API. `ca-fin-docs-rag-worker` runs an upload job. The environment is Consumption. Minimum replicas stay 0. The first request after idle can take several seconds.
@@ -58,6 +68,7 @@ The same process serves:
 - `GET /sheet` — the fact sheet from `sheet.json`, in the shape in `02-product.md`. No model call.
 - `GET /compare` — `isin_a` and `isin_b`, and the ongoing-cost sentence. The body is in `02-product.md`. No model call.
 - `POST /ask` — the follow-up. Body is the request envelope in `02-product.md`. HTTP 200 is the answer object there, including `request_id` and the trace. A failed check is the error object there. A field outside the envelope in `02-product.md` is HTTP 400 and does not call the model.
+- `POST /documents/{id}/chat` — report chat for the signed-in owner. The body and the path are in `02-product.md`.
 - `GET /health` — liveness. The process is up. It does not touch Azure.
 - `GET /ready` — readiness. It reads `sheet.json`, pings search, and checks Postgres when that database is configured. It does not call a model. A missing sheet, a missing index, or a database the app cannot reach is HTTP 503.
 
@@ -103,7 +114,7 @@ Locally, `uvicorn` serves the same page and API against the cloud index, or agai
 Azure OpenAI does two jobs:
 
 - `text-embedding-3-small` turns each chunk into a vector. Azure AI Search stores the vector and runs hybrid search.
-- `gpt-4.1-mini` extracts the sheet columns once per KID at ingest. On a follow-up it routes the question, grades chunks, and writes a lookup answer when the sheet does not already hold the fact. Comparison sentences and arithmetic stay in Python. See `06-ai-architecture.md`.
+- `gpt-4.1-mini` extracts the sheet columns once per KID at ingest. On a public follow-up it routes the question, grades chunks, and writes a lookup answer when the sheet does not already hold the fact. Report chat uses the same model to rewrite a follow-up, and to route, grade, and answer when the stored report does not already hold the fact. Comparison sentences and arithmetic stay in Python. See `06-ai-architecture.md`.
 
 Python parses the PDFs, chunks them, checks citation ids and quote substrings, and does the arithmetic. Azure Document Intelligence is not in this project. The KID text has to stay exact, and the parser has to run in tests with no cloud account.
 

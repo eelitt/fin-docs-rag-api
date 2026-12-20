@@ -28,7 +28,6 @@ Beyond the RAG implementation, the project focuses on engineering reliable AI ap
 ![Bicep](https://img.shields.io/badge/Bicep-0078D4?style=for-the-badge&logo=microsoftazure&logoColor=white)
 ![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)
 ![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
-![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
 ---
 
 ## Architecture
@@ -430,6 +429,8 @@ Observability: Track queue depth, processing duration, failed jobs, API latency,
 
 These are scalability considerations rather than claims that all of these optimizations are already implemented. The current implementation provides the separation of workloads and managed-service foundation on which they can be developed.
 
+Report chat today runs on one website copy. Many people asking at once share that process. Each ask cap lives in memory and is 20 per 10 minutes for the whole process, not per user. Public `/ask` and report chat have separate buckets. A question call can block other requests while the model runs. A later scale-out would need more than one website copy, a shared ask cap in the database, a per-user cap so one person cannot use the whole budget, chat work that does not block the process, and a check of model tokens-per-minute, search capacity, and Postgres connections. Idle cost can stay low if `minReplicas` stays 0. Cost rises when extra copies are actually running, and when more chats call the model. The thread can stay in the browser, so a later scale-out would not need sticky sessions. After 24 December 2026, report chat depends on uploads returning.
+
 Limitations and future development
 
 This is an independently developed portfolio project with a deliberately limited financial document corpus.
@@ -441,6 +442,7 @@ More comprehensive LLM observability and production monitoring.
 Improved worker concurrency and queue-based autoscaling.
 Advanced agent orchestration and tool integration.
 Further exploration of enterprise data and AI platforms such as Databricks.
+Scaling report chat beyond one website copy, with a shared ask cap and a per-user budget.
 
 ## Purpose
 

@@ -1,14 +1,14 @@
 # Product
 
-Updated: 2026-12-13
+Updated: 2026-12-20
 
 ## One sentence
 
-A research aid keeps a public shelf of fund KIDs that anyone can read and ask about, and lets a signed-in person upload a PDF, watch it through processing, read the stored report, and ask inside their own scope.
+A research aid keeps a public shelf of fund KIDs that anyone can read and ask about, and lets a signed-in person upload a PDF, watch it through processing, read the stored report, and ask about that report.
 
 ## User
 
-A person comparing a shortlist of public funds, including an advisor preparing for a client conversation. They would otherwise open each KID and copy the same fields by hand. They do not receive a personal portfolio recommendation, and the sheet does not say which fund to buy. A signed-in person can also upload a public or synthetic PDF and read the stored report of that file.
+A person comparing a shortlist of public funds, including an advisor preparing for a client conversation. They would otherwise open each KID and copy the same fields by hand. They do not receive a personal portfolio recommendation, and the sheet does not say which fund to buy. A signed-in person can also upload a public or synthetic PDF, read the stored report of that file, and ask about that report.
 
 ## Corpus
 
@@ -133,7 +133,7 @@ Every HTTP 200 uses one object. A refusal or abstention is HTTP 200, and `answer
 }
 ```
 
-`reason` is `null` for a lookup or comparison that produced prose. It is `advice_refused`, `not_in_corpus`, or `ungrounded` otherwise. On those three, `answer` is `null` and `citations` is empty. The empty `trace` in the example stands in for the span object below. A citation in `citations` has the same fields as a sheet citation.
+`reason` is `null` for a lookup or comparison that produced prose. It is `advice_refused`, `not_in_corpus`, or `ungrounded` otherwise. On those three, `answer` is `null` and `citations` is empty. Report chat can also return `out_of_context`. The empty `trace` in the example stands in for the span object below. A citation in `citations` has the same fields as a sheet citation.
 
 `chunk_ids` is the kept set offered to the answer model. It is empty when the answer comes from the sheet, and empty for `advice_refused`. For `not_in_corpus` it is the kept set, which is empty when grading kept nothing. `documents_searched` lists the document titles that were searched, and only for `not_in_corpus`. It is empty on every other path.
 
@@ -166,6 +166,10 @@ Search down, a model timeout, and a chat JSON schema that still fails after one 
 
 `POST /ask` allows 20 accepted requests per 10 minutes in the container process. The next accepted request is HTTP 429, the model is not called, and nothing is traced. The counter resets when the app scales to zero and is not shared across replicas. It is not the spend cap. The tokens-per-minute quota, the budget alert, and taking the app down are.
 
+### `POST /documents/{id}/chat`
+
+A signed-in owner asks about one finished upload. The body is `question` and an optional `history` of at most 6 `{question, answer}` pairs. The public `/ask` envelope is unchanged. Another user's document, a shelf id, a deleted document, or a document with no readable stored report is HTTP 404. A blob-store outage while reading a report is HTTP 503. Chat has its own in-process cap of 20 accepted calls per 10 minutes. Filling that cap does not use up public `/ask`. A follow-up is rewritten into a standalone question. Field mapping uses the latest question when that question names exactly one field. If the latest question names no field, mapping uses the rewritten question. A stated report cell answers from the stored quote. Any other question searches this document's PDF. HTTP 200 is the `/ask` answer object plus `source` set to `report` or `document` when there is an answer. `out_of_context` means the question names another fund or another owned document. If the report ISIN cell is empty, an ISIN in the document name is this document.
+
 ## Request envelope
 
 Every `POST /ask` body is an envelope. The slot is there so a later app can call the same route. v1 does not accept personal data through it.
@@ -191,7 +195,7 @@ A later caller may send `caller` set to another app the human owns, and ISINs fr
 
 The product is an HTTP API. The demo is one page on the same service, so a reviewer opens one URL.
 
-The page opens on the public document board. A card lists the fields the sheet provides: the product sentence, the ISIN, and ongoing cost, risk indicator, and holding period when that cell is stated. A later field shows when the sheet or the file has it. Search matches the product sentence and the ISIN. Choosing two funds shows the comparison sentence and the two product sentences. The question box stays. Its examples are a passage in the longer report, a fact the corpus does not state, and "should I buy this?". An `/ask` response shows the answer, the citations, the refusal state, and a trace panel (chunks, model, tokens, estimated cost, latency). The sheet has no live trace, because that request did not call the model. Signing in opens the processing board. A card there shows the file name, the type, the size, the last update, and a status line. While the system is retrying, the status line says Retrying and the card has no Retry button. When a service did not respond, or the stage stopped unexpectedly, the card shows that short error and Retry is available. Any other failure says the file cannot be read and offers delete. The document details show the start. An admin sees Evaluation in the top bar.
+The page opens on the public document board. A card lists the fields the sheet provides: the product sentence, the ISIN, and ongoing cost, risk indicator, and holding period when that cell is stated. A later field shows when the sheet or the file has it. Search matches the product sentence and the ISIN. Choosing two funds shows the comparison sentence and the two product sentences. The question box stays. Its examples are a passage in the longer report, a fact the corpus does not state, and "should I buy this?". An `/ask` response shows the answer, the citations, the refusal state, and a trace panel (chunks, model, tokens, estimated cost, latency). The sheet has no live trace, because that request did not call the model. Signing in opens the processing board. A card there shows the file name, the type, the size, the last update, and a status line. While the system is retrying, the status line says Retrying and the card has no Retry button. When a service did not respond, or the stage stopped unexpectedly, the card shows that short error and Retry is available. Any other failure says the file cannot be read and offers delete. The document details show the start. Opening a finished report shows the analysis and a chat box for that report. The chat is hidden until a stored report exists. When analysis is visible and the stored report is not ready, the modal says questions open when the report is ready. An admin sees Evaluation in the top bar.
 
 The disclaimer says this is a research aid over public documents, not investment advice, and not a product of any bank or fund company. It also says not to type personal holdings, amounts, or other personal data.
 

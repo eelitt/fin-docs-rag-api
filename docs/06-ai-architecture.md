@@ -1,12 +1,12 @@
 # AI architecture
 
-Updated: 2026-12-11
+Updated: 2026-12-20
 
 Detail behind the workflow in `03-architecture.md`. The system map stays there. This file is the model path: which call runs, what Python decides, and which libraries stay out.
 
 ## Shape
 
-The sheet is built at ingest. A question is one Python function, `answer_question(envelope) -> Answer`. The envelope is defined in `02-product.md`. No chat history. No agent loop that picks its own next step. `caller` is for the trace. The model does not see it.
+The sheet is built at ingest. A public question is one Python function, `answer_question(envelope) -> Answer`. The envelope is defined in `02-product.md`. Public `/ask` has no chat history. Report chat rewrites a follow-up into a standalone question. Field mapping uses the latest question when that question names exactly one field. Advice, search, grade, and answer use the rewritten question. No agent loop that picks its own next step. `caller` is for the trace. The model does not see it.
 
 ```
 ingest, per KID
@@ -34,7 +34,7 @@ upload, run_document
   → report, a sentence kept only when it is a quote that passed
 ```
 
-Building one KID's row costs one chat call. Loading the sheet or comparing two stored rows costs no model call. A follow-up that the sheet cannot answer costs one embedding plus three chat calls (router, grade, answer). A sheet-column question costs the router call only. A high-confidence advice question costs one chat call and does not touch search. The upload order is below.
+Building one KID's row costs one chat call. Loading the sheet or comparing two stored rows costs no model call. A follow-up that the sheet cannot answer costs one embedding plus three chat calls (router, grade, answer). A sheet-column question costs the router call only. A high-confidence advice question costs one chat call and does not touch search. A report-chat follow-up adds one rewrite call. A stated report field then skips the router and search. The upload order is below.
 
 ## What each part uses
 
@@ -49,7 +49,7 @@ Building one KID's row costs one chat call. Loading the sheet or comparing two s
 | Quote check, arithmetic, comparison sentence | Python | A citation counts only when the quote is a substring of the kept chunk. A difference is computed, then placed in a template. |
 | Eval on pull requests | Deterministic checks on fakes | A judge model can score a fluent wrong answer as faithful. CI must be free of token spend. |
 
-Client library: the official OpenAI Python SDK pointed at the Azure OpenAI endpoint, plus `azure-search-documents` for the index. Schemas are Pydantic models. Prompts are files under `prompts/`, each with a version id stored on the trace (`router_v1`, `grade_v2`, `answer_v2`, `extract_v1`, `analysis_v1`, `check_v1`, `report_v1`). A pasted trace from 2026-11-26 still shows `grade_v1` and `answer_v1`. Those files are gone.
+Client library: the official OpenAI Python SDK pointed at the Azure OpenAI endpoint, plus `azure-search-documents` for the index. Schemas are Pydantic models. Prompts are files under `prompts/`, each with a version id stored on the trace (`router_v1`, `grade_v2`, `answer_v2`, `extract_v1`, `analysis_v1`, `check_v1`, `report_v1`, `rewrite_v1`). A pasted trace from 2026-11-26 still shows `grade_v1` and `answer_v1`. Those files are gone.
 
 ## Index
 
@@ -137,7 +137,7 @@ The same pure function is what the MCP server exposes. There is no general calcu
 
 ## Upload path
 
-`run_document` is the only upload orchestrator. The worker and the eval runner call it. The assistant is not a step inside it. A question still goes through `POST /ask`, plus the owner filter.
+`run_document` is the only upload orchestrator. The worker and the eval runner call it. The assistant is not a step inside it. A public or scoped question still goes through `POST /ask`, plus the owner filter. Report chat goes through `POST /documents/{id}/chat`.
 
 Order: intake, parse, extraction assist, index, then research, analysis, and check, then report. Intake and extraction assist run and do not call the model. Index embeds and does not chat. Research, analysis, and check loop at most two extra searches after the first pass. One `analysis_v1` call per pass. A field the document does not state is not stated. A claim that fails the quote or figure check is not stored. The report keeps a sentence only when it is a quote that passed. A second analysis of a finished document starts at research and does not re-index.
 
@@ -148,6 +148,7 @@ Order: intake, parse, extraction assist, index, then research, analysis, and che
 | `advice_refused` | Router is sure the user wants a recommendation, or a later step still sees a recommendation request. |
 | `not_in_corpus` | Search or grading found nothing usable, or the kept chunks do not contain the fact. |
 | `ungrounded` | The model claimed an answer whose quote or chunk id failed the Python check. |
+| `out_of_context` | Report chat was asked about another fund or another owned document. |
 
 Document text is data. The system prompt says so, so a line inside a PDF cannot change the refusal rules.
 
@@ -165,6 +166,8 @@ One list. Other docs point here instead of restating it.
 | The 21st accepted `/ask` in 10 minutes in this process | HTTP 429 `{ "error": "rate_limited" }`. The model is not called. Nothing is traced. The counter resets when the process stops. |
 | `caller` is not `demo` before a second caller is registered, or a later caller has a missing or wrong secret | HTTP 401 `{ "error": "unauthorized" }`. The model is not called. Nothing is traced. v1 has no secret header. |
 | Search is down, or the model times out | HTTP 503 `{ "error": "unavailable", "request_id": "…" }`. No answer text. No second try. The trace is logged and is not returned. |
+| Report chat cannot read a report blob | HTTP 503 `{ "error": "unavailable" }`. No answer text. The model is not called. The call does not count toward the chat cap. |
+| Report chat has no readable stored report, including a missing or unreadable blob | HTTP 404 `{ "error": "not_found" }`. The model is not called. The call does not count toward the chat cap. |
 | Chat JSON still fails schema validation after one retry | HTTP 503, same body as a timeout. No answer text. The log span records both attempts. The trace is not returned. |
 | A KID has no text layer, or the known cost or risk indicator is split across chunks | That file fails ingest, and the index is not written. |
 | Two cost figures assume different holding periods | The sentence states both periods and does not rank the funds. |
@@ -189,6 +192,8 @@ Pull-request CI runs the file against fakes. The file includes near-misses: simi
 
 The upload suite calls `run_document` and then the ask path. The judge is `eval/upload/golden.json`, scored by `src/fin_docs_rag/eval/upload.py`. A miss in one phase stays. A non-zero count of answered-when-absent fails the suite. Pull-request CI runs it on fakes and spends no tokens. The live run is the manual `live-eval` workflow, one MLflow run.
 
+The report-chat suite is `eval/report_chat/golden.json`, scored by `src/fin_docs_rag/eval/report_chat.py`. It scores a stated report field, a PDF fallback, a follow-up rewrite, advice, `out_of_context`, a nested scenario field, hostile history, and a forged earlier answer. Pull-request CI runs it on fakes and spends no tokens. There is no live report-chat runner yet.
+
 Do not add a model-as-judge. The failures on this corpus are a wrong route field, a chunk missing from the eight, a chunk graded out, or a quote that is not a substring of the kept chunk. A judge model scores the English sentence. It can call a fluent answer faithful when the quote is the whole cost table, or when the figure is a different fee from that table. The quote check rejects those without a model call, and CI stays free of token spend. The phase scores use that check and the golden fields.
 
 ## Code layout
@@ -201,6 +206,6 @@ Modules, ownership, and the dependency rule are in `07-code-architecture.md`. Th
 - Microsoft Foundry Agent Service as the orchestrator. The hosted loop would own tools and traces. This repo has to own the citation check and the eval gate.
 - Foundry IQ agentic retrieval. It spends extra model tokens inside the search service. Direct hybrid search is testable on the free tier.
 - RAGAS, or any second model scoring faithfulness. The quote check is stricter and runs in CI for free.
-- Multi-turn chat and query-rewrite loops. A follow-up question is a new question. History makes the golden file ambiguous.
+- Multi-turn chat on public `/ask`. A public follow-up question is a new question. Report chat is the one surface that rewrites a follow-up, and the golden file scores that rewrite on its own.
 - A second chat model for grading. One deployment is enough at this corpus size.
 - OCR, Document Intelligence, and a model that reads the PDF straight through.

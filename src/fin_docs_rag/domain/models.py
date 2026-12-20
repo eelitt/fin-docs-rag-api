@@ -60,6 +60,7 @@ REPORT_FIELDS = (
 ADVICE_REFUSED = "advice_refused"
 NOT_IN_CORPUS = "not_in_corpus"
 UNGROUNDED = "ungrounded"
+OUT_OF_CONTEXT = "out_of_context"
 
 
 @dataclass(frozen=True)

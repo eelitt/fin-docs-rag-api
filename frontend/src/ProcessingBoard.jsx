@@ -38,6 +38,7 @@ export function ProcessingBoard({
   notices,
   onDismissNotice,
   retryingId,
+  user,
 }) {
   const fileRef = useRef(null);
   const motion = useBoardMotion(documents);
@@ -311,6 +312,7 @@ export function ProcessingBoard({
           onRetry={onRetry}
           onDelete={onDelete}
           retrying={retryingId === selected.id}
+          user={user}
         />
       ) : null}
       {pendingDelete ? (

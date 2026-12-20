@@ -96,6 +96,7 @@ export function App() {
             notices={board.notices}
             onDismissNotice={board.dismissNotice}
             retryingId={board.retryingId}
+            user={session.user}
           />
         )}
       </div>
