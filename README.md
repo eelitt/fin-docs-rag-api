@@ -3,6 +3,8 @@
 
 **An end-to-end financial document intelligence application built with Python, Azure OpenAI, Azure AI Search and MLflow.**
 
+<img width="1536" height="1024" alt="FinDoc RAG Architecture   LLMOps Pipeline" src="https://github.com/user-attachments/assets/7504a2bd-862b-4ceb-ac30-10bceddb4c27" />
+
 This project demonstrates the design, development and deployment of a cloud-based AI application for financial document intelligence.
 
 It combines Retrieval-Augmented Generation (RAG), hybrid search, LLM orchestration and deterministic financial data extraction to deliver traceable, evidence-based answers over Finnish investment fund documentation.
@@ -37,6 +39,66 @@ The architecture consists of three main areas:
 1. Document ingestion and indexing.
 2. Application runtime and query processing.
 3. Evaluation, LLMOps and cloud deployment.
+```mermaid
+flowchart TB
+    %% User-facing entry points
+    U["Users"]
+    subgraph APP["Azure Container Apps — same container image, separate workloads"]
+        WEB["Web application<br/>FastAPI + React"]
+        WORKER["Background worker<br/>PDF processing"]
+    end
+
+    U -->|"Browser / HTTPS"| WEB
+
+    %% Identity and application data
+    IDP["Microsoft Entra External ID"]
+    DB[("Azure Database for PostgreSQL<br/>Users · documents · jobs")]
+    BLOB[("Azure Blob Storage<br/>Public shelf + uploaded PDFs")]
+    BUS[["Azure Service Bus<br/>Upload-job messages"]]
+
+    WEB <-->|"Sign-in flow"| IDP
+    WEB <-->|"Application records"| DB
+    WEB -->|"Store uploaded PDF"| BLOB
+    WEB -->|"Publish job ID"| BUS
+
+    BUS -->|"Consume job"| WORKER
+    WORKER <-->|"Read source PDF"| BLOB
+    WORKER <-->|"Update job status"| DB
+
+    %% AI and retrieval services
+    AOAI["Azure OpenAI<br/>Embeddings · routing · grading · answers"]
+    SEARCH[("Azure AI Search<br/>Hybrid keyword + vector index")]
+
+    WORKER -->|"Generate document embeddings"| AOAI
+    WORKER -->|"Index document chunks"| SEARCH
+
+    WEB -->|"Query embedding / LLM tasks"| AOAI
+    WEB <-->|"Hybrid retrieval"| SEARCH
+
+    %% Engineering / delivery plane
+    subgraph DELIVERY["Engineering and delivery"]
+        GH["GitHub repository"]
+        ACTIONS["GitHub Actions<br/>CI / evaluation / deployment"]
+        GHCR["GitHub Container Registry"]
+        BICEP["Azure Bicep<br/>Infrastructure as Code"]
+        MLFLOW["MLflow<br/>Evaluation experiment tracking"]
+    end
+
+    GH --> ACTIONS
+    ACTIONS -->|"Build and publish image"| GHCR
+    ACTIONS -->|"Deploy image to both apps"| APP
+    BICEP -.->|"Provision / configure Azure resources"| APP
+    ACTIONS -.->|"Run evaluation / regression checks"| MLFLOW
+
+    classDef app fill:#e8f1ff,stroke:#316ac5,color:#17365d
+    classDef data fill:#eaf7ef,stroke:#34865a,color:#17452b
+    classDef ai fill:#f4edff,stroke:#8055b5,color:#38205c
+    classDef ops fill:#fff4df,stroke:#b47b22,color:#5a3b0b
+    class WEB,WORKER app
+    class DB,BLOB,BUS,SEARCH data
+    class AOAI,IDP ai
+    class GH,ACTIONS,GHCR,BICEP,MLFLOW ops
+```
 
 The application uses two Azure Container Apps running the same container image:
 
@@ -46,8 +108,6 @@ Background worker: Processes uploaded documents asynchronously, including PDF pa
 
 Azure Service Bus decouples document uploads from background processing, while Azure Blob Storage and Azure Database for PostgreSQL maintain uploaded files and application records.
    
-<img width="1536" height="1024" alt="FinDoc RAG Architecture   LLMOps Pipeline" src="https://github.com/user-attachments/assets/7504a2bd-862b-4ceb-ac30-10bceddb4c27" />
-
 Design Principles
 
 The architecture follows several important principles:
@@ -100,6 +160,50 @@ Evidence-based answer generation with source citations.
 Explicit abstention when the available documentation does not support an answer.
 Separation between the public document shelf and user-specific uploaded documents.
 
+Query processing routes structured financial questions to deterministic extraction and document questions through hybrid retrieval, evidence grading and answer validation.
+```mermaid
+flowchart TD
+    A["User submits a question"] --> B["FastAPI receives request"]
+    B --> C["Resolve caller and document access scope"]
+
+    C --> D{"Question type / route"}
+    D -->|"Known structured financial fact"| E["Deterministic financial-data lookup"]
+    D -->|"Document question"| F["Create query embedding<br/>and run hybrid search"]
+
+    F --> G["Azure AI Search<br/>keyword + vector retrieval"]
+    G --> H["Retrieve permitted document chunks"]
+    H --> I["Grade retrieved evidence"]
+    I --> J{"Evidence sufficient?"}
+
+    J -->|"No"| K["Abstain / explain insufficient evidence"]
+    J -->|"Yes"| L["Azure OpenAI generates<br/>grounded answer"]
+
+    E --> M["Assemble answer and evidence"]
+    L --> M
+    M --> N["Verify citations against retrieved chunks"]
+    N --> O["Validate numerical claims<br/>against cited passages"]
+    O --> P{"Validation passed?"}
+
+    P -->|"No"| Q["Reject unsupported answer"]
+    P -->|"Yes"| R["Return answer with source citations"]
+
+    K --> S["Response to frontend"]
+    Q --> S
+    R --> S
+
+    T["Unauthenticated caller"] -.->|"Public documents only"| C
+    V["Signed-in caller"] -.->|"Own documents, optionally plus public shelf"| C
+
+    classDef input fill:#e8f1ff,stroke:#316ac5,color:#17365d
+    classDef retrieval fill:#eaf7ef,stroke:#34865a,color:#17452b
+    classDef llm fill:#f4edff,stroke:#8055b5,color:#38205c
+    classDef validate fill:#fff4df,stroke:#b47b22,color:#5a3b0b
+    class A,B,T,V,S input
+    class F,G,H retrieval
+    class D,E,I,L llm
+    class J,N,O,P,K,Q,R validate
+
+```
 2. Financial data reliability
 
 Financial information requires particular attention to accuracy and traceability.
@@ -153,17 +257,34 @@ The architecture separates read-only application access from ingestion operation
 
 The website and the worker share one image and run as two Container Apps. The website identity stays read-only on Blob Storage and Azure AI Search. The worker identity can write to the uploads container and the search index.
 
-The upload workflow is asynchronous:
+Document ingestion is asynchronous: the API stores the upload and queues a job, while the worker parses, chunks, embeds and indexes the document independently.
+```mermaid
+flowchart TD
+    A["Signed-in user selects a PDF"] --> B["FastAPI validates upload"]
+    B --> C["Store PDF in Azure Blob Storage"]
+    C --> D["Create document/job record in PostgreSQL"]
+    D --> E["Publish message containing job ID<br/>to Azure Service Bus"]
 
-A signed-in user uploads a document.
-The PDF is stored in Azure Blob Storage.
-A document job record is created in PostgreSQL.
-A message containing the job ID is published to Azure Service Bus.
-The background worker consumes the message.
-The worker parses, chunks and embeds the document.
-The resulting chunks are indexed in Azure AI Search.
-The document processing status is updated.
+    E --> F["Background worker consumes message"]
+    F --> G["Load job and source PDF"]
+    G --> H["Parse PDF text"]
+    H --> I["Split text into chunks"]
+    I --> J["Generate embeddings<br/>using Azure OpenAI"]
+    J --> K["Index chunks and metadata<br/>in Azure AI Search"]
+    K --> L["Update document/job status<br/>in PostgreSQL"]
+    L --> M["Document becomes available<br/>for retrieval"]
 
+    N["User checks processing status"] --> O["FastAPI reads job/document status<br/>from PostgreSQL"]
+    O --> P["Frontend displays current status"]
+    L -.->|"Status is now updated"| O
+
+    classDef user fill:#e8f1ff,stroke:#316ac5,color:#17365d
+    classDef storage fill:#eaf7ef,stroke:#34865a,color:#17452b
+    classDef processing fill:#f4edff,stroke:#8055b5,color:#38205c
+    class A,N,P user
+    class C,D,E,L,O storage
+    class F,G,H,I,J,K processing
+```
 Search for a signed-in person returns that person's documents, or those documents together with the public shelf. A question from an unauthenticated visitor is restricted to public documents.
 
 Sign-in uses Microsoft Entra External ID with email and password authentication. The application does not store passwords. The account control sits at the top of the page.
@@ -198,6 +319,60 @@ The linked live demo runs that sign-in. `ENTRA_CLIENT_ID` and `ENTRA_AUTHORITY` 
 
 Evaluation is performed against a curated dataset of financial document questions. The results are intended to demonstrate the behaviour of this implementation, not general-purpose LLM accuracy.
 
+```mermaid
+flowchart TB
+    subgraph QUALITY["Quality and evaluation"]
+        DATA["Golden dataset<br/>29 labelled questions"]
+        RUN["Evaluation pipeline"]
+        ROUTE["Routing evaluation"]
+        RETRIEVE["Retrieval / hit-rate evaluation"]
+        GRADE["Retrieval grading evaluation"]
+        ANSWER["Answer and refusal evaluation"]
+        RESULTS["Metrics and evaluation results"]
+        TRACK["MLflow experiment tracking"]
+
+        DATA --> RUN
+        RUN --> ROUTE
+        RUN --> RETRIEVE
+        RUN --> GRADE
+        RUN --> ANSWER
+        ROUTE --> RESULTS
+        RETRIEVE --> RESULTS
+        GRADE --> RESULTS
+        ANSWER --> RESULTS
+        RESULTS --> TRACK
+    end
+
+    subgraph DELIVERY["CI/CD and Azure deployment"]
+        PUSH["Developer pushes to main"]
+        CI["GitHub Actions workflow"]
+        CHECKS["Build / tests / evaluation checks"]
+        BUILD["Build Docker image"]
+        PUBLISH["Publish image to GHCR"]
+        DEPLOYW["Update worker Container App"]
+        DEPLOYAPI["Update web Container App"]
+        LIVE["Azure Container Apps deployment"]
+
+        PUSH --> CI
+        CI --> CHECKS
+        CHECKS --> BUILD
+        BUILD --> PUBLISH
+        PUBLISH --> DEPLOYW
+        DEPLOYW --> DEPLOYAPI
+        DEPLOYAPI --> LIVE
+    end
+
+    INFRA["Azure Bicep<br/>Infrastructure definitions"] -.-> LIVE
+    RESULTS -.->|"Evaluation evidence"| CI
+
+    classDef quality fill:#f4edff,stroke:#8055b5,color:#38205c
+    classDef delivery fill:#e8f1ff,stroke:#316ac5,color:#17365d
+    classDef infra fill:#eaf7ef,stroke:#34865a,color:#17452b
+    class DATA,RUN,ROUTE,RETRIEVE,GRADE,ANSWER,RESULTS,TRACK quality
+    class PUSH,CI,CHECKS,BUILD,PUBLISH,DEPLOYW,DEPLOYAPI,LIVE delivery
+    class INFRA infra
+
+```
 ## Project structure
 
 - `src/fin_docs_rag/` — Application, ingestion, retrieval and evaluation logic.
