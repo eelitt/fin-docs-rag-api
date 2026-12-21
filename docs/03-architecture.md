@@ -60,14 +60,38 @@ Before promoting grounding version 1, run the staging live suites and verify a f
 | Workflow | Trigger and effect |
 | --- | --- |
 | [Tests](../.github/workflows/tests.yml) | Push and pull request. Downloads sources, runs pytest and scans dependencies and the built image. Run Node tests separately. |
-| [Live evaluation](../.github/workflows/eval.yml) | Manual. With an empty baseline ref, runs public Ask, upload and report chat with MLflow tracking. Providing `baseline_ref` runs the [staging comparison](#staging-evaluation) with shelf extraction included. These runs consume Azure resources. |
+| [Live evaluation](../.github/workflows/eval.yml) | Manual. Choose the [evaluation mode](#live-evaluation) before dispatching. Neither mode gates deployment. |
 | [Deploy](../.github/workflows/deploy.yml) | Push to `main`. Publishes the SHA-tagged image to GHCR, updates the worker first and then the website. A missing worker stops the website update. Tests and live evaluation are separate workflows. |
-
-### Staging evaluation
-
-Configure a GitHub repository environment with the staging Azure OpenAI, Search and Storage settings used by the workflow. Set `EVAL_SNAPSHOT` to the identifier of the frozen staging corpus. Set `EVAL_SHELF_INDEX` to its `eval-shelf-*` index and keep that index and the staging `sheet.json` fixed during the run. Set `UPLOAD_EVAL_INDEX` and `REPORT_CHAT_EVAL_INDEX` to pre-existing `eval-upload-*` and `eval-report-chat-*` indexes with the application schema. The standard manual upload and report-chat runs also require their dedicated index variables.
-
-Dispatch `live-eval` from the candidate ref, select the configured `staging_environment`, and set `baseline_ref` to a trusted ref that already supports staging evaluation and uses the same golden labels. The two checkouts run in sequence and share downloaded corpus files. The comparison checks the snapshot ID, retrievable public-index contents, corpus metadata, staged sheet and served model versions. Embeddings are part of the frozen index and are not retrievable through Search. The `staging-evaluation` artifact contains both runs and `comparison.json` with case changes and quality and usage metrics. Quality changes are advisory. A suite that cannot finish or clean up its fixtures fails the workflow.
 | [Worker image](../.github/workflows/worker-image.yml) | Manual or matching paths on `feature/agentic-document-process`. Check this workflow when the deployed images differ. |
 
 [Dockerfile](../Dockerfile) builds the React bundle and packages it with Python and the runtime prompts. Deployment updates images on existing apps. It does not provision infrastructure, migrate PostgreSQL or set Entra configuration. [main.bicep](../infra/main.bicep) does not include [upload.bicep](../infra/upload.bicep). The upload template assumes an existing PostgreSQL server.
+
+## Live evaluation
+
+| Goal | Entry point | Prerequisites and effects |
+| --- | --- | --- |
+| Verify behavior locally | `uv run pytest tests/eval` | Uses fakes for Azure dependencies. |
+| Smoke-test public Ask against the existing shelf | `uv run eval-run` with `EVAL_SHELF_INDEX` unset | Reads `chunks` and the existing `sheet.json`, calls Azure OpenAI, and records an eval run in PostgreSQL if `POSTGRES_HOST` is configured. |
+| Check shelf extraction | `uv run eval-sheet` | Reads local corpus PDFs and calls Azure OpenAI. Writes evaluation output without publishing a sheet. |
+| Run the standard live suites in GitHub | Dispatch `live-eval` with an empty `baseline_ref` | Runs public Ask, upload and report chat. Uses repository secrets and repository Actions variables `UPLOAD_EVAL_INDEX` and `REPORT_CHAT_EVAL_INDEX`. |
+| Compare two revisions on a frozen corpus | Dispatch `live-eval` with `baseline_ref` and `staging_environment` | Runs all four suites. Requires the staging preflight below. |
+
+The upload and report-chat suites write and delete fixtures in their dedicated Search indexes. Keep the operational `chunks` index for application traffic and the shelf-only smoke test. Both manual workflow modes are defined in [eval.yml](../.github/workflows/eval.yml).
+
+### Staging evaluation
+
+1. Check that the selected GitHub environment exists and has the Azure OpenAI, Search and Storage settings used by the [comparison job](../.github/workflows/eval.yml). The Bicep templates provision services and app infrastructure. Check index names on the configured Search endpoint separately.
+2. Verify that the following indexes already exist on that endpoint and use the [application schema](../src/fin_docs_rag/adapters/search.py).
+
+   | Actions variable | Required value |
+   | --- | --- |
+   | `EVAL_SNAPSHOT` | Identifier for the frozen staging corpus. |
+   | `EVAL_SHELF_INDEX` | Populated `eval-shelf-*` index containing the public corpus. Keep it and the staging `sheet.json` fixed across both runs. |
+   | `UPLOAD_EVAL_INDEX` | Dedicated `eval-upload-*` index for temporary fixtures. |
+   | `REPORT_CHAT_EVAL_INDEX` | Dedicated `eval-report-chat-*` index for temporary fixtures. |
+
+3. If any index is missing and provisioning is out of scope, stop the staging run. For public Ask only, use the shelf smoke test above.
+4. Choose a trusted baseline ref that already contains the staging runner and uses the same golden labels as the candidate. A same-ref comparison exercises the workflow and Azure dependencies. Use different refs to measure revision changes.
+5. Dispatch `live-eval` on the candidate ref with the verified `staging_environment` and `baseline_ref`. The two checkouts run in sequence and share downloaded corpus files.
+
+The `staging-evaluation` artifact contains both runs and `comparison.json` with case changes, quality and usage metrics. The comparator checks the snapshot ID, retrievable public index contents, corpus metadata, staged sheet and served model versions. The frozen index also contains embeddings, which Search does not return. Quality changes are advisory. A suite that cannot finish or clean up its fixtures fails the workflow.

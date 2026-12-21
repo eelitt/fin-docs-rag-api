@@ -18,6 +18,10 @@ The app used Basic search `srch-fin-docs-rag-basic`, Postgres `psql-fin-docs-rag
 
 The workflow Search endpoint and key were configured for Basic. Entra External ID was configured on the web app only. The database had the additive `job_events` migration. Older jobs may lack detailed history.
 
+## Staging evaluation preflight
+
+During the preflight for `2332110`, Azure listed only `chunks` on each Search service, and GitHub listed no repository environments or Actions variables. The full staging run was blocked and was not dispatched. Recheck those prerequisites before dispatching. Use the existing shelf for a public Ask smoke test when provisioning is out of scope. [Live evaluation](03-architecture.md#live-evaluation)
+
 ## Useful checks
 
 - Use [local setup and troubleshooting](03-architecture.md#running-locally) for server restarts, CA paths and stale frontend builds.

@@ -14,7 +14,7 @@ Run commands from the repository root. Start with `git status --short` and prese
 - [First-time setup](README.md#quick-checks) installs Python dependencies and downloads the public corpus. PDF tests use ignored files in `data/pdfs/`.
 - Run focused tests with `uv run pytest tests/pipeline` or another path from the code map. Run the full local suite with `uv run pytest --ignore=tests/integration`. Unfiltered pytest can use real services when `POSTGRES_HOST` or `AZURE_SEARCH_API_KEY` is exported.
 - For UI changes run `node --test frontend/board.test.js frontend/report.test.js` and `npm run build --prefix frontend`. Install dependencies first with `npm ci --prefix frontend` on a fresh checkout. FastAPI serves `frontend/dist`.
-- Treat ingestion, live evaluation, worker execution and deployment as external operations. Check [side effects](docs/03-architecture.md#shelf-ingestion) before running them. Keep credentials and uploaded documents out of logs and commits.
+- Treat ingestion, live evaluation, worker execution and deployment as external operations. Check [ingestion side effects](docs/03-architecture.md#shelf-ingestion) and [live evaluation prerequisites](docs/03-architecture.md#live-evaluation) before running those commands. Keep credentials and uploaded documents out of logs and commits.
 
 ## Change boundaries
 
