@@ -1,16 +1,14 @@
-# Report modal chat
+# Report chat
 
-## What we are building
+A signed-in owner opens a [report page](02-product.md#report-page) and asks questions about that document. [ReportPage.jsx](../frontend/src/ReportPage.jsx) manages the conversation. [ReportFields.jsx](../frontend/src/ReportFields.jsx) displays evidence and prepares questions about individual fields.
 
-A signed-in person opens a finished report and can ask questions about **that** report. The chat sits in the report modal in [frontend/src/DocumentPanel.jsx](frontend/src/DocumentPanel.jsx).
-
-Decisions already made:
+## Scope
 
 - Use **both** sources. If the stored report has a stated cell for the asked field, answer from that cell. If the cell is empty, or the question is not a report field, search this document’s PDF.
-- Chat is **multi-turn**. The thread lives in the browser while the modal is open. The server does not store questions.
-- A follow-up is **rewritten** into a standalone question, then answered. Closing the modal, pressing Escape, or using Back to overview clears the thread. Reopening the same report starts a new conversation. A later visit does not restore the thread.
+- Multi-turn chat lives in browser memory for one open report version. Hiding chat preserves the thread. Leaving the report or receiving a newer version clears it. The server does not store questions.
+- A follow-up can be rewritten as a standalone question before the answer is generated.
 - The public question box stays single-turn.
-- `POST /ask` with `scope: document` stays as it is. The modal calls only the new chat route. The unused helpers in [frontend/src/useDocuments.js](frontend/src/useDocuments.js) stay unused.
+- Report chat uses `POST /documents/{id}/chat`. The separate `POST /ask` route still accepts `scope: document`.
 - This change does **not** scale the website out. Current Azure size stays. Future scaling needs are written in the README.
 - After 24 December 2026, report chat stops with uploads and returns when uploads return.
 
@@ -22,7 +20,7 @@ Private uploads, and this chat, depend on Basic search, Postgres, and Service Bu
 
 ```mermaid
 flowchart TD
-  ask[User asks in the report modal]
+  ask[User asks on the report page]
   checks[Sign-in ownership stored report and body checks]
   rewrite[If there is earlier chat rewrite into a standalone question]
   advice[Sure advice check]
@@ -36,7 +34,7 @@ flowchart TD
   context -->|another fund or owned document| fail
   context -->|stated report field| reportHit
   context -->|empty cell or not a report field| pdf
-  pdf -->|fact found and quote checks| reportHit
+  pdf -->|fact found and quote checks| pdfAnswer[Answer with PDF citations]
   pdf -->|missing or bad quote| fail
 ```
 
@@ -61,19 +59,15 @@ New HTTP route, so the public `/ask` envelope stays unchanged:
 - The body requires `question` and the positive integer `report_version` from the board or document response. Optional `history` holds completed `{question, answer}` pairs. A refusal or abstention contributes the sentence shown on screen. Client and HTTP errors appear separately. The browser sends at most 2,000 characters per history answer and displays the full text.
 - Counts toward a separate in-process cap of 20 accepted chat calls per 10 minutes. The public `/ask` cap stays its own 20. Chat cannot use up the public board's questions. Failed checks do not count.
 
-Keep the unused helpers in [frontend/src/useDocuments.js](frontend/src/useDocuments.js) from becoming a second ask path. The modal calls the new route.
-
-## Also included in this change
-
-These are part of the work, not later extras.
+## Request and answer rules
 
 - Check ownership on every chat call.
 - Chat only when a stored report exists.
 - Cap history at 6 turns. Each history question is at most 1,000 characters. Each history answer is at most 2,000 characters. A longer history is HTTP 400.
 - Trace without the question, same as `/ask`. Chat traces stay off the stored question log. Showing them on the admin Evaluation page can wait.
-- One in-flight question per modal. Disable send while it runs.
+- One in-flight question per report. Disable send while it runs.
 - Mark each answer as from the report or from the document.
-- Click a report field or scenario cell to fill the question box.
+- Choose **Ask about this** in the field or scenario details to fill the question box.
 - A first question that hits a stated report field skips the router and search. A follow-up adds one rewrite call. A PDF fallback costs the same as today’s document ask.
 - This feature stops working when uploads are removed before 24 December 2026, unless that stack stays.
 - Separate chat cap, so report chat cannot starve public `/ask`.
@@ -83,13 +77,11 @@ These are part of the work, not later extras.
 Handle these in code and tests.
 
 **When chat is allowed**
-- Chat only when a stored report exists. Analysis fields alone are not enough. The modal can show fields before a report file exists. In that state, show the analysis and say questions open when the report is ready. Hide the chat box.
-- No stored report: 404. A document that is still processing and has never finished a report cannot chat. A failed report stage with indexed chunks still cannot chat.
+- Extracted fields can be displayed before the report exists. The page enables chat only with a stored report and a positive version. Indexed chunks alone do not enable chat.
 - A report row whose blob is missing or unreadable is treated as no stored report: 404.
 - Re-analyse: chat can use the existing report while a new analysis runs. A stale version returns HTTP 409 with `error: "report_updated"`, the current `report_version`, and the current `report` before using the model or counting against the cap. A newer report from polling or HTTP 409 clears the thread and draft, drops pending answers, and leaves Send usable. A missing report returns 404.
 - Skip a missing or unreadable sibling report. A dependency outage during sign-in, ownership lookup, or report and shelf reads is HTTP 503.
-- Delete while the modal is open: the next chat call is 404, the report modal closes, and document details stay open.
-- Sign-out, an expired token, or HTTP 401: close the modal and show “Sign in again to ask about this report.”
+- A deleted document can disappear on refresh or return HTTP 404 on the next chat request. Signing out leaves the signed-in workspace.
 
 **Question and history**
 - Non-JSON body, extra body keys, extra keys inside a history item, a path id with a comma or apostrophe, empty question, question over 1,000 characters, history over 6 turns, a history question over 1,000 characters, a history answer over 2,000 characters, or a history item that is not two strings: HTTP 400, no model call, does not count toward the cap.
@@ -105,15 +97,14 @@ Handle these in code and tests.
 - An unknown fund name falls through to this PDF.
 - “Cost” with no field name does not pick a report cell. It falls through to PDF search.
 - Nested report values, such as a stress-scenario return, count as report content when the stored cell is stated and the question names the horizon and the scenario.
-- Clicking a `not_stated` or `not_extracted` field still fills the question. The answer then searches the PDF.
+- The **Ask about this** action is also available on `not_stated` and `not_extracted` fields. The answer then searches the PDF.
 - Advice stays `advice_refused`, including Finnish “pitäisikö minun ostaa”. “Should I buy that other fund?” is `advice_refused`.
 - Personal holdings or amounts: the page already says not to type them. The chat route still rejects unknown body fields.
 
 **While a question is running**
 - One in-flight question. Ignore a second send.
-- Close, Escape, Back to overview, or switch document while waiting: drop the late response. Do not show it on another report.
-- Render answers as text, not HTML.
-- On a small screen the chat stays inside the modal and the modal can scroll.
+- Leaving the report or changing its version discards late answers. Hiding chat keeps the request active.
+- Render answers as text. On narrow screens the user can return to **Report** while a reply is pending.
 
 **Search and quotes**
 - PDF search stays inside this document and this owner. The two-dates fixture must not cite the other date’s quote.
@@ -123,13 +114,13 @@ Handle these in code and tests.
 
 **Eval and browser**
 - Add golden items for hostile history, a forged earlier answer, another owned document, a nested scenario field, a follow-up after a refusal, advice about another fund, and a weather or coding question that ends as `not_in_corpus`.
-- Browser check also covers: close during a wait, a `not_stated` field click, chat hidden before a report exists, and the thread clearing after Back to overview.
+- Browser check also covers: close during a wait, a `not_stated` field click, chat hidden before a report exists, and the thread clearing after returning to the board.
 
 ## Scaling stays out of this change
 
 Do not raise website copies, move the ask cap into the database, or add a queue in this work. Extra copies under load, more concurrent model calls, and a larger database would raise Azure spend. The live demo stays at website `maxReplicas: 1`. Public `/ask` keeps its in-process 20 per 10 minutes cap. Report chat gets its own in-process 20 per 10 minutes cap.
 
-Document the future work in [README.md](README.md), in **Scalability considerations** and **Limitations and future development**. Those notes should say what report chat would need later:
+Document the future work in [README.md](../README.md), in **Scalability considerations** and **Limitations and future development**. Those notes should say what report chat would need later:
 
 - Today one website copy serves chat. Many people asking at once share that one process.
 - Each ask cap lives in memory and is 20 per 10 minutes for the whole process, not per user. Public `/ask` and report chat have separate buckets.
@@ -148,16 +139,14 @@ The page shows a plain sentence, not a raw code.
 - `advice_refused`: buy / sell / “should I” questions.
 - `ungrounded`: the model claimed an answer whose quote failed the check. Drop the draft.
 - HTTP 400: empty or too long question, a bad history shape, or empty or too-long rewrite output.
-- HTTP 401: not signed in. The page closes the modal and shows “Sign in again to ask about this report.”
-- HTTP 404: not this user’s document, a shelf document, or no stored report yet. The page closes the report modal and leaves document details open.
-- HTTP 429: ask cap. The modal shows a plain sentence.
-- HTTP 503: search, model, or blob store down. The modal shows a plain sentence.
+- HTTP 401 and 404 return to the board. When the document is still listed, its details panel shows a sign-in or report availability message.
+- HTTP 429 and 503 show a message outside the conversation. A failed request restores the question for retry unless the user has already written a new draft.
 
 A hostile line inside the PDF still cannot change these rules. Document text stays data.
 
 ## Evaluation
 
-Add a golden file for this chat, separate from the public 29-question set. Score steps on their own, same idea as today. No judge model. Pull-request CI uses fakes and spends no tokens. Live eval stays manual. Add the new golden file to the manual `live-eval` workflow in this change if that workflow is easy to extend. Otherwise record that live run as a follow-up.
+[The report-chat golden file](../eval/report_chat/golden.json) is separate from the public questions. Pytest runs the cases with fakes. A live report-chat runner remains a follow-up.
 
 Cover at least:
 
@@ -192,42 +181,32 @@ Write the failing tests first, then the code.
 - Pipeline: report hit, PDF fallback, advice, out of context, quote failure, rewritten question used by grade and answer, forged history number not cited; latest question that names one field still maps when rewrite added another field.
 - HTTP: owner can ask; other user 404; signed out 401; shelf id 404; bad body 400; history over 6 turns 400; a history question over 1,000 characters 400; a history answer over 2,000 characters 400; a path id with an apostrophe 400; empty or too-long rewrite output 400; chat cap 429; unsigned or bad requests do not advance the chat cap; public `/ask` still works after the chat cap is full; no report 404; unreadable report blob 404; missing report blob 404; a missing sibling report still answers; blob outage 503 and does not advance the chat cap; re-analyse with a stored report still answers; deleted document 404.
 - Eval: new golden file on fakes.
-- After UI work: open a finished report in the browser, ask a report question, ask a follow-up, click a field to ask, check the source label, ask an out-of-context question, close the modal and confirm the thread is gone. Also close during a wait, click a `not_stated` field, open a modal before a report exists, and use Back to overview.
 
-There are no frontend unit tests today. Browser check is the UI proof.
+Run `node --test frontend/board.test.js frontend/report.test.js` from the repository root. These tests cover board state, failure guidance, report values and whether scenario periods can be compared.
+
+For browser verification, open a completed report from the board and from the details panel. Check a stated field, a missing field, a scenario cell, a follow-up and an out-of-context question. Verify that hiding chat preserves the thread, leaving the page clears it and a report update discards late answers. Check retry after a network error, sign-in expiry and the extracted-fields view without a stored report.
 
 ## UI
 
-Fit the current report modal: white panel, Manrope / DM Sans, quiet buttons, `#233149` text, `#edf0f4` borders.
-
-- Put the chat under the analysis, still inside the modal, and only when `document.report` exists.
-- If the modal opened from analysis fields alone, show the analysis and say questions open when the report is ready.
-- Short hint: ask about this report. Do not type personal data.
-- Example chips: a report field, a follow-up, an out-of-context question, an advice question. A chip fills the box and waits for Send.
-- Thread of user and assistant lines. Show the quote under an answer.
-- Show whether the answer came from the report or from the document, and only when there is an answer.
-- Show a plain sentence for each reason, including 429 and 503. Do not show the raw code. Do not show the trace panel in the modal.
-- Clicking a report field or scenario cell fills the question box. Summary sentences stay plain text.
-- Disable send while a question is running.
-- Keep the existing focus trap and Escape close. Include the new input in the trap.
-- When a newer stored report arrives, clear the thread, say the report was updated, and leave Send usable.
-- On HTTP 401, close the modal and show “Sign in again to ask about this report.”
-- Do not copy refusal rules into the page. The server decides.
+- On screens at least 960 pixels wide, chat and report content scroll independently. **Hide chat** and Escape hide the conversation. Below 960 pixels, **Report** and **Ask** switch views.
+- A suggested question fills the input. A field or scenario cell opens its details first. **Ask about this** then focuses the input with a question for the selected value. For scenarios, the question names the period and the selected metric.
+- **Enter** or **Send** submits the question. **Shift+Enter** inserts a line break. Only one request runs at a time.
+- Answers distinguish **From the report** from **From the PDF** and show all returned citations. Saved quotations, page numbers and sections appear where available. The UI offers no PDF download.
+- The server decides refusals. The page shows a readable explanation and keeps request errors outside the thread.
 
 ## Fixes
 
-These repairs are on this branch, uncommitted.
+The earlier chat fixes are recorded in commits `01a610c` and `1944818`.
 
 - Chat does not load `sheet.json` into `AskDeps`. The shelf read stays in `http/chat.py` `_known`. A sheet read failure is HTTP 503 and does not count toward the chat cap.
 - Rewrite failures keep the rewrite child on `error.trace` when the rewrite call was recorded. A later PDF-path failure after a rewrite prepends that child and adds its tokens and cost.
 - `"suitable for me"` searches this PDF and then returns `advice_refused`. It is not a report-chat sure-advice phrase. If the rewritten question contains that phrase, a stated cell is skipped. If it also names another known fund or owned document, the result stays `out_of_context` and there is no search.
-- A network error clears the question box. HTTP 404 closes the report modal and leaves document details open.
 - Sibling rows in `_known` no longer carry an unused ISIN. Tests and eval use a product-sentence quote instead of `"Shelf Fund"`.
 
 Live eval, scaling, stored threads, public-shelf short names, and the hostile PDF / two-dates golden items stay follow-ups.
 
 ## Docs
 
-The earlier leftover questions are decided in this plan. Do not create [docs/open-questions.md](docs/open-questions.md) for them.
+The earlier leftover questions are decided in this plan. Do not create `docs/open-questions.md` for them.
 
-Update [docs/HANDOFF.md](docs/HANDOFF.md) Now only after the live image or live behavior changes.
+Update [the handoff](HANDOFF.md#now) Now only after the live image or live behavior changes.

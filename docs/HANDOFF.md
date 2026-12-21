@@ -8,8 +8,12 @@ From the repo root in PowerShell, `uv` is at `C:\Users\Eerik\.local\bin` and is 
 
 ## Current job
 
-The admin Evaluation redesign and the fix for the blank page are in the working tree, uncommitted. Do not start live eval, commit, push, or deploy unless asked. Do not create `docs/open-questions.md`. Do not update Now.
+The processing board, document panel and full report redesigns are in the working tree, uncommitted. The Evaluation redesign and blank page fix are committed in `99641a6`. Do not start live eval, commit, push, or deploy unless asked. Do not create `docs/open-questions.md`. Do not update Now.
 
+- Document details now show a completed report preview or expanded processing history. The full report uses `#report/{id}`, with Overview, Costs, Performance and Details. `ReportFields.jsx` renders figures and source references. `ReportPage.jsx` owns the temporary conversation, which survives hiding chat. Network and service failures restore the question unless a newer draft exists. HTTP 401 and 404 return to the board and show the issue in document details if the document is still listed. Earlier modal notes below describe the previous commits.
+- The report page redesign is frontend-only. The production build and all six tests in `node --test frontend/board.test.js frontend/report.test.js` passed. Headless Edge with simulated data at 1536, 1200 and 390 pixels covered the overview, costs, scenarios, source references, contextual questions, chat history and retries, 401/404/409 responses, delete confirmation, previous reports and return to the board. No live model calls or document changes.
+- The processing board now offers stage-specific recovery, refresh warnings, direct report access, a history-based timeline, status filters, Board/List views and single-PDF drag and drop. Failed board responses add `failure.reason` and `failure.action`. Older responses use stage-based guidance. No migration or worker change. The original PDF was left untouched.
+- Verification on 21 December included 322 Python tests passed, 3 skipped, 3 Node tests passed (`node --test frontend/board.test.js`), and a frontend build. Headless Edge checked simulated board data at 1536, 1200 and 390 pixels, including retry, report chat, failure recovery, previous reports, search, filters, upload and delete. The local API was restarted and served the rebuilt page. An unauthenticated board read returned 401.
 - Admins can open **View failure** from a failed processing card. Evaluation separates job status from individual failures, including failures followed by recovery. Jobs, failures and golden-set runs have paginated lists. Ask and daily usage have separate tabs.
 - The configured PostgreSQL database has the additive `job_events` migration and indexes. New worker executions record stage and model attempts. The hosted worker has not been updated. Older jobs can have incomplete history, and the original PDF failure was not diagnosed. Removing Postgres will also remove this history.
 - On 21 December, the rebuilt frontend read `metrics.causes` from an old local API response without `metrics`. Uvicorn was restarted on `127.0.0.1:8000` and the page rebuilt. The UI can now show recent records from an older API. Check `/openapi.json` for `/eval/failures` if this happens again.
@@ -17,15 +21,15 @@ The admin Evaluation redesign and the fix for the blank page are in the working 
 
 ## Report chat
 
-The original report-chat plan is `docs/report-questions.md`. The leftover questions from the first plan draft are decided there. The earlier Fixes in that file are in commit `01a610c`. The later Fixes from this pass are written there.
+See [the product guide](02-product.md#processing-board) for the signed-in workflow and [report chat](report-questions.md) for request handling, UI behaviour and test scenarios. The earlier chat commits and their browser checks are recorded below for context.
 
-A signed-in person opens a finished report and can ask multi-turn questions about that report. A clear single-field lookup uses the stated report cell. Other questions use the document’s PDF when they need an answer. The thread stays in the browser and clears when the modal closes or the report version changes.
+A signed-in person opens a finished report and can ask multi-turn questions about that report. A clear single-field lookup uses the stated report cell. Other questions use the document’s PDF when they need an answer. The thread stays in the browser and clears when the user leaves the report page or the report version changes.
 
 The follow-up review fixes are in `1944818`. Chat checks advice and document references in both the latest message and its rewrite, restricts stored-cell answers to direct lookups, and checks the report version before applying quota. The browser bounds outgoing history and keeps request errors outside the thread. Unreadable target reports return 404, and dependency outages during authentication or ownership checks return 503.
 
 Verification for the follow-up fixes was 310 tests passed, 3 integration tests skipped, and a frontend build. A local headless browser with fake chat responses verified an identical-content report update, a late answer after an update, a long Unicode answer followed by another question, and a retry after HTTP 503.
 
-### Decisions already made
+### Decisions for the earlier chat fixes
 
 - This pass covered verified runtime defects only, plus the two product choices below.
 - `"suitable for me"` follows public `/ask`: search this document, then `advice_refused`. It is no longer a report-chat sure-advice phrase.
@@ -33,9 +37,9 @@ Verification for the follow-up fixes was 310 tests passed, 3 integration tests s
 - A `sheet.json` read failure is HTTP 503 and does not count toward the chat cap.
 - Live eval, commit, push, deploy, scaling, stored threads, hostile PDF, two-dates golden items, and a `DocumentPanel.jsx` split stay out.
 
-## Progress
+## Branch and earlier verification
 
-Branch `feature/report-questions` is at `1944818` (`fix gaps.`), tracking `origin/feature/report-questions`. `main` is still `f6fb610`. The live image is unchanged.
+Branch `feature/report-questions` is at `99641a6` (`fix eval page`), tracking `origin/feature/report-questions`. `main` is still `f6fb610`. The live image is unchanged.
 
 Done on this branch, committed in `01a610c`:
 

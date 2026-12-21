@@ -20,7 +20,7 @@ export function App() {
 
   function navigate(next) {
     setView(next);
-    if (location.hash.startsWith("#eval")) location.hash = "";
+    if (/^#(eval|report)/.test(location.hash)) location.hash = "";
   }
   const sheet = usePublicSheet();
   const board = useDocuments(session.ready ? session.user : null);
@@ -30,7 +30,8 @@ export function App() {
   }
 
   const showEval = session.role === "admin";
-  const shown = showEval && /^#eval(\/|$)/.test(hash) ? "eval" : view ?? (session.user ? "home" : "public");
+  const reportId = hash.match(/^#report\/([^/]+)$/)?.[1];
+  const shown = reportId && session.user ? "home" : showEval && /^#eval(\/|$)/.test(hash) ? "eval" : view ?? (session.user ? "home" : "public");
   const showPublic = shown === "public" || !session.user;
 
   function leave() {
@@ -42,10 +43,10 @@ export function App() {
     <AccountMenu email={session.user?.email} problem={session.problem} onSignIn={session.signIn} onSignOut={leave} />
   );
   const crumb =
-    shown === "eval" && showEval ? "Evaluation" : showPublic ? "Public documents" : "Processing board";
+    shown === "eval" && showEval ? "Evaluation" : showPublic ? "Public documents" : reportId ? "Document report" : "Processing board";
 
   return (
-    <div className="shell">
+    <div className={reportId && session.user ? "shell reading-report" : "shell"}>
       <Sidebar
         user={session.user}
         view={shown}
@@ -96,6 +97,9 @@ export function App() {
           />
         ) : (
           <ProcessingBoard
+            reportId={reportId}
+            refresh={board.refresh}
+            onRefresh={board.refreshBoard}
             documents={board.documents}
             selected={board.selected}
             onSelect={board.setSelectedId}

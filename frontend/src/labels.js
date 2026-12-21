@@ -19,8 +19,8 @@ export const COLUMNS = [
   ["Uploaded", "Uploaded", "Waiting to be processed", "#8993A4"],
   ["Extraction", "Extracting", "Reading document content", "#D69A48"],
   ["Preparation and indexing", "Indexing", "Preparing for AI search", "#7188D9"],
-  ["Analysis", "AI Analysis", "Agents analysing content", "#9676D5"],
-  ["Review", "Review", "Validating findings", "#4D9B91"],
+  ["Analysis", "AI Analysis", "Analysing financial information", "#9676D5"],
+  ["Review", "Review", "Preparing the report", "#4D9B91"],
   ["Completed", "Completed", "Ready to explore", "#55A17B"],
 ];
 
@@ -67,40 +67,34 @@ export const UPLOAD_ERRORS = {
   unavailable: "Upload is unavailable.",
 };
 
-const RETRY = { retry: true, footer: "Open to retry", caption: "Retry" };
-const DELETE_FILE = {
-  retry: false,
-  footer: "Open to delete",
-  caption: "Delete this file",
-  short: "This file cannot be read.",
-  detail: "This file cannot be read. Delete it and upload a different PDF.",
+const STOPPED = {
+  Uploaded: "Processing did not start.",
+  Extraction: "Text extraction failed.",
+  "Preparation and indexing": "Search indexing failed.",
+  Analysis: "AI analysis failed.",
+  Review: "Report generation failed.",
 };
 
 export function failureGuide(document) {
   if (!document || document.retrying || document.status !== "failed") return null;
-  const error = document.error || "";
-  if (error === "unavailable" && document.column === "Uploaded") {
-    return {
-      ...RETRY,
-      short: "Processing did not start.",
-      detail: "The file is stored. Processing did not start. Retry to send it again.",
-    };
+  const reason = document.failure?.reason || document.error;
+  const action = document.failure?.action || (document.predefined ? "details" : "retry");
+  const short = STOPPED[document.column] || "Processing stopped unexpectedly.";
+  if (reason === "no_text") {
+    return { short: "No readable text found.", detail: "Upload a PDF with selectable text.", replace: true };
   }
-  if (error === "unavailable") {
-    return {
-      ...RETRY,
-      short: "A required service did not respond.",
-      detail: "This stage stopped because a service it needs did not respond. Retry continues from the last finished stage.",
-    };
+  let detail = "This step could not be completed.";
+  if (reason === "enqueue" || document.column === "Uploaded") detail = "The file was saved but could not be queued.";
+  else if (reason === "unavailable") detail = "A required service is temporarily unavailable.";
+  else if (reason === "stale") detail = "Processing stopped sending updates.";
+  else if (reason === "validation" && ["Analysis", "Review"].includes(document.column)) {
+    detail = "The result did not pass the required checks.";
   }
-  if (error === "unexpected" || !error) {
-    return {
-      ...RETRY,
-      short: "This stage stopped unexpectedly.",
-      detail: "This stage stopped unexpectedly. Retry once. If it stops again, delete the document and upload it again.",
-    };
-  }
-  return DELETE_FILE;
+  const retry = action === "retry";
+  return {
+    short, detail, retry,
+    caption: document.column === "Analysis" ? "Retry analysis" : "Retry",
+  };
 }
 
 export const EXAMPLES = [

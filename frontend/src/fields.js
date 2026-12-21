@@ -1,4 +1,4 @@
-import { COLUMNS, FIELD_LABELS, FIGURES, LATER_FIELDS, SCENARIO_COLUMNS } from "./labels";
+import { COLUMNS, FIGURES, LATER_FIELDS } from "./labels.js";
 
 export function publicFields(fund) {
   const fields = [];
@@ -14,50 +14,6 @@ export function publicFields(fund) {
     if (value) fields.push({ label, value });
   }
   return fields;
-}
-
-export function fieldEntries(fields) {
-  if (!fields) return [];
-  return Object.entries(fields)
-    .filter(([key, cell]) => key !== "performance_scenarios" && key !== "minimum_return" && cell?.state)
-    .map(([key, cell]) => ({
-      key,
-      label: FIELD_LABELS[key] || key,
-      state: cell.state,
-      value: cell.state === "stated" ? cell.quote || "" : "",
-    }));
-}
-
-export function scenarioGroups(fields) {
-  const scenarios = fields?.performance_scenarios;
-  if (!scenarios || typeof scenarios !== "object") return [];
-  return Object.keys(scenarios)
-    .sort((left, right) => Number(left) - Number(right))
-    .map((year) => {
-      const horizon = scenarios[year] || {};
-      return {
-        year,
-        title: Number(year) === 1 ? "1 year" : `${year} years`,
-        example: leafText(horizon.example_amount),
-        columns: SCENARIO_COLUMNS.map(([key, label]) => ({
-          label,
-          amount: leafText(horizon[key]?.amount),
-          annualReturn: leafText(horizon[key]?.annual_return),
-        })),
-        totalCost: leafText(horizon.total_cost),
-        costImpact: leafText(horizon.cost_impact),
-      };
-    });
-}
-
-export function minimumReturn(fields) {
-  return leafText(fields?.minimum_return);
-}
-
-function leafText(cell) {
-  if (!cell?.state) return "";
-  if (cell.state === "stated") return cell.quote || stateLabel(cell.state);
-  return stateLabel(cell.state);
 }
 
 export function fundName(fund) {
@@ -117,7 +73,7 @@ export function formatCost(value) {
   return new Intl.NumberFormat("en-US", { maximumFractionDigits: 8, useGrouping: false }).format(value);
 }
 
-function statedValue(cell) {
+export function statedValue(cell) {
   if (!cell || cell.state !== "stated") return "";
   return cell.quote || (cell.number != null ? String(cell.number) : "");
 }
@@ -126,4 +82,45 @@ function plainOrStated(value) {
   if (value == null || value === "") return "";
   if (typeof value === "object") return statedValue(value);
   return String(value);
+}
+
+export function statusGroup(document) {
+  if (document.status === "failed") return "attention";
+  if (document.status === "completed") return "completed";
+  return isWaiting(document) && !document.retrying ? "queued" : "progress";
+}
+
+export function previewFigures(document) {
+  const fields = document.report?.fields;
+  if (document.status !== "completed" || !fields) return [];
+  return [["product_name", ""], ["sri", "Risk"], ["ongoing_charge", "Ongoing cost"]]
+    .flatMap(([key, label]) => {
+      const value = statedValue(fields[key]);
+      return value ? [label ? label + " " + value : value] : [];
+    });
+}
+
+export function reportValue(cell) {
+  if (cell?.state === "not_stated" || cell?.state === "not_extracted") return stateLabel(cell.state);
+  return statedValue(cell) || "Unavailable";
+}
+
+export function scenarioTables(scenarios = {}) {
+  const horizons = Object.entries(scenarios || {})
+    .filter(([year, data]) => /^\d+$/.test(year) && data)
+    .sort(([a], [b]) => Number(a) - Number(b))
+    .map(([year, data]) => ({ title: year === "1" ? "1 year" : year + " years", data }));
+  if (!horizons.length) return [];
+  // Only put horizons side by side when the stated examples and currencies agree.
+  const example = statedValue(horizons[0].data.example_amount);
+  const currency = /€|\b(?:EUR|USD|GBP|CHF|SEK|NOK|DKK|JPY|CAD|AUD)\b/i;
+  const unit = example.match(currency)?.[0].toUpperCase();
+  const compatible = unit && horizons.every(({ data }) =>
+    statedValue(data.example_amount) === example &&
+    ["stress", "unfavourable", "moderate", "favourable"].every(key => {
+      const amount = statedValue(data[key]?.amount);
+      return !amount || amount.match(currency)?.[0].toUpperCase() === unit;
+    })
+  );
+  return compatible ? [horizons] : horizons.map(item => [item]);
 }

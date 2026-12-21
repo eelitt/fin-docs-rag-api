@@ -168,7 +168,7 @@ Search down, a model timeout, and a chat JSON schema that still fails after one 
 
 ### `POST /documents/{id}/chat`
 
-A signed-in owner asks about one finished upload. The body requires `question` and the positive integer `report_version` from the board or document response. Optional `history` holds at most six `{question, answer}` pairs, with 1,000 characters per question and 2,000 per answer. A stale version returns HTTP 409 with `error: "report_updated"`, the current `report_version`, and the current `report`. The modal clears its conversation and shows the updated report. A stale request uses no model call or chat quota.
+A signed-in owner asks about one finished upload. The body requires `question` and the positive integer `report_version` from the board or document response. Optional `history` holds at most six `{question, answer}` pairs, with 1,000 characters per question and 2,000 per answer. A stale version returns HTTP 409 with `error: "report_updated"`, the current `report_version`, and the current `report`. The report page clears its conversation and shows the updated report. A stale request uses no model call or chat quota.
 
 Another user's document, a shelf id, a deleted document, or a document with no readable stored report is HTTP 404. Dependency outages during sign-in, ownership checks, report reads, or the shelf read are HTTP 503. Chat has its own in-process cap of 20 accepted calls per 10 minutes.
 
@@ -199,7 +199,39 @@ A later caller may send `caller` set to another app the human owns, and ISINs fr
 
 The product is an HTTP API. The demo is one page on the same service, so a reviewer opens one URL.
 
-The page opens on the public document board. A card lists the fields the sheet provides: the product sentence, the ISIN, and ongoing cost, risk indicator, and holding period when that cell is stated. A later field shows when the sheet or the file has it. Search matches the product sentence and the ISIN. Choosing two funds shows the comparison sentence and the two product sentences. The question box stays. Its examples are a passage in the longer report, a fact the corpus does not state, and "should I buy this?". An `/ask` response shows the answer, the citations, the refusal state, and a trace panel (chunks, model, tokens, estimated cost, latency). The sheet has no live trace, because that request did not call the model. Signing in opens the processing board. A card there shows the file name, the type, the size, the last update, and a status line. While the system is retrying, the status line says Retrying and the card has no Retry button. When a service did not respond, or the stage stopped unexpectedly, the card shows that short error and Retry is available. Any other failure says the file cannot be read and offers delete. The document details show the start. Opening a finished report shows the analysis and a chat box for that report. The chat is hidden until a stored report exists. When analysis is visible and the stored report is not ready, the modal says questions open when the report is ready. An admin sees Evaluation in the top bar and can open a failed job directly from its processing card.
+The page opens on the public document board. A card lists the fields the sheet provides: the product sentence, the ISIN, and ongoing cost, risk indicator, and holding period when that cell is stated. A later field shows when the sheet or the file has it. Search matches the product sentence and the ISIN. Choosing two funds shows the comparison sentence and the two product sentences. The question box stays. Its examples are a passage in the longer report, a fact the corpus does not state, and "should I buy this?". An `/ask` response shows the answer, the citations, the refusal state, and a trace panel (chunks, model, tokens, estimated cost, latency). The sheet has no live trace, because that request did not call the model.
+
+### Processing board
+
+After sign-in, choose **Upload PDF** or drop one public or synthetic PDF onto the board. The limit is 15 MB per file and 20 retained PDFs per user. The upload notice stays visible while the app checks and stores the file.
+
+**Board** groups documents by stage. **List** is the default below 900 pixels. The browser remembers an explicit choice. Both views share status counts, filename search, type filtering and sorting. **Last refreshed** refers to the board read. Each document has its own update time. If a read fails, the board keeps the last successful results, warns that they may be stale and reconnects automatically. **Refresh** requests another read.
+
+| Document state | What the user can do |
+| --- | --- |
+| Queued or processing | Open **Details** to follow the current stage and recorded history. A percentage appears only when the stage reports progress. |
+| Retrying automatically | Wait for the worker. Manual retry is hidden during an automatic attempt. |
+| Failed | Review the stopped stage and retry when offered. **Upload another PDF** appears only for confirmed missing text. Admins can open **View failure** for the job record. |
+| Completed | Preview the stated figures and summary in **Details**, or open the full report directly from the card. |
+
+Processing history opens by default for unfinished documents. An unrecorded stage is labelled **No recorded result** when its outcome is unknown. A stored report remains available as **Previous report** while a new analysis runs or after it fails. Deletion requires confirmation from the document actions menu and removes the PDF and report.
+
+### Report page
+
+**Open report** on a card and **Open full report** in the panel lead to the same signed-in page at `#report/{id}`. An owner can view extracted fields before a stored report exists. Chat requires a stored report and its version.
+
+| Section | Contents |
+| --- | --- |
+| Overview | Risk indicator, ongoing cost, holding period, summary and available investment information |
+| Costs | Entry, exit, ongoing and transaction costs, performance fee and any reported costs by period |
+| Performance | Scenario amounts or average annual returns, with example amounts and any minimum return |
+| Details | Product identifiers and other available fields, such as manufacturer, share class and depositary |
+
+Periods appear side by side only when the examples match and the app can confirm a shared currency. Otherwise each period has its own table. Select a key figure, expand a row or choose a scenario value to see saved quotations, page numbers and sections when available. **Copy value** copies the displayed figure. **Not stated** means the report marks the information as absent. **Not extracted** means extraction was unreliable. **Unavailable** means the saved data has no usable value. None of these means zero.
+
+**Ask about this** fills the question box for the selected field. Press **Enter** or **Send** to submit, or **Shift+Enter** for a new line. Answers identify the report or PDF as their source and show the returned citations. Below 960 pixels, **Report** and **Ask** switch between views. Hiding chat or switching views keeps the conversation. Leaving the report or receiving a new version clears it. See [report chat](report-questions.md#ui) for retry and sign-in behaviour.
+
+Admins can also open **Evaluation** in the top bar.
 
 The disclaimer says this is a research aid over public documents, not investment advice, and not a product of any bank or fund company. It also says not to type personal holdings, amounts, or other personal data.
 

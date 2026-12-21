@@ -1,21 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { ReportPage } from "./ReportPage";
 import { DocumentPanel } from "./DocumentPanel";
 import { formatBoardWhen } from "./dates";
-import { barWidth, isMoving, isWaiting, progressPercent } from "./fields";
+import { previewFigures, progressPercent, statusGroup } from "./fields";
 import { COLUMNS, failureGuide } from "./labels";
 import { useBoardMotion } from "./useBoardMotion";
 import "./ProcessingBoard.css";
 
-const ACCENTS = ["#DCE9F9", "#E8E2F8", "#F8EBD9", "#DDF0E9", "#E4E9FB", "#EFE5FA", "#DDF0EA", "#E0F0E5"];
 
 const STATUS_OPTIONS = [
   ["all", "All"],
   ["queued", "Queued"],
-  ["progress", "In progress"],
-  ["completed", "Completed"],
-  ["attention", "Needs attention"],
+  ["progress", "Processing"],
+  ["completed", "Ready"],
+  ["attention", "Failed"],
 ];
 
 const SORT_OPTIONS = [
@@ -28,6 +28,9 @@ const SORT_OPTIONS = [
 
 export function ProcessingBoard({
   documents,
+  reportId,
+  refresh,
+  onRefresh,
   selected,
   onSelect,
   onUpload,
@@ -51,9 +54,6 @@ export function ProcessingBoard({
   const [cardMenu, setCardMenu] = useState(null);
   const [pendingDelete, setPendingDelete] = useState(null);
   const menuOpen = popover !== "" || cardMenu !== null;
-  const inProgress = documents.filter((item) => isMoving(item) && !isWaiting(item)).length;
-  const completed = documents.filter((item) => item.status === "completed").length;
-  const attention = documents.filter((item) => item.status === "failed").length;
   const nameNeedle = nameQuery.trim().toLowerCase();
   const activeFilters = [statusFilter !== "all", typeFilter !== "all", nameNeedle !== ""].filter(Boolean).length;
   const types = [...new Set(documents.map((item) => item.type || "PDF"))].sort((left, right) =>
@@ -90,12 +90,6 @@ export function ProcessingBoard({
     return () => window.removeEventListener("scroll", close, true);
   }, [cardMenu]);
 
-  function chooseFile(event) {
-    const file = event.target.files?.[0];
-    if (file) onUpload(file);
-    event.target.value = "";
-  }
-
   function openPicker() {
     if (uploadingName) return;
     fileRef.current?.click();
@@ -126,76 +120,138 @@ export function ProcessingBoard({
     setNameQuery("");
   }
 
+  const [panelNote, setPanelNote] = useState("");
+
+  function openReport(id) {
+    setPanelNote("");
+    onSelect("");
+    location.hash = "report/" + encodeURIComponent(id);
+  }
+  const [dragging, setDragging] = useState(false);
+  const [dropError, setDropError] = useState("");
+  const [preference, setPreference] = useState(() => {
+    try {
+      const saved = localStorage.getItem("processing-view");
+      return ["board", "list"].includes(saved) ? saved : null;
+    } catch {
+      return null;
+    }
+  });
+  const [compact, setCompact] = useState(() => window.innerWidth < 900);
+  const view = preference || (compact ? "list" : "board");
+  useEffect(() => {
+    const change = () => setCompact(window.innerWidth < 900);
+    window.addEventListener("resize", change);
+    return () => window.removeEventListener("resize", change);
+  }, []);
+
+  function upload(files) {
+    if (!files.length || uploadingName) return;
+    if (files.length > 1) return setDropError("Upload one PDF at a time.");
+    setDropError("");
+    clearFilters();
+    onUpload(files[0]);
+  }
+
+  const visible = sortCards(documents.filter((item) => matchesFilters(item, statusFilter, typeFilter, nameNeedle)), sortKey);
+
+  function renderCard(item) {
+    const list = view === "list";
+    return (
+      <DocumentCard
+        key={item.id}
+        document={item}
+        shownColumn={list ? item.column : motion.columnOf(item)}
+        phase={list ? "" : motion.phaseOf(item)}
+        nodeRef={list ? undefined : motion.bindCard(item.id)}
+        menu={cardMenu?.id === item.id ? cardMenu : null}
+        onOpen={(report = false) => {
+          setPanelNote("");
+          if (report) openReport(item.id);
+          else onSelect(item.id);
+        }}
+        onRetry={() => onRetry(item.id)}
+        busy={Boolean(retryingId)}
+        retrying={retryingId === item.id}
+        onReplace={openPicker}
+        onToggleMenu={(button) => toggleCardMenu(item, button)}
+        onAskDelete={() => askDelete(item)}
+      />
+    );
+  }
+
+  if (reportId) {
+    const current = documents.find(item => encodeURIComponent(item.id) === reportId);
+    return (
+      <ReportPage
+        key={reportId}
+        document={current}
+        refresh={refresh}
+        onRefresh={onRefresh}
+        onReportUpdate={onReportUpdate}
+        user={user}
+        onBack={(note = "") => {
+          setPanelNote(note);
+          onSelect(note && current ? current.id : "");
+          location.hash = "";
+        }}
+      />
+    );
+  }
+
   return (
-    <main className="board-page">
+    <main className={`board-page${dragging ? " dragging" : ""}`}
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false);
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        setDragging(false);
+        upload(event.dataTransfer.files);
+      }}
+    >
       <div className="page-content">
         <div className="page-heading">
-          <div>
-            <div className="eyebrow">Document management</div>
-            <h1>Processing board</h1>
-            <p>Monitor your documents as they move through the AI processing pipeline.</p>
-          </div>
+          <h1>Processing board</h1>
           <div className="upload-slot">
-            <input ref={fileRef} type="file" accept="application/pdf,.pdf" onChange={chooseFile} />
-            <button
-              type="button"
-              className="upload-button"
-              onClick={openPicker}
-              disabled={Boolean(uploadingName)}
-              aria-busy={Boolean(uploadingName)}
-            >
-              {uploadingName ? "Uploading…" : <><span>＋</span> Upload document</>}
+            <input ref={fileRef} hidden type="file" accept="application/pdf,.pdf" onChange={(event) => {
+              upload(event.target.files);
+              event.target.value = "";
+            }} />
+            <button type="button" className="upload-button" onClick={openPicker} disabled={Boolean(uploadingName)}>
+              {uploadingName ? "Uploading…" : "+ Upload PDF"}
             </button>
-            <p className="upload-note">PDF only, up to 15 MB. Upload a public or synthetic document.</p>
-            <p className="upload-note" aria-live="polite">{uploadingName ? `${uploadingName} — upload started. Checking and storing the PDF. The card appears when that finishes. A large PDF can take about a minute.` : ""}</p>
-            {uploadError ? <p className="error">{uploadError}</p> : null}
+            <p className="upload-note">Public or synthetic PDFs only · Up to 15 MB</p>
           </div>
         </div>
-        <div className="stats-grid">
-          <StatCard label="Total documents" value={documents.length} description="Across your workspace" icon="▤" tone="blue" />
-          <StatCard label="In progress" value={inProgress} description="Currently being processed" icon="◷" tone="purple" />
-          <StatCard label="Completed" value={completed} description="Successfully processed" icon="✓" tone="green" />
-          <StatCard label="Needs attention" value={attention} description="Retry or delete" icon="!" tone="orange" />
+        {uploadingName && <p role="status" className="board-message">Checking and storing {uploadingName}…</p>}
+        {(dropError || uploadError) && <p role="alert" className="error">{dropError || uploadError}</p>}
+        {refresh.failed && <p role="alert" className="board-message warning">
+          {refresh.last ? "Updates interrupted. Documents may be out of date." : "Could not load documents."} Reconnecting…
+          <button onClick={onRefresh}>Refresh now</button>
+        </p>}
+        <div className="status-tabs" role="group" aria-label="Filter by status">
+          {STATUS_OPTIONS.map(([value, label]) => (
+            <button key={value} aria-pressed={statusFilter === value} onClick={() => setStatusFilter(value)}>
+              {label} <strong>{documents.filter((item) => value === "all" || statusGroup(item) === value).length}</strong>
+            </button>
+          ))}
         </div>
         <div className="board-toolbar">
-          <div>
-            <h2>Document workflow</h2>
-            <span>Track every document from upload to final report.</span>
-          </div>
+          <input type="search" aria-label="Search documents" placeholder="Search documents…" value={nameQuery}
+            onChange={(event) => setNameQuery(event.target.value)} />
           <div className="board-controls">
             <div className="popover-anchor" data-popover>
-              <button
-                type="button"
-                className={`filter-button${activeFilters ? " is-active" : ""}`}
-                aria-expanded={popover === "filter"}
-                onClick={() => openPopover("filter")}
-              >
-                ☷ Filters{activeFilters ? ` (${activeFilters})` : ""}
+              <button type="button" className="filter-button" aria-expanded={popover === "filter"} onClick={() => openPopover("filter")}>
+                {typeFilter === "all" ? "Type" : typeFilter} ▾
               </button>
               {popover === "filter" ? (
                 <div className="popover" role="dialog" aria-label="Filters">
-                  <label>
-                    Name
-                    <input
-                      value={nameQuery}
-                      onChange={(event) => setNameQuery(event.target.value)}
-                      placeholder="Document name"
-                    />
-                  </label>
-                  <div className="popover-group">
-                    <span>Status</span>
-                    {STATUS_OPTIONS.map(([value, label]) => (
-                      <button
-                        key={value}
-                        type="button"
-                        className={`sort-option${statusFilter === value ? " is-selected" : ""}`}
-                        aria-pressed={statusFilter === value}
-                        onClick={() => setStatusFilter(value)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
                   <div className="popover-group">
                     <span>Type</span>
                     <button
@@ -233,7 +289,7 @@ export function ProcessingBoard({
                 aria-expanded={popover === "sort"}
                 onClick={() => openPopover("sort")}
               >
-                ↕ Sort by
+                {SORT_OPTIONS.find(([key]) => key === sortKey)[1]} ▾
               </button>
               {popover === "sort" ? (
                 <div className="popover sort-popover" role="menu" aria-label="Sort by">
@@ -255,66 +311,66 @@ export function ProcessingBoard({
                 </div>
               ) : null}
             </div>
-            <button type="button" className="view-button" aria-label="Board view">▦</button>
+            {["board", "list"].map((mode) => (
+              <button key={mode} className="filter-button" aria-pressed={view === mode}
+                onClick={() => {
+                  setPreference(mode);
+                  try {
+                    localStorage.setItem("processing-view", mode);
+                  } catch {
+                    // The view remains usable when browser storage is disabled.
+                  }
+                }}>{mode === "board" ? "Board" : "List"}</button>
+            ))}
           </div>
         </div>
-        <div className="kanban-board">
-          {COLUMNS.map(([id, title, subtitle, color]) => {
-            const cards = sortCards(
-              documents.filter((item) => motion.columnOf(item) === id && matchesFilters(item, statusFilter, typeFilter, nameNeedle)),
-              sortKey,
-            );
-            return (
-              <section key={id} className="kanban-column">
-                <div className="column-heading">
-                  <div className="column-title-row">
-                    <span className="column-dot" style={{ background: color }} />
-                    <h2>{title}</h2>
-                    <span className="column-count">{cards.length}</span>
+        {!refresh.last ? (
+          !refresh.failed && <p role="status">Loading documents…</p>
+        ) : !documents.length ? (
+          <div className="board-empty"><h2>Drop your first PDF here</h2>
+            <p>Or choose Upload PDF. Use a public or synthetic document up to 15 MB.</p></div>
+        ) : !visible.length ? (
+          <div className="board-empty">No documents match. <button onClick={clearFilters}>Clear filters</button></div>
+        ) : view === "list" ? (
+          <div className="document-list">{visible.map(renderCard)}</div>
+        ) : (
+          <div className={`kanban-board${activeFilters ? " filtered" : ""}`}>
+            {COLUMNS.map(([id, title, , color]) => {
+              const cards = visible.filter((item) => motion.columnOf(item) === id);
+              if (activeFilters && !cards.length) return null;
+              return (
+                <section key={id} className="kanban-column">
+                  <div className="column-heading">
+                    <div className="column-title-row">
+                      <span className="column-dot" style={{ background: color }} />
+                      <h2>{title}</h2>
+                      <span className="column-count">{cards.length}</span>
+                    </div>
                   </div>
-                  <p>{subtitle}</p>
-                </div>
-                <div className="column-cards">
-                  {cards.map((item, index) => (
-                    <DocumentCard
-                      key={item.id}
-                      document={item}
-                      shownColumn={motion.columnOf(item)}
-                      accent={ACCENTS[index % ACCENTS.length]}
-                      phase={motion.phaseOf(item)}
-                      nodeRef={motion.bindCard(item.id)}
-                      menu={cardMenu?.id === item.id ? cardMenu : null}
-                      onOpen={() => onSelect(item.id)}
-                      onToggleMenu={(button) => toggleCardMenu(item, button)}
-                      onAskDelete={() => askDelete(item)}
-                    />
-                  ))}
-                  {cards.length === 0 && activeFilters ? <p className="column-empty">No documents match</p> : null}
-                  <button type="button" className="add-card-placeholder" onClick={openPicker}>
-                    <span>+</span>
-                    Add document
-                  </button>
-                </div>
-              </section>
-            );
-          })}
-        </div>
+                  <div className="column-cards">
+                    {cards.map(renderCard)}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        )}
         <div className="board-footer">
-          <span>
-            <span className="live-dot" /> Pipeline operational
-          </span>
-          <span>Last updated {latestUpdate(documents)}</span>
+          <span role="status">{refresh.failed ? "Reconnecting…" : refresh.last ? "Connected" : "Connecting…"}</span>
+          <span>{refresh.last && `Last refreshed ${new Date(refresh.last).toLocaleTimeString()}`} <button onClick={onRefresh}>Refresh</button></span>
         </div>
       </div>
       {selected ? (
         <DocumentPanel
+          key={selected.id}
+          note={panelNote}
+          onReport={() => openReport(selected.id)}
+          onReplace={() => { onSelect(""); openPicker(); }}
           document={selected}
-          onClose={() => onSelect("")}
+          onClose={() => { setPanelNote(""); onSelect(""); }}
           onRetry={onRetry}
           onDelete={onDelete}
-          onReportUpdate={onReportUpdate}
           retrying={retryingId === selected.id}
-          user={user}
         />
       ) : null}
       {pendingDelete ? (
@@ -338,14 +394,6 @@ function matchesFilters(document, statusFilter, typeFilter, nameNeedle) {
   if (typeFilter !== "all" && (document.type || "PDF") !== typeFilter) return false;
   if (statusFilter !== "all" && statusGroup(document) !== statusFilter) return false;
   return true;
-}
-
-function statusGroup(document) {
-  if (document.status === "failed") return "attention";
-  if (document.status === "completed") return "completed";
-  if (isWaiting(document)) return "queued";
-  if (isMoving(document)) return "progress";
-  return "other";
 }
 
 function sortCards(cards, sortKey) {
@@ -385,81 +433,72 @@ function StageFill({ column, width }) {
   return <div className="progress-fill" style={{ width: `${drawn}%` }} />;
 }
 
-function StatCard({ label, value, description, icon, tone }) {
-  return (
-    <div className="stat-card">
-      <div className="stat-top">
-        <span>{label}</span>
-        <div className={`stat-icon ${tone}`}>{icon}</div>
-      </div>
-      <div className="stat-value">{value}</div>
-      <div className="stat-description">{description}</div>
-    </div>
-  );
+function Elapsed({ since }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.floor((now - Date.parse(since)) / 1000));
+  if (!Number.isFinite(seconds)) return null;
+  return <span>Updated {seconds < 60 ? seconds + "s" : Math.floor(seconds / 60) + "m"} ago</span>;
 }
 
-function DocumentCard({ document, shownColumn, accent, onOpen, onToggleMenu, onAskDelete, menu, phase, nodeRef }) {
+function DocumentCard({
+  document, shownColumn, onOpen, onToggleMenu, onAskDelete, menu, phase, nodeRef,
+  onRetry, busy, retrying, onReplace,
+}) {
   const percent = progressPercent(document);
-  const width = barWidth(document);
   const guide = failureGuide(document);
-  const shimmer =
-    isMoving(document) &&
-    !isWaiting(document) &&
-    typeof document.progress !== "number" &&
-    phase !== "success" &&
-    phase !== "travel";
+  const group = statusGroup(document);
+  const stage = COLUMNS.find(([id]) => id === document.column);
+  const moving = group === "progress";
+  const automatic = document.retrying;
+  const title = guide?.short || (automatic ? "Retrying automatically" : group === "queued" ? "Queued"
+    : group === "completed" ? (document.report ? "Report ready" : "Completed") : stage?.[2]);
   return (
     <div ref={nodeRef} className={`card-motion${phase === "travel" ? " traveling" : ""}`}>
-      <div className={`document-card${phase === "pulse" ? " attention" : ""}`}>
-        <button type="button" className="document-card-body" onClick={onOpen}>
-          <div className="document-card-top">
-            <div className="document-file-icon" style={{ background: accent }}>
-              <span>PDF</span>
-            </div>
-          </div>
-          <h3>{document.name}</h3>
-          <p className="document-type">{document.type || "PDF"}</p>
-          <div className="document-meta">
-            <span>◷ {formatBoardWhen(document.updated)}</span>
-            <span>{formatSize(document.size)}</span>
-          </div>
-          <div className="card-divider" />
-          <div className="progress-heading">
-            <span aria-live="polite">{cardStatus(document, shownColumn)}</span>
-            {percent == null ? null : <strong>{percent}%</strong>}
-          </div>
-          <div className="progress-track">
-            <StageFill column={shownColumn} width={width} />
-            {shimmer ? (
-              <span className="progress-shimmer-slot">
-                <span className="progress-shimmer" />
-              </span>
-            ) : null}
-          </div>
-          {guide ? <p className="error">{guide.short}</p> : null}
-          <div className="document-footer">
-            <div className="agent-indicator">
-              <span className="agent-dot" />
-              <span>{cardFooter(document, shownColumn)}</span>
-            </div>
-            <div className="document-initials" style={{ background: accent }}>
-              {initials(document.name)}
-            </div>
-          </div>
+      <article className={`document-card ${automatic ? "automatic" : group}${phase === "pulse" ? " pulse" : ""}`}>
+        <button type="button" className="document-card-body" title={document.name} onClick={() => onOpen()}>
+          <span className="file-name">{document.name}</span>
+          <span className="file-meta">{(document.type || "PDF").toUpperCase()} · {formatSize(document.size)}</span>
         </button>
-        {document.failed_job_id && document.status === "failed" && (
-          <a className="failure-link" href={`#eval/jobs/${encodeURIComponent(document.failed_job_id)}`}>View failure</a>
-        )}
+        <div className="card-state">
+          <span className="list-stage">{stage?.[1]}</span>
+          <strong aria-live="polite">{title}</strong>
+          {guide && <p>{guide.detail}</p>}
+          {guide && document.report && <p>Previous report available in Details.</p>}
+          {automatic && <p>Waiting for another attempt. No action needed.</p>}
+          {moving && !automatic && (
+            <div className="progress-heading">
+              <div className="progress-track">
+                {percent == null ? <span className="progress-shimmer" /> : <StageFill column={shownColumn} width={percent} />}
+              </div>
+              {percent != null && <span>{percent}%</span>}
+            </div>
+          )}
+          {previewFigures(document).map((text, index) => <p key={index}>{text}</p>)}
+        </div>
+        <div className="card-date">{moving ? <Elapsed since={document.updated} /> : formatBoardWhen(document.updated)}</div>
+        <div className="card-actions">
+          {guide?.retry && <button disabled={busy} onClick={onRetry}>{retrying ? "Retrying…" : guide.caption}</button>}
+          {guide?.replace && <button onClick={onReplace}>Upload another PDF</button>}
+          {group === "completed" && document.report && <button onClick={() => onOpen(true)}>Open report →</button>}
+          <button className="details" onClick={() => onOpen()}>Details</button>
+          {document.failed_job_id && document.status === "failed" && (
+            <a className="failure-link" href={`#eval/jobs/${encodeURIComponent(document.failed_job_id)}`}>View failure</a>
+          )}
+        </div>
         <button
           type="button"
           className="more-button"
           data-popover
-          aria-label="Document actions"
+          aria-label={`Actions for ${document.name}`}
           aria-haspopup="menu"
           aria-expanded={Boolean(menu)}
           onClick={(event) => onToggleMenu(event.currentTarget)}
         >
-          ···
+          ⋯
         </button>
         {menu
           ? createPortal(
@@ -476,7 +515,7 @@ function DocumentCard({ document, shownColumn, accent, onOpen, onToggleMenu, onA
             <span>✓</span>
           </span>
         ) : null}
-      </div>
+      </article>
     </div>
   );
 }
@@ -517,41 +556,9 @@ function Toast({ notice, onDismiss }) {
   );
 }
 
-function cardStatus(document, shownColumn) {
-  if (document.retrying) return "Retrying";
-  if (document.status === "failed") return "Failed";
-  if (isWaiting(document)) return "Queued";
-  if (shownColumn === "Completed") return "Report ready";
-  const column = COLUMNS.find(([id]) => id === shownColumn);
-  return column?.[1] || document.operation || "In progress";
-}
-
-function cardFooter(document, shownColumn) {
-  const guide = failureGuide(document);
-  if (guide) return guide.footer;
-  if (shownColumn === "Completed") return "Processing complete";
-  if (isWaiting(document)) return "Waiting in queue";
-  return "AI pipeline active";
-}
-
-function initials(name) {
-  const words = String(name)
-    .replace(/\.pdf$/i, "")
-    .split(/[^A-Za-z0-9]+/)
-    .filter(Boolean);
-  const letters = words.slice(0, 2).map((word) => word[0]).join("");
-  return (letters || String(name).slice(0, 2)).toUpperCase();
-}
-
 function formatSize(bytes) {
   if (typeof bytes !== "number" || !Number.isFinite(bytes)) return "";
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function latestUpdate(documents) {
-  const times = documents.map((item) => Date.parse(item.updated)).filter((time) => !Number.isNaN(time));
-  if (!times.length) return "not yet";
-  return formatBoardWhen(new Date(Math.max(...times)).toISOString());
 }

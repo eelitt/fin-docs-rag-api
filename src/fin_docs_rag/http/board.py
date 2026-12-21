@@ -1,3 +1,4 @@
+import logging
 import uuid
 from collections.abc import Callable
 from dataclasses import replace
@@ -6,7 +7,7 @@ from datetime import datetime
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from fin_docs_rag.domain.board import document_view, stale_running, system_retrying
+from fin_docs_rag.domain.board import document_view, failure_view, stale_running, system_retrying
 from fin_docs_rag.domain.jobs import fail_job
 from fin_docs_rag.domain.records import Document, Stage, User, mark_deleted, role_of
 from fin_docs_rag.job_history import preserve_failure, record as job_event
@@ -127,11 +128,28 @@ def register_board(
         job_rows = [] if jobs is None else jobs.for_document(document.id)
         stage_rows = [] if jobs is None else jobs.stages(document.id)
         current = stored_report(jobs, uploads, document.id)
-        body = document_view(document, job_rows, stage_rows, _fields(document.id), current)
-        if admin and document.status == "failed":
+        body = document_view(document, stage_rows, _fields(document.id), current)
+        if document.status == "failed":
             failed = [job for job in job_rows if job.status == "failed"]
-            if failed:
-                body["failed_job_id"] = max(failed, key=lambda job: job.updated).id
+            job = max(failed, key=lambda job: job.updated, default=None)
+            cause = ""
+            if job:
+                if admin:
+                    body["failed_job_id"] = job.id
+                body["error"] = job.error_code or "unexpected"
+                if hasattr(jobs, "history"):
+                    try:
+                        events = jobs.history(job.id)
+                        last = next((e for e in reversed(events) if e["kind"] == "failed"), None)
+                        if last and last["time"] >= job.updated:
+                            cause = last["cause"]
+                    except Exception:
+                        logging.getLogger(__name__).warning("Could not read failure history for %s", job.id)
+            can_retry = bool(
+                job and queue is not None and document.owner and not document.predefined
+                and not any(row.status in {"running", "queued"} for row in job_rows)
+            )
+            body["failure"] = failure_view(document, job, cause, can_retry)
         return body
 
     def _fail_stale(document: Document) -> Document:

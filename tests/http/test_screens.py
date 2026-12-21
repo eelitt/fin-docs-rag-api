@@ -284,6 +284,9 @@ def test_the_board_shows_the_failed_column_and_a_later_read_sees_the_retry():
     assert sheet.status_code == 200
     assert asked.status_code == 200
     assert set(rows) == {"failed-doc", "moving-doc", "done-doc"}
+    assert rows["failed-doc"]["failure"] == {"reason": "unavailable", "action": "retry"}
+    assert "failed_job_id" not in rows["failed-doc"]
+    assert "failure" not in retry.json()
     assert rows["failed-doc"]["type"] == "pdf"
     assert rows["failed-doc"]["size"] == 12
     assert rows["failed-doc"]["column"] == "Preparation and indexing"
@@ -316,3 +319,24 @@ def test_the_board_shows_the_failed_column_and_a_later_read_sees_the_retry():
     assert queue.sent[-1] != "job-failed"
     assert idle.status_code == 409
     assert missing.status_code == 401
+
+
+def test_board_failure_guidance_is_safe_with_and_without_history():
+    documents, jobs = MemoryDocuments(), MemoryJobs()
+    documents.add(_document("doc", "failed", "analysis"))
+    job = replace(_job("j", "doc", "failed", "private detail"), error_code="rejected")
+    jobs.add(job)
+    with TestClient(_app(documents, jobs, MemoryBlobs(), MemoryQueue())) as client:
+        def read():
+            response = client.get("/documents/doc", headers=_HEADERS)
+            assert "private detail" not in response.text
+            return response.json()["failure"]
+
+        assert read() == {"reason": "validation", "action": "retry"}
+        jobs.history = lambda _: [{"kind": "failed", "time": LATER, "cause": "no_text"}]
+        assert read() == {"reason": "no_text", "action": "replace"}
+        jobs.history = lambda _: [{"kind": "failed", "time": WHEN, "cause": "no_text"}]
+        jobs.add(replace(job, error_code="unexpected"))
+        assert read() == {"reason": "unexpected", "action": "retry"}
+        jobs.add(_job("other", "doc", "queued", ""))
+        assert read()["action"] == "details"

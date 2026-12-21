@@ -60,7 +60,6 @@ def system_retrying(document: Document, stage_rows: list[Stage]) -> bool:
 
 def document_view(
     document: Document,
-    job_rows: list[Job],
     stage_rows: list[Stage],
     fields: dict | None,
     report: tuple[int, dict] | None,
@@ -87,9 +86,6 @@ def document_view(
     progress = _progress(document, stage_rows)
     if progress is not None:
         body["progress"] = progress
-    error = _error(document, job_rows)
-    if error:
-        body["error"] = error
     if system_retrying(document, stage_rows):
         body["retrying"] = True
     if fields is not None:
@@ -119,11 +115,22 @@ def _number(stage_rows: list[Stage], name: str) -> float | None:
     return matched[-1]
 
 
-def _error(document: Document, job_rows: list[Job]) -> str:
-    if document.status != "failed":
-        return ""
-    failed = [job for job in job_rows if job.status == "failed" and job.error_message]
-    if not failed:
-        return ""
-    latest = max(failed, key=lambda job: job.updated)
-    return latest.error_code or latest.error_message
+def failure_view(document: Document, job: Job | None, cause: str, can_retry: bool) -> dict:
+    code = job.error_code if job else ""
+    message = job.error_message if job else ""
+    reason = "unknown"
+    if message in {
+        "The PDF has no text layer, so it could not be read.",
+        "Extraction stopped because the PDF produced no text.",
+    } or cause == "no_text":
+        reason = "no_text"
+    elif message == "The job stopped updating." or cause == "stale":
+        reason = "stale"
+    elif cause == "enqueue" or (code == "unavailable" and document.stage in {"uploaded", "queued"}):
+        reason = "enqueue"
+    elif code == "rejected" or cause in {"schema", "validation"} or message.startswith("The model reply did not match"):
+        reason = "validation"
+    elif code in {"unavailable", "unexpected", "dead_letter"}:
+        reason = code
+    action = "replace" if reason == "no_text" else "retry" if can_retry else "details"
+    return {"reason": reason, "action": action}

@@ -9,11 +9,13 @@ This project demonstrates the design, development and deployment of a cloud-base
 
 It combines Retrieval-Augmented Generation (RAG), hybrid search, LLM orchestration and deterministic financial data extraction to deliver traceable, evidence-based answers over Finnish investment fund documentation.
 
-The public fund board is accessible without an account. Signed-in users can upload public or synthetic PDF documents. A separate worker container app processes uploaded documents asynchronously, while the application provides visibility into their processing status.
+The public fund board is accessible without an account. Signed-in users can upload public or synthetic PDF documents, follow processing, open a finished report and ask questions about that document. A separate worker container app processes uploaded documents asynchronously, while the application provides visibility into their processing status.
 
 Beyond the RAG implementation, the project focuses on engineering reliable AI applications: automated evaluation, citation verification, experiment tracking, observability, CI/CD and secure cloud deployment.
 
 **Live demo:** [Try the application](https://ca-fin-docs-rag.thankfulflower-24c321f8.swedencentral.azurecontainerapps.io/)
+
+The redesigned processing board and report chat described below are available in this checkout. The live demo still runs the earlier interface.
 
 **Disclaimer:** This is an independent engineering project using public financial documents. It is not investment advice or affiliated with any financial institution.
 
@@ -29,6 +31,42 @@ Beyond the RAG implementation, the project focuses on engineering reliable AI ap
 ![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)
 ![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
 ---
+
+## From PDF to report
+
+1. Sign in and choose **Upload PDF** or drop one public or synthetic PDF onto the processing board. The file limit is 15 MB.
+2. Follow the document in **Board** or **List** view. Use **Failed** to find stopped jobs. Open **Details** for processing history and any available recovery action. A failure during AI analysis alone does not mean the PDF is unreadable.
+3. Choose **Open report** on a completed card or **Open full report** in the details panel. Review key figures, costs, performance scenarios and product details. Select a figure or expand a row to inspect saved source references and copy the value.
+4. Ask about the open report. Choose **Ask about this** to prepare a question, or type one and press **Send**. Answers cite the stored report or the document PDF. On smaller screens, switch between **Report** and **Ask**. Hiding chat keeps the conversation. Leaving the report or receiving a newer report clears it.
+
+See the [product guide](docs/02-product.md#processing-board) for recovery, source information and report navigation, and the [report chat guide](docs/report-questions.md) for request handling and test scenarios.
+
+## Report chat
+
+A signed-in owner can ask multi-turn questions about one finished upload. The public question box on the fund board stays single-turn. The report conversation lives in the browser for the open report version. The server does not store the questions.
+
+A clear question about one stated report field is answered from the stored quote, without search. Other questions search that document’s PDF, then grade the retrieved passages and check the citations. A follow-up is rewritten as a standalone question before the answer is generated. Each answer is marked as coming from the report or from the PDF.
+
+The page refuses investment advice, declines a question about another fund or another owned document, and abstains when this report and this PDF do not state the fact. Chat is available only when a stored report exists.
+
+```mermaid
+flowchart TD
+    A["Signed-in owner asks about an open report"] --> B["Check sign-in, ownership and report version"]
+    B --> C["Rewrite a follow-up when earlier turns exist"]
+    C --> D{"Clear lookup of one stated report field?"}
+    D -->|"Yes"| E["Answer from the stored report quote"]
+    D -->|"No"| F["Search this document PDF"]
+    F --> G["Grade, answer and verify citations"]
+    E --> H["Return the answer with its source"]
+    G --> H
+
+    classDef input fill:#e8f1ff,stroke:#316ac5,color:#17365d
+    classDef retrieval fill:#eaf7ef,stroke:#34865a,color:#17452b
+    classDef validate fill:#fff4df,stroke:#b47b22,color:#5a3b0b
+    class A,B,H input
+    class F retrieval
+    class C,D,E,G validate
+```
 
 ## Architecture
 
@@ -101,7 +139,7 @@ flowchart TB
 
 The application uses two Azure Container Apps running the same container image:
 
-Web application: Serves the FastAPI backend and React frontend, handles user requests and orchestrates query processing.
+Web application: Serves the FastAPI backend and React frontend, handles user requests and orchestrates query processing, including signed-in report chat.
 
 Background worker: Processes uploaded documents asynchronously, including PDF parsing, chunking, embedding generation and indexing.
 
@@ -145,7 +183,7 @@ Runtime and ingestion identities have separate permissions based on their respon
 | Container registry | GitHub Container Registry | Application image storage |
 | Infrastructure | Azure Bicep | Infrastructure as Code |
 | Identity | Azure managed/workload identities | Service authentication and access separation |
-| Sign-in | Microsoft Entra External ID | Accounts for upload. The app stores no password |
+| Sign-in | Microsoft Entra External ID | Accounts for upload and report chat. The app stores no password |
 
 ## Engineering highlights
 
@@ -159,7 +197,7 @@ Evidence-based answer generation with source citations.
 Explicit abstention when the available documentation does not support an answer.
 Separation between the public document shelf and user-specific uploaded documents.
 
-Query processing routes structured financial questions to deterministic extraction and document questions through hybrid retrieval, evidence grading and answer validation.
+Query processing routes structured financial questions to deterministic extraction and document questions through hybrid retrieval, evidence grading and answer validation. Report chat uses the same citation checks. A stated report field is returned from the stored report. A PDF fallback stays inside the open document and that owner's chunks.
 ```mermaid
 flowchart TD
     A["User submits a question"] --> B["FastAPI receives request"]
@@ -237,7 +275,7 @@ A recorded evaluation run is shown below.
 
 <img width="1867" height="909" alt="mlflowlastrun" src="https://github.com/user-attachments/assets/93726cf5-bab3-40b5-938e-0480380ee6d1" />
 
-The evaluation dataset currently contains 29 questions across structured fact retrieval, document retrieval and refusal scenarios.
+The evaluation dataset currently contains 29 questions across structured fact retrieval, document retrieval and refusal scenarios. A separate report-chat golden file covers stated report fields, PDF fallback, follow-ups, advice, out-of-context questions and abstention. Pytest runs those cases with fakes.
 
 4. Cloud engineering and deployment
 
@@ -375,7 +413,7 @@ flowchart TB
 ## Project structure
 
 - `src/fin_docs_rag/` — Application, ingestion, retrieval and evaluation logic.
-- `eval/` — Golden evaluation dataset.
+- `eval/` — Golden evaluation datasets for public questions and report chat.
 - `infra/` — Azure infrastructure definitions.
 - `frontend/` — React application.
 - `sources/` — Financial document source manifest.
@@ -396,7 +434,9 @@ Open `http://localhost:8000`. FastAPI serves the built files in `frontend/dist`.
 
 Admins can open **Evaluation** in the top bar or **View failure** on a failed processing card. If Evaluation says only recent records are available, check that `http://localhost:8000/openapi.json` lists `/eval/failures`. If it is missing, restart uvicorn from the updated checkout and refresh the page. Detailed processing history also requires the updated worker. Restarting the website alone cannot reconstruct past attempts.
 
-Questions from the page send `caller: demo`. The public board needs no account.
+Public board questions use `POST /ask` with `caller: demo`. Report chat uses the signed-in owner's `POST /documents/{id}/chat` route.
+
+Run the frontend unit tests from the repository root with `node --test frontend/board.test.js frontend/report.test.js`. These checks use local fixtures. The [report chat guide](docs/report-questions.md#testing) also lists browser checks.
 
 Sign in locally starts only when `ENTRA_CLIENT_ID` and `ENTRA_AUTHORITY` are in the environment, and the Entra app allows `http://localhost:8000/` as a redirect. Without those, the public board still opens and Sign in does nothing. The live demo runs this sign-in. There is one hosted site.
 
