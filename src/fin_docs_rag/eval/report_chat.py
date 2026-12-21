@@ -63,7 +63,7 @@ def _run_item(golden: dict, item: dict) -> dict:
                 "isin": "FI0008804729",
                 "product_name": "Lyhytkorko",
                 "others": [{"id": "doc-2", "name": "pharos.pdf", "isin": "FI0008801907", "product_name": "Pharos"}],
-                "shelf": [{"isin": "FI0008804687", "product": "Shelf Fund"}],
+                "shelf": [{"isin": "FI0008804687", "product": "Rahasto sijoittaa korkoihin."}],
             },
         ),
         AskDeps(chat, _Embedder(), search, {"funds": []}),

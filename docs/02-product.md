@@ -168,7 +168,11 @@ Search down, a model timeout, and a chat JSON schema that still fails after one 
 
 ### `POST /documents/{id}/chat`
 
-A signed-in owner asks about one finished upload. The body is `question` and an optional `history` of at most 6 `{question, answer}` pairs. The public `/ask` envelope is unchanged. Another user's document, a shelf id, a deleted document, or a document with no readable stored report is HTTP 404. A blob-store outage while reading a report is HTTP 503. Chat has its own in-process cap of 20 accepted calls per 10 minutes. Filling that cap does not use up public `/ask`. A follow-up is rewritten into a standalone question. Field mapping uses the latest question when that question names exactly one field. If the latest question names no field, mapping uses the rewritten question. A stated report cell answers from the stored quote. Any other question searches this document's PDF. HTTP 200 is the `/ask` answer object plus `source` set to `report` or `document` when there is an answer. `out_of_context` means the question names another fund or another owned document. If the report ISIN cell is empty, an ISIN in the document name is this document.
+A signed-in owner asks about one finished upload. The body requires `question` and the positive integer `report_version` from the board or document response. Optional `history` holds at most six `{question, answer}` pairs, with 1,000 characters per question and 2,000 per answer. A stale version returns HTTP 409 with `error: "report_updated"`, the current `report_version`, and the current `report`. The modal clears its conversation and shows the updated report. A stale request uses no model call or chat quota.
+
+Another user's document, a shelf id, a deleted document, or a document with no readable stored report is HTTP 404. Dependency outages during sign-in, ownership checks, report reads, or the shelf read are HTTP 503. Chat has its own in-process cap of 20 accepted calls per 10 minutes.
+
+A clear lookup about the open report can answer from one stated cell. Chat checks the latest message and its rewrite for advice and other known funds or documents. It uses the PDF for other questions that need an answer, including ambiguous field requests. The phrase `"suitable for me"` searches this PDF before returning `advice_refused` when the question is in scope. HTTP 200 is the `/ask` answer object plus `source` set to `report` or `document` when there is an answer.
 
 ## Request envelope
 

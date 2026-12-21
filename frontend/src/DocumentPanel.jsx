@@ -39,7 +39,7 @@ const STAGE_COLUMN = {
   report: "Review",
 };
 
-export function DocumentPanel({ document, onClose, onRetry, onDelete, retrying, user }) {
+export function DocumentPanel({ document, onClose, onRetry, onDelete, onReportUpdate, retrying, user }) {
   const [reportOpen, setReportOpen] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [seenId, setSeenId] = useState(document?.id);
@@ -50,10 +50,11 @@ export function DocumentPanel({ document, onClose, onRetry, onDelete, retrying, 
   const [signInNote, setSignInNote] = useState("");
   const backRef = useRef(null);
   const askSeq = useRef(0);
-  const reportKey = document?.report ? JSON.stringify(document.report) : "";
-  const seenReport = useRef(reportKey);
+  const version = document?.report_version;
+  const [seenVersion, setSeenVersion] = useState(version);
   if (document?.id !== seenId) {
     setSeenId(document?.id);
+    setSeenVersion(version);
     setReportOpen(false);
     setConfirmingDelete(false);
     setQuestion("");
@@ -62,16 +63,15 @@ export function DocumentPanel({ document, onClose, onRetry, onDelete, retrying, 
     setChatNote("");
     setSignInNote("");
     askSeq.current += 1;
-  }
-  if (reportOpen && reportKey && seenReport.current && reportKey !== seenReport.current) {
-    seenReport.current = reportKey;
-    setQuestion("");
-    setThread([]);
-    setAsking(false);
-    setChatNote("The report was updated.");
-    askSeq.current += 1;
-  } else if (reportKey !== seenReport.current) {
-    seenReport.current = reportKey;
+  } else if (version !== seenVersion) {
+    setSeenVersion(version);
+    if (reportOpen) {
+      setQuestion("");
+      setThread([]);
+      setAsking(false);
+      setChatNote(version && seenVersion ? "The report was updated." : "");
+      askSeq.current += 1;
+    }
   }
   useEffect(() => {
     if (!reportOpen || confirmingDelete) return undefined;
@@ -111,7 +111,7 @@ export function DocumentPanel({ document, onClose, onRetry, onDelete, retrying, 
   const summary = document.report?.summary || [];
   const hasAnalysis = fields.length > 0 || summary.length > 0 || groups.length > 0 || Boolean(minimum);
   const guide = failureGuide(document);
-  const canChat = Boolean(document.report);
+  const canChat = Boolean(document.report && version);
   const analysis = (
     <Analysis
       summary={summary}
@@ -144,12 +144,15 @@ export function DocumentPanel({ document, onClose, onRetry, onDelete, retrying, 
     askSeq.current = seq;
     setAsking(true);
     setChatNote("");
-    const history = thread.slice(-6).map((item) => ({ question: item.question, answer: item.answer }));
+    const history = thread.slice(-6).map((item) => ({
+      question: item.question,
+      answer: Array.from(item.answer).slice(0, 2000).join(""),
+    }));
     try {
       const response = await fetch(`/documents/${document.id}/chat`, {
         method: "POST",
         headers: { "content-type": "application/json", ...authHeaders(user) },
-        body: JSON.stringify({ question: asked, history }),
+        body: JSON.stringify({ question: asked, history, report_version: version }),
       });
       const body = await response.json().catch(() => ({}));
       if (seq !== askSeq.current) return;
@@ -160,14 +163,14 @@ export function DocumentPanel({ document, onClose, onRetry, onDelete, retrying, 
       }
       if (response.status === 404) {
         closeReport();
-        onClose();
+        return;
+      }
+      if (response.status === 409 && body.error === "report_updated") {
+        onReportUpdate(document.id, body.report, body.report_version);
         return;
       }
       if (!response.ok) {
-        setThread((current) => [
-          ...current,
-          { question: asked, answer: CHAT_ERRORS[body.error] || CHAT_ERRORS.unavailable, quote: "", source: "" },
-        ]);
+        setChatNote(CHAT_ERRORS[body.error] || CHAT_ERRORS.unavailable);
         setQuestion("");
         return;
       }
@@ -184,10 +187,8 @@ export function DocumentPanel({ document, onClose, onRetry, onDelete, retrying, 
       setQuestion("");
     } catch {
       if (seq !== askSeq.current) return;
-      setThread((current) => [
-        ...current,
-        { question: asked, answer: CHAT_ERRORS.unavailable, quote: "", source: "" },
-      ]);
+      setChatNote(CHAT_ERRORS.unavailable);
+      setQuestion("");
     } finally {
       if (seq === askSeq.current) setAsking(false);
     }
@@ -432,7 +433,7 @@ function ReportChat({ question, thread, asking, note, onQuestion, onSend }) {
     <section className="report-chat">
       <h3 className="report-kicker">Questions</h3>
       <p className="chat-hint">Ask about this report. Do not type personal data.</p>
-      {note ? <p className="chat-note">{note}</p> : null}
+      {note ? <p className="chat-note" role="status">{note}</p> : null}
       <div className="chat-examples">
         {CHAT_EXAMPLES.map((example) => (
           <button key={example.label} type="button" className="panel-quiet-button" onClick={() => onQuestion(example.question)}>

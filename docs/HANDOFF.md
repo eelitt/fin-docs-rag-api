@@ -2,43 +2,70 @@
 
 Updated: 2026-12-20
 
-`docs/02-product.md`, `docs/03-architecture.md`, `docs/06-ai-architecture.md`, and `docs/07-code-architecture.md` describe this branch, including uncommitted report chat. `main` and the live image do not have that chat yet. A push to `main` deploys the website unless the commit message contains `[skip ci]`. That workflow updates `ca-fin-docs-rag-worker`, then `ca-fin-docs-rag`. Update a numbered doc only when a change makes one of its sentences false. Update Now only when the running image or the live behavior changes.
+`docs/02-product.md`, `docs/03-architecture.md`, `docs/06-ai-architecture.md`, and `docs/07-code-architecture.md` describe this branch, including report chat. `main` and the live image do not have that chat yet. A push to `main` deploys the website unless the commit message contains `[skip ci]`. That workflow updates `ca-fin-docs-rag-worker`, then `ca-fin-docs-rag`. Update a numbered doc only when a change makes one of its sentences false. Update Now only when the running image or the live behavior changes.
 
 From the repo root in PowerShell, `uv` is at `C:\Users\Eerik\.local\bin` and is not on `PATH` until prepended. Python is not on `PATH`. Before `uv run`, set `REQUESTS_CA_BUNDLE` and `SSL_CERT_FILE` to the absolute path `E:\projektit\fin-docs-rag\.venv\Lib\site-packages\certifi\cacert.pem`. A relative `.venv\...` path made Azure CLI miss the CA bundle. Integration tests run only when `AZURE_SEARCH_API_KEY` is already in the environment. Do not put that key into the shell to make a test run.
 
 ## Current job
 
-Report chat is on this branch, uncommitted. A signed-in person opens a finished report and can ask multi-turn questions about that report. Answers come from the stored report when the cell is stated, otherwise from that document’s PDF. Follow-ups are rewritten into standalone questions. Field mapping uses the latest question when that question names exactly one field. The thread stays in the browser and clears when the modal closes. Scaling stays out of this change.
+The agreed report-chat runtime fixes are in the working tree, uncommitted. Do not start live eval, commit, push, or deploy unless asked. Do not create `docs/open-questions.md`. Do not update Now.
 
-The plan is `docs/report-questions.md`. The leftover questions from the first plan draft are decided there. The Fixes in that file are in the uncommitted code. Do not create `docs/open-questions.md`.
+The original report-chat plan is `docs/report-questions.md`. The leftover questions from the first plan draft are decided there. The earlier Fixes in that file are in commit `01a610c`. The later Fixes from this pass are written there.
 
-The signed-in browser pass on a finished report is done. Send stayed usable after a report refresh, and HTTP 401 closed the report modal and showed “Sign in again to ask about this report.” Live eval, commit, push, and deploy are still open.
+A signed-in person opens a finished report and can ask multi-turn questions about that report. A clear single-field lookup uses the stated report cell. Other questions use the document’s PDF when they need an answer. The thread stays in the browser and clears when the modal closes or the report version changes.
+
+The follow-up review fixes are also in the working tree. Chat checks advice and document references in both the latest message and its rewrite, restricts stored-cell answers to direct lookups, and checks the report version before applying quota. The browser bounds outgoing history and keeps request errors outside the thread. Unreadable target reports return 404, and dependency outages during authentication or ownership checks return 503.
+
+Verification for the follow-up fixes was 310 tests passed, 3 integration tests skipped, and a frontend build. A local headless browser with fake chat responses verified an identical-content report update, a late answer after an update, a long Unicode answer followed by another question, and a retry after HTTP 503.
+
+### Decisions already made
+
+- This pass covered verified runtime defects only, plus the two product choices below.
+- `"suitable for me"` follows public `/ask`: search this document, then `advice_refused`. It is no longer a report-chat sure-advice phrase.
+- Public-shelf short names stay a follow-up. Tests and eval stop using the stand-in `"Shelf Fund"` and use a product-sentence quote, which is what `_known` actually stores.
+- A `sheet.json` read failure is HTTP 503 and does not count toward the chat cap.
+- Live eval, commit, push, deploy, scaling, stored threads, hostile PDF, two-dates golden items, and a `DocumentPanel.jsx` split stay out.
 
 ## Progress
 
-Branch `feature/report-questions` is still at `f6fb610`, the same commit as `main`. Nothing from this job is committed. The live image is unchanged.
+Branch `feature/report-questions` is at `01a610c` (`report ai chat.`), tracking `origin/feature/report-questions`. `main` is still `f6fb610`. The live image is unchanged. The runtime fixes from this pass are uncommitted.
 
-Done on this branch, uncommitted:
+Done on this branch, committed in `01a610c`:
 
 - `POST /documents/{id}/chat` for the signed-in owner. Another user, a shelf id, a deleted document, or no readable stored report is 404. A missing sibling report is skipped. A blob-store outage is 503. Chat has its own in-process cap of 20 per 10 minutes, counted only after those reads. Public `/ask` keeps its own cap.
 - Rewrite, Python advice, `out_of_context`, stated-report answer, then the existing document ask path. Field mapping uses the latest question when that question names exactly one field. If the report ISIN cell is empty, an ISIN in the document name is this document.
-- Report modal chat in `frontend/src/DocumentPanel.jsx`. Chat shows only when `document.report` exists. A newer report clears the thread and leaves Send usable. HTTP 401 closes the report modal, keeps document details open, and shows “Sign in again to ask about this report.”
+- Report modal chat in `frontend/src/DocumentPanel.jsx`. Chat shows only when `document.report` exists. A newer report clears the thread and leaves Send usable. HTTP 401 closes the report modal, keeps document details open, and shows “Sign in again to ask about this report.” HTTP 404 currently also calls `onClose()`, which closes document details.
 - Preview cards are gone. An empty signed-in board stays empty. `frontend/src/previewDocuments.js` is deleted.
-- Fake tests and `eval/report_chat/golden.json`. Last full run: `uv run pytest` → 289 passed, 3 skipped.
+- Fake tests and `eval/report_chat/golden.json`. Last full run before the commit: `uv run pytest` → 289 passed, 3 skipped.
 - Numbered docs, README TypeScript badge, and README scaling notes. `docs/rationale.md` and `docs/rationale-fi.md` were edited on disk; both files are gitignored.
 - `prompts/rewrite_v1.md` tells the model to keep the field named in the latest question and not to copy a number, quote, or other field from an earlier answer.
 - `frontend/` was rebuilt after the UI Fixes.
 
-Earlier signed-in browser checks, 2026-12-20, local `http://localhost:8000`, account `flrepds@gmail.com`, used `FI0008810866.pdf` and `FI0008804687.pdf`. Those checks covered a stated report answer, a field click, a nested scenario cell, an out-of-context ISIN, a `not_stated` field, advice, close during a wait, Escape, Back to overview, chat hidden before a report exists, and a follow-up after the rewrite prompt change. They ran before the Fixes.
+Earlier signed-in browser checks, 2026-12-20, local `http://localhost:8000`, account `flrepds@gmail.com`, used `FI0008810866.pdf` and `FI0008804687.pdf`. Those checks covered a stated report answer, a field click, a nested scenario cell, an out-of-context ISIN, a `not_stated` field, advice, close during a wait, Escape, Back to overview, chat hidden before a report exists, and a follow-up after the rewrite prompt change. They ran before the earlier Fixes.
 
-The later signed-in browser pass, 2026-12-20, local `http://localhost:8000`, account `flrepds@gmail.com`, used the finished `FI0008810866.pdf` already on the board. uvicorn had been restarted on `127.0.0.1:8000` with the Python after the Fixes. A stated ongoing-cost question answered from the report. Re-analysis of that document produced a newer stored report while the modal stayed open: the thread cleared, the page said “The report was updated.”, Send became usable again, and a later ongoing-cost question answered from the report. A chat call without a bearer token returned HTTP 401, closed the report modal, kept document details open, and showed “Sign in again to ask about this report.” The board still has `FI0008810866.pdf` and `FI0008804687.pdf`.
+The later signed-in browser pass, 2026-12-20, local `http://localhost:8000`, account `flrepds@gmail.com`, used the finished `FI0008810866.pdf` already on the board. uvicorn had been restarted on `127.0.0.1:8000` with the Python after the earlier Fixes. A stated ongoing-cost question answered from the report. Re-analysis of that document produced a newer stored report while the modal stayed open: the thread cleared, the page said “The report was updated.”, Send became usable again, and a later ongoing-cost question answered from the report. A chat call without a bearer token returned HTTP 401, closed the report modal, kept document details open, and showed “Sign in again to ask about this report.” The board still has `FI0008810866.pdf` and `FI0008804687.pdf`.
+
+A later architecture review found the runtime defects. The owner chose the fix scope and the three product rules in Current job. Those fixes are now in the working tree.
+
+Done in this pass, uncommitted:
+
+- Chat no longer loads `sheet.json` into `AskDeps`. The shelf read stays in `http/chat.py` `_known`. A sheet read failure is HTTP 503 and does not count toward the chat cap.
+- Rewrite failures keep the rewrite child on `error.trace` when the rewrite call was recorded. A later PDF-path failure after a rewrite prepends that child and adds its tokens and cost.
+- `"suitable for me"` searches this PDF and then returns `advice_refused`. A rewritten question with that phrase skips a stated cell. If it also names another known fund or owned document, the result stays `out_of_context`.
+- A network error clears the question box. HTTP 404 closes the report modal and leaves document details open.
+- Sibling rows in `_known` no longer carry an unused ISIN. Tests and eval use `"Rahasto sijoittaa korkoihin."` instead of `"Shelf Fund"`.
+- `docs/report-questions.md` Fixes, and the numbered docs whose sentences became false.
+- `uv run pytest` → 295 passed, 3 skipped. `frontend/` was rebuilt.
+
+The later signed-in browser pass, 2026-12-20, local `http://localhost:8000`, account `flrepds@gmail.com`, used the finished `FI0008810866.pdf` already on the board after uvicorn was restarted with the Python from this pass. A failed chat fetch cleared the question box and showed “The question could not be answered just now.” A chat HTTP 404 closed the report modal and left document details open. “Is this fund suitable for me?” returned “This question asks for investment advice.” The board still has `FI0008810866.pdf` and `FI0008804687.pdf`.
 
 Not done:
 
 - Live eval for the new golden file. Fake eval is in pytest. There is no live report-chat runner, so `.github/workflows/eval.yml` was not extended.
-- Commit, push, or deploy. Do not update Now until the live image or live behavior changes.
+- Merge to `main`, or deploy. Do not update Now until the live image or live behavior changes.
+- Commit and push, unless asked.
 
-Local server: uvicorn is running on `127.0.0.1:8000` without reload, started with absolute `REQUESTS_CA_BUNDLE` and `SSL_CERT_FILE` paths. A relative `.venv\...` path made Azure CLI miss the CA bundle and left a new upload at “Processing did not start.” Rebuild the page with `npm run build` in `frontend/` after a UI change. `frontend/dist` is what FastAPI serves.
+Local server: uvicorn is running on `127.0.0.1:8000` without reload, started with absolute `REQUESTS_CA_BUNDLE` and `SSL_CERT_FILE` paths. A relative `.venv\...` path made Azure CLI miss the CA bundle and left a new upload at “Processing did not start.” Rebuild the page with `npm run build` in `frontend/` after a UI change. `frontend/dist` is what FastAPI serves. Restart uvicorn after a Python change; it is running without reload.
 
 ## Now
 

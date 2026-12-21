@@ -1,3 +1,5 @@
+import pytest
+
 from fin_docs_rag.domain.report_chat import (
     known_context,
     map_report_field,
@@ -52,7 +54,28 @@ def test_bare_cost_two_fields_and_unclear_maps_do_not_pick_a_cell():
 
 def test_nested_scenario_maps_when_horizon_and_scenario_are_named():
     assert map_report_field("What is the 1 year stress return?") == "performance_scenarios.1.stress.annual_return"
+    assert map_report_field("Mikä on 5 vuoden epäsuotuisa tuotto?") == "performance_scenarios.5.unfavourable.annual_return"
+    assert map_report_field("What is the 5 years example amount?") == "performance_scenarios.5.example_amount"
     assert map_report_field("What is the stress return?") is None
+
+
+@pytest.mark.parametrize("question", [
+    "What is the 15 year stress return?",
+    "What is the 1.5 year stress return?",
+    "Compare the 1 year and 5 year stress returns.",
+    "Compare the 1 year stress and moderate returns.",
+    "What is the 1 year stress amount and annual return?",
+    "What is the ongoing cost of an unlisted fund?",
+])
+def test_ambiguous_lookup_does_not_pick_a_cell(question):
+    assert map_report_field(question) is None
+
+
+def test_lookup_accepts_the_current_subject():
+    known = {"isin": "FI0008804729", "product_name": "Lyhytkorko"}
+    assert map_report_field("What is the ongoing cost of this report?") == "ongoing_charge"
+    assert map_report_field("What is the ongoing cost for Lyhytkorko?", known) == "ongoing_charge"
+    assert map_report_field("What is the ongoing cost of ISIN FI0008804729?", known) == "ongoing_charge"
 
 
 def test_stated_cell_answers_from_the_stored_quote():
@@ -71,15 +94,16 @@ def test_another_known_fund_or_owned_document_is_out_of_context():
         document_name="lyhyt.pdf",
         report={"fields": FIELDS},
         others=[{"id": "doc-2", "name": "pharos.pdf", "isin": "FI0008801907", "product_name": "Pharos"}],
-        shelf=[{"isin": "FI0008804687", "product": "Shelf Fund"}],
+        shelf=[{"isin": "FI0008804687", "product": "Rahasto sijoittaa korkoihin."}],
     )
     assert out_of_context("What is the ongoing cost of FI0008801907?", known)
     assert out_of_context("What is the ongoing cost of FI0008804729 and FI0008801907?", known)
     assert out_of_context("What does pharos.pdf say?", known)
-    assert out_of_context("What is the ongoing cost of Shelf Fund?", known)
+    assert out_of_context("What is the ongoing cost of Rahasto sijoittaa korkoihin.?", known)
     assert not out_of_context("What is the ongoing cost of FI0008804729?", known)
     assert not out_of_context("What is the weather in Helsinki?", known)
     assert not out_of_context("What is the ongoing cost of Unknown Fund XYZ?", known)
+    assert not out_of_context("What is the ongoing cost of Shelf Fund?", known)
 
 
 def test_empty_report_isin_uses_an_isin_in_the_document_name():

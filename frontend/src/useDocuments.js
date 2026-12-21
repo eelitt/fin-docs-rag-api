@@ -6,6 +6,8 @@ import { authHeaders } from "./session";
 export function useDocuments(user) {
   const [documents, setDocuments] = useState([]);
   const documentsRef = useRef([]);
+  const boardRead = useRef(0);
+  const appliedBoardRead = useRef(0);
   const toastedRef = useRef(new Set());
   const [selectedId, setSelectedId] = useState("");
   const [uploadError, setUploadError] = useState("");
@@ -28,9 +30,24 @@ export function useDocuments(user) {
   }, []);
 
   const commitDocuments = useCallback((next) => {
-    documentsRef.current = next;
-    setDocuments(next);
+    const previous = new Map(documentsRef.current.map((item) => [item.id, item]));
+    const current = next.map((item) => {
+      const before = previous.get(item.id);
+      if (item.report_version < before?.report_version) {
+        return { ...item, report: before.report, report_version: before.report_version };
+      }
+      return item;
+    });
+    documentsRef.current = current;
+    setDocuments(current);
   }, []);
+
+  function updateReport(id, report, version) {
+    appliedBoardRead.current = ++boardRead.current;
+    commitDocuments(documentsRef.current.map((item) => (
+      item.id === id ? { ...item, report, report_version: version } : item
+    )));
+  }
 
   const noteTransitions = useCallback((previous, next) => {
     if (!previous.length) return;
@@ -57,6 +74,7 @@ export function useDocuments(user) {
     }
     let stop = false;
     const pull = () => {
+      const seq = ++boardRead.current;
       fetch("/board", { headers: authHeaders(user) })
         .then(async (response) => {
           const body = await response.json();
@@ -64,7 +82,8 @@ export function useDocuments(user) {
           return body;
         })
         .then((body) => {
-          if (stop) return;
+          if (stop || seq < appliedBoardRead.current) return;
+          appliedBoardRead.current = seq;
           const next = body.documents || [];
           const previous = documentsRef.current;
           commitDocuments(next);
@@ -205,6 +224,7 @@ export function useDocuments(user) {
     deleteDocument,
     retryDocument,
     analyseDocument,
+    updateReport,
     docQuestion,
     setDocQuestion,
     docScope,

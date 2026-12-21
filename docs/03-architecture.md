@@ -52,10 +52,10 @@ The question path is one Python function. It is not several chat models choosing
 
 The website stays one copy. Public `/ask` keeps its in-process cap of 20 per 10 minutes. Report chat has its own in-process cap of 20 per 10 minutes.
 
-1. Check sign-in, ownership, a readable stored report, and the body. Read this report and the other owned reports. A missing sibling report is skipped. A blob-store outage is HTTP 503. Count the call only after those checks and reads pass.
-2. If the browser sent earlier turns, one rewrite call writes a standalone question.
-3. Sure advice is `advice_refused`. A question that names another known fund or another owned document is `out_of_context` and does not search. If the report ISIN cell is empty, an ISIN in the document name is this document.
-4. Field mapping uses the latest question when that question names exactly one field. If the latest question names no field, mapping uses the rewritten question. If that maps to exactly one stated report cell, Python answers from that stored quote. No router. No search.
+1. Validate the body, sign-in, ownership, and readable report. A version mismatch returns HTTP 409 with the current report before reading siblings or the shelf. Skip a missing or unreadable sibling report. Dependency outages are HTTP 503. Count the call only after those checks and reads pass.
+2. Refuse sure advice in the latest message. Otherwise, when the browser sent earlier turns, rewrite the follow-up as a standalone question.
+3. Check both versions of the question for sure advice and references to other known funds or owned documents. An in-scope question containing `"suitable for me"` searches this PDF before returning `advice_refused`.
+4. A clear lookup from the latest message takes precedence. A short contextual follow-up can use the rewrite to identify the field. Python answers a single stated cell from the stored quote without a router or search call.
 5. Otherwise run the document-scoped ask path on this PDF: route, search, grade, answer, quote check.
 
 ## Deploy and demo

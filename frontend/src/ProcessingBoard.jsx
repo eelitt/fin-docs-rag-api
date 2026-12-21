@@ -35,6 +35,7 @@ export function ProcessingBoard({
   uploadingName,
   onRetry,
   onDelete,
+  onReportUpdate,
   notices,
   onDismissNotice,
   retryingId,
@@ -311,6 +312,7 @@ export function ProcessingBoard({
           onClose={() => onSelect("")}
           onRetry={onRetry}
           onDelete={onDelete}
+          onReportUpdate={onReportUpdate}
           retrying={retryingId === selected.id}
           user={user}
         />

@@ -1,4 +1,3 @@
-import json
 import uuid
 from collections.abc import Callable
 from dataclasses import replace
@@ -11,6 +10,7 @@ from fin_docs_rag.domain.board import document_view, stale_running, system_retry
 from fin_docs_rag.domain.jobs import fail_job
 from fin_docs_rag.domain.records import Document, Stage, User, mark_deleted
 from fin_docs_rag.http.sign_in import unauthorized
+from fin_docs_rag.http.stored_report import stored_report
 from fin_docs_rag.ports import BlobStore, DocumentStore, JobQueue, JobStore
 from fin_docs_rag.worker import _failure_line, enqueue_analysis
 
@@ -122,7 +122,8 @@ def register_board(
         document = _fail_stale(document)
         job_rows = [] if jobs is None else jobs.for_document(document.id)
         stage_rows = [] if jobs is None else jobs.stages(document.id)
-        return document_view(document, job_rows, stage_rows, _fields(document.id), _stored_report(document.id))
+        current = stored_report(jobs, uploads, document.id)
+        return document_view(document, job_rows, stage_rows, _fields(document.id), current)
 
     def _fail_stale(document: Document) -> Document:
         if jobs is None or documents is None:
@@ -152,22 +153,6 @@ def register_board(
         if not rows:
             return None
         return max(rows, key=lambda row: row.version).structured_result
-
-    def _stored_report(document_id: str) -> dict | None:
-        if jobs is None or uploads is None:
-            return None
-        rows = jobs.reports(document_id)
-        if not rows:
-            return None
-        latest = max(rows, key=lambda row: row.version)
-        try:
-            data = json.loads(uploads.get(latest.blob_location))
-        except (KeyError, json.JSONDecodeError):
-            return None
-        if not isinstance(data, dict):
-            return None
-        return data
-
 
 def _retry_in_progress(document: Document, jobs: JobStore) -> bool:
     if any(job.status in {"running", "queued"} for job in jobs.for_document(document.id)):

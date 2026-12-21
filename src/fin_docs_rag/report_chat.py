@@ -3,8 +3,8 @@ from dataclasses import dataclass
 
 from fin_docs_rag.domain.models import Answer, RequestEnvelope
 from fin_docs_rag.domain.report_chat import (
+    contextual_lookup,
     map_report_field,
-    named_report_fields,
     out_of_context,
     report_answer,
     stated_cell,
@@ -48,6 +48,8 @@ def answer_report_chat(ask: ChatAsk, deps: AskDeps) -> ChatResult:
     deps.chat.last_call = None
     deps.embedder.last_call = None
     try:
+        if sure_advice(ask.question):
+            return _done(ask, None, [], "advice_refused", [], children, started, None)
         if ask.history:
             rewritten, call = rewrite_followup(ask.question, ask.history, deps.chat)
             children.append(("rewrite", call))
@@ -58,20 +60,23 @@ def answer_report_chat(ask: ChatAsk, deps: AskDeps) -> ChatResult:
                 raise ChatRejected("question_too_long")
         if sure_advice(question):
             return _done(ask, None, [], "advice_refused", [], children, started, None)
-        if out_of_context(question, ask.known):
+        if out_of_context(ask.question, ask.known) or out_of_context(question, ask.known):
             return _done(ask, None, [], OUT_OF_CONTEXT, [], children, started, None)
-        named = named_report_fields(ask.question)
-        if len(named) == 1:
-            path = named[0]
-        elif not named:
-            path = map_report_field(question)
-        else:
-            path = None
+        path = map_report_field(ask.question, ask.known)
+        if path is None and contextual_lookup(ask.question):
+            path = map_report_field(question, ask.known)
         fields = ask.report.get("fields") or {}
         cell = stated_cell(fields, path) if path else None
-        if cell is not None:
+        if "suitable for me" in ask.question.casefold():
+            question = ask.question
+        elif cell is not None and "suitable for me" not in question.casefold():
             prose, citation = report_answer(path, cell)
             return _done(ask, prose, [citation], None, [], children, started, "report")
+        elif not contextual_lookup(ask.question) and "suitable for me" not in question.casefold():
+            rewritten_path = map_report_field(question, ask.known)
+            if rewritten_path != path or path is None:
+                # The rewrite may have lost a qualifier or an explicit comparison.
+                question = ask.question
         found = answer_question(
             RequestEnvelope(
                 ask.request_id,
@@ -87,8 +92,16 @@ def answer_report_chat(ask: ChatAsk, deps: AskDeps) -> ChatResult:
     except ChatRejected:
         raise
     except DependencyFailure as error:
+        if ask.history and not children and deps.chat.last_call is not None:
+            children.append(("rewrite", deps.chat.last_call))
         if children and error.trace is None:
             error.trace = _span(ask, children, [], None, started)
+        elif children and error.trace is not None:
+            rewrite_span = _span(ask, children, [], error.trace.get("reason"), started)
+            error.trace = dict(error.trace)
+            error.trace["children"] = rewrite_span["children"] + list(error.trace.get("children") or [])
+            error.trace["total_tokens"] = rewrite_span["total_tokens"] + int(error.trace.get("total_tokens") or 0)
+            error.trace["cost_usd"] = rewrite_span["cost_usd"] + float(error.trace.get("cost_usd") or 0)
         raise
     source = "document" if found.answer else None
     merged = _merge(found, children, started, ask)

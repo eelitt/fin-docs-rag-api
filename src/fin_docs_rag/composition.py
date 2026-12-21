@@ -138,7 +138,7 @@ def build_app(settings: Settings):
     def chat_document(ask_body):
         return answer_report_chat(
             ask_body,
-            AskDeps(chat=chat, embedder=embedder, search=search, sheet=read_sheet()),
+            AskDeps(chat=chat, embedder=embedder, search=search, sheet={"funds": []}),
         )
 
     ports = {}

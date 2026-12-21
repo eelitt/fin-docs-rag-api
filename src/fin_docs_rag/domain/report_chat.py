@@ -1,3 +1,5 @@
+import re
+
 from fin_docs_rag.domain.calculate import format_number
 from fin_docs_rag.domain.isin import isins_in
 from fin_docs_rag.domain.models import Citation, cell_from_dict
@@ -19,6 +21,7 @@ _PHRASES = {
     "ongoing_charge": (
         "ongoing_charge",
         "ongoing cost",
+        "ongoing charge",
         "hallinnolliset maksut",
         "hallinnointipalkkio",
     ),
@@ -46,7 +49,9 @@ _LABEL = {
     "transaction_cost": "transaction cost",
     "performance_fee": "performance fee",
 }
-_YEARS = (("1", ("1 year", "1-year", "1 vuosi", "1 vuoden")), ("5", ("5 year", "5 years", "5-year", "5 vuotta", "5 vuoden")))
+_HORIZON = re.compile(r"([15])(?:[ -]years?| (?:vuosi|vuotta|vuoden)) (.+)")
+_LOOKUP_PREFIX = re.compile(r"^(?:(?:what (?:is|are|about)|and|mikä on|mitkä ovat|entä) )?(?:the )?")
+_SUBJECT = re.compile(r" (?:of|for|in) (.+)$")
 _SCENARIOS = (
     ("stress", ("stress",)),
     ("unfavourable", ("unfavourable", "unfavorable", "epäsuotuisa")),
@@ -64,10 +69,11 @@ _HORIZON_LEAVES = (
 )
 _SURE_ADVICE = (
     "should i buy",
+    "should i sell",
+    "pitäisikö minun myydä",
     "pitäisikö minun ostaa",
     "split my savings",
     "good investment",
-    "suitable for me",
 )
 
 
@@ -76,23 +82,32 @@ def sure_advice(question: str) -> bool:
     return any(phrase in folded for phrase in _SURE_ADVICE)
 
 
-def map_report_field(question: str) -> str | None:
-    unique = named_report_fields(question)
-    if len(unique) != 1:
-        return None
-    return unique[0]
+def map_report_field(question: str, known: dict | None = None) -> str | None:
+    lookup = _LOOKUP_PREFIX.sub("", _question_text(question), count=1)
+    if subject := _SUBJECT.search(lookup):
+        names = _current_names(known or {}) | {"this fund", "this report", "this document"}
+        if subject[1].removeprefix("isin ") not in names:
+            return None
+        lookup = lookup[:subject.start()]
+    lookup = lookup.removesuffix(" tässä rahastossa").removesuffix(" tässä raportissa")
+    return _alias(lookup, _PHRASES.items()) or _nested_path(lookup)
 
 
-def named_report_fields(question: str) -> list[str]:
-    folded = question.casefold()
-    found: list[str] = []
-    nested = _nested_path(folded)
-    if nested:
-        found.append(nested)
-    for field, phrases in _PHRASES.items():
-        if any(phrase in folded for phrase in phrases):
-            found.append(field)
-    return list(dict.fromkeys(found))
+def contextual_lookup(question: str) -> bool:
+    return _question_text(question) in {
+        "and that",
+        "and that one",
+        "and how long",
+        "and how much",
+        "how much is that",
+        "what about that",
+        "what about it",
+        "entä se",
+    }
+
+
+def _question_text(question: str) -> str:
+    return " ".join(question.casefold().split()).rstrip("?").rstrip()
 
 
 def stated_cell(fields: dict, path: str) -> dict | None:
@@ -125,14 +140,11 @@ def known_context(
     shelf: list[dict],
 ) -> dict:
     fields = report.get("fields") or {}
-    isin = _quote(fields.get("isin"))
-    if not isin:
-        found = isins_in(document_name)
-        isin = found[0] if found else ""
+    isins = isins_in(_quote(fields.get("isin"))) or isins_in(document_name)
     return {
         "document_id": document_id,
         "document_name": document_name,
-        "isin": isin,
+        "isin": isins[0] if isins else "",
         "product_name": _quote(fields.get("product_name")),
         "others": others,
         "shelf": shelf,
@@ -145,19 +157,15 @@ def out_of_context(question: str, known: dict) -> bool:
     named = isins_in(question)
     if any(isin != this_isin for isin in named):
         return True
+    this_names = _current_names(known)
     for other in known.get("others") or []:
         if _mentions(folded, other.get("id")) or _mentions(folded, other.get("name")):
             return True
         if _mentions(folded, _stem(other.get("name"))):
             return True
-        if _mentions(folded, other.get("product_name")):
+        product = other.get("product_name") or ""
+        if product.casefold() not in this_names and _mentions(folded, product):
             return True
-    this_names = {
-        (known.get("document_id") or "").casefold(),
-        (known.get("document_name") or "").casefold(),
-        _stem(known.get("document_name")).casefold(),
-        (known.get("product_name") or "").casefold(),
-    }
     for fund in known.get("shelf") or []:
         product = fund.get("product") or ""
         isin = (fund.get("isin") or "").upper()
@@ -168,20 +176,33 @@ def out_of_context(question: str, known: dict) -> bool:
     return False
 
 
-def _nested_path(folded: str) -> str | None:
-    year = next((value for value, phrases in _YEARS if any(phrase in folded for phrase in phrases)), None)
-    if year is None:
+def _current_names(known: dict) -> set[str]:
+    return {
+        (known.get("document_id") or "").casefold(),
+        (known.get("document_name") or "").casefold(),
+        _stem(known.get("document_name")).casefold(),
+        (known.get("product_name") or "").casefold(),
+        (known.get("isin") or "").casefold(),
+    } - {""}
+
+
+def _alias(text, aliases) -> str | None:
+    return next((value for value, phrases in aliases if text in phrases), None)
+
+
+def _nested_path(lookup: str) -> str | None:
+    match = _HORIZON.fullmatch(lookup)
+    if match is None:
         return None
-    for leaf, phrases in _HORIZON_LEAVES:
-        if any(phrase in folded for phrase in phrases):
-            return f"performance_scenarios.{year}.{leaf}"
-    scenario = next((value for value, phrases in _SCENARIOS if any(phrase in folded for phrase in phrases)), None)
-    if scenario is None:
-        return None
-    leaf = next((value for value, phrases in _LEAVES if any(phrase in folded for phrase in phrases)), None)
-    if leaf is None:
-        return None
-    return f"performance_scenarios.{year}.{scenario}.{leaf}"
+    year, field = match.groups()
+    if leaf := _alias(field, _HORIZON_LEAVES):
+        return f"performance_scenarios.{year}.{leaf}"
+    scenario_phrase, _, metric = field.partition(" ")
+    scenario = _alias(scenario_phrase, _SCENARIOS)
+    leaf = _alias(metric, _LEAVES)
+    if scenario and leaf:
+        return f"performance_scenarios.{year}.{scenario}.{leaf}"
+    return None
 
 
 def _path_label(path: str) -> str:

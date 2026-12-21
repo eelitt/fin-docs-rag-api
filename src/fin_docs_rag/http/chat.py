@@ -1,4 +1,3 @@
-import json
 import uuid
 from collections.abc import Callable
 
@@ -9,10 +8,11 @@ from fin_docs_rag.domain.records import Document, User
 from fin_docs_rag.domain.report_chat import known_context
 from fin_docs_rag.http.ask import public_trace, record_failure
 from fin_docs_rag.http.sign_in import unauthorized
+from fin_docs_rag.http.stored_report import stored_report
 from fin_docs_rag.ports import BlobStore, DependencyFailure, DocumentStore, JobStore
 from fin_docs_rag.report_chat import ChatAsk, ChatRejected, ChatResult
 
-_FIELDS = {"question", "history"}
+_FIELDS = {"question", "history", "report_version"}
 _HISTORY = {"question", "answer"}
 _LIMIT = 20
 _WINDOW_S = 600
@@ -43,16 +43,22 @@ def register_chat(
         failure = _reject(body)
         if failure is not None:
             return JSONResponse(status_code=400, content={"error": failure})
-        user = signed_in(request)
-        if user is None:
-            return unauthorized()
-        found = _owned_upload(documents, document_id, user)
-        if found is None:
-            return JSONResponse(status_code=404, content={"error": "not_found"})
         try:
-            report = _stored_report(jobs, uploads, found.id)
-            if report is None:
+            user = signed_in(request)
+            if user is None:
+                return unauthorized()
+            found = _owned_upload(documents, document_id, user)
+            if found is None:
                 return JSONResponse(status_code=404, content={"error": "not_found"})
+            current = stored_report(jobs, uploads, found.id)
+            if current is None:
+                return JSONResponse(status_code=404, content={"error": "not_found"})
+            version, report = current
+            if body["report_version"] != version:
+                return JSONResponse(
+                    status_code=409,
+                    content={"error": "report_updated", "report_version": version, "report": report},
+                )
             known = _known(found, report, user.subject, documents, jobs, uploads, read_sheet)
         except DependencyFailure as error:
             record_failure(record, error)
@@ -106,6 +112,9 @@ def _reject(body) -> str | None:
         return "empty_question"
     if len(body["question"].strip()) > 1000:
         return "question_too_long"
+    version = body.get("report_version")
+    if type(version) is not int or version < 1:
+        return "invalid_report_version"
     if "history" not in body:
         return None
     history = body["history"]
@@ -139,49 +148,23 @@ def _owned_upload(documents: DocumentStore | None, document_id: str, user: User)
     return found
 
 
-def _stored_report(jobs: JobStore | None, uploads: BlobStore | None, document_id: str) -> dict | None:
-    if jobs is None or uploads is None:
-        return None
-    rows = jobs.reports(document_id)
-    if not rows:
-        return None
-    latest = max(rows, key=lambda row: row.version)
-    try:
-        data = json.loads(uploads.get(latest.blob_location))
-    except DependencyFailure:
-        raise
-    except (KeyError, json.JSONDecodeError, TypeError):
-        return None
-    except Exception as error:
-        if error.__class__.__name__ == "ResourceNotFoundError":
-            return None
-        raise
-    if not isinstance(data, dict):
-        return None
-    return data
-
-
 def _known(document, report, owner, documents, jobs, uploads, read_sheet) -> dict:
     others = []
     if documents is not None:
         for row in documents.owned(owner):
             if row.id == document.id or row.status == "deleted":
                 continue
-            other_report = _stored_report(jobs, uploads, row.id) or {}
-            fields = other_report.get("fields") or {}
+            other_report = stored_report(jobs, uploads, row.id)
+            fields = other_report[1]["fields"] if other_report else {}
             others.append(
                 {
                     "id": row.id,
                     "name": row.name,
-                    "isin": _stated(fields.get("isin")),
                     "product_name": _stated(fields.get("product_name")),
                 }
             )
     shelf = []
-    try:
-        sheet = read_sheet()
-    except Exception:
-        sheet = {"funds": []}
+    sheet = read_sheet()
     for fund in sheet.get("funds") or []:
         product = fund.get("product") or {}
         shelf.append({"isin": fund.get("isin") or "", "product": product.get("quote") or ""})

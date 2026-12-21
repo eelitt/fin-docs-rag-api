@@ -63,7 +63,7 @@ def document_view(
     job_rows: list[Job],
     stage_rows: list[Stage],
     fields: dict | None,
-    report: dict | None,
+    report: tuple[int, dict] | None,
 ) -> dict:
     column = board_column(document.status, document.stage)
     body = {
@@ -95,7 +95,7 @@ def document_view(
     if fields is not None:
         body["fields"] = fields
     if report is not None:
-        body["report"] = report
+        body["report_version"], body["report"] = report
     return body
 
 

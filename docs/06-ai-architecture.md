@@ -6,7 +6,7 @@ Detail behind the workflow in `03-architecture.md`. The system map stays there. 
 
 ## Shape
 
-The sheet is built at ingest. A public question is one Python function, `answer_question(envelope) -> Answer`. The envelope is defined in `02-product.md`. Public `/ask` has no chat history. Report chat rewrites a follow-up into a standalone question. Field mapping uses the latest question when that question names exactly one field. Advice, search, grade, and answer use the rewritten question. No agent loop that picks its own next step. `caller` is for the trace. The model does not see it.
+The sheet is built at ingest. A public question is one Python function, `answer_question(envelope) -> Answer`. The envelope is defined in `02-product.md`. Public `/ask` has no chat history. Report chat checks advice and document references in both the latest message and its standalone rewrite. A clear single-field lookup uses the latest message, with the rewrite available for short contextual follow-ups. When a rewrite can lose qualifiers or a comparison, the PDF path uses the original question. `caller` is for the trace.
 
 ```
 ingest, per KID
@@ -34,7 +34,7 @@ upload, run_document
   → report, a sentence kept only when it is a quote that passed
 ```
 
-Building one KID's row costs one chat call. Loading the sheet or comparing two stored rows costs no model call. A follow-up that the sheet cannot answer costs one embedding plus three chat calls (router, grade, answer). A sheet-column question costs the router call only. A high-confidence advice question costs one chat call and does not touch search. A report-chat follow-up adds one rewrite call. A stated report field then skips the router and search. The upload order is below.
+Building one KID's row costs one chat call. Loading the sheet or comparing two stored rows costs no model call. A follow-up that the sheet cannot answer costs one embedding plus three chat calls (router, grade, answer). A sheet-column question costs the router call only. A high-confidence advice question costs one chat call and does not touch search. A report-chat follow-up adds one rewrite call when the latest message passes the sure-advice check. A clear lookup of one stated cell skips the router and search. The upload order is below.
 
 ## What each part uses
 
@@ -166,8 +166,9 @@ One list. Other docs point here instead of restating it.
 | The 21st accepted `/ask` in 10 minutes in this process | HTTP 429 `{ "error": "rate_limited" }`. The model is not called. Nothing is traced. The counter resets when the process stops. |
 | `caller` is not `demo` before a second caller is registered, or a later caller has a missing or wrong secret | HTTP 401 `{ "error": "unauthorized" }`. The model is not called. Nothing is traced. v1 has no secret header. |
 | Search is down, or the model times out | HTTP 503 `{ "error": "unavailable", "request_id": "…" }`. No answer text. No second try. The trace is logged and is not returned. |
-| Report chat cannot read a report blob | HTTP 503 `{ "error": "unavailable" }`. No answer text. The model is not called. The call does not count toward the chat cap. |
+| Authentication, ownership, report storage, or shelf dependency fails | HTTP 503 `{ "error": "unavailable" }`. No answer text. The model is not called. The call does not count toward the chat cap. |
 | Report chat has no readable stored report, including a missing or unreadable blob | HTTP 404 `{ "error": "not_found" }`. The model is not called. The call does not count toward the chat cap. |
+| Stale report-chat version | HTTP 409 with `error: "report_updated"`, the latest `report_version`, and the latest `report`. The call uses no model or chat quota. |
 | Chat JSON still fails schema validation after one retry | HTTP 503, same body as a timeout. No answer text. The log span records both attempts. The trace is not returned. |
 | A KID has no text layer, or the known cost or risk indicator is split across chunks | That file fails ingest, and the index is not written. |
 | Two cost figures assume different holding periods | The sentence states both periods and does not rank the funds. |

@@ -1,6 +1,7 @@
 import json
 from datetime import datetime, timezone
 
+from azure.core.exceptions import ResourceNotFoundError
 from fastapi.testclient import TestClient
 
 from fin_docs_rag.domain.models import Answer
@@ -59,10 +60,6 @@ class MemoryDocuments:
         return [row for row in self.documents.values() if row.owner == caller_id and not row.predefined]
 
 
-class ResourceNotFoundError(Exception):
-    pass
-
-
 class MemoryBlobs:
     def __init__(self) -> None:
         self.files: dict[str, bytes] = {}
@@ -107,7 +104,7 @@ def _answer() -> Answer:
     return Answer("11111111-1111-1111-1111-111111111111", None, "The ongoing cost is 0.3 (0,30 %).", (), (), (), {"children": []})
 
 
-def _client(documents, jobs, blobs, chat=None, now=None, ask=None):
+def _client(documents, jobs, blobs, chat=None, now=None, ask=None, read_sheet=None):
     calls = {"n": 0}
 
     def default_chat(ask_body):
@@ -118,7 +115,7 @@ def _client(documents, jobs, blobs, chat=None, now=None, ask=None):
         return Answer(envelope.request_id, None, "Noted.", (), (), (), {"children": []})
 
     app = create_app(
-        read_sheet=lambda: {"funds": []},
+        read_sheet=read_sheet or (lambda: {"funds": []}),
         ping=lambda: None,
         ask=ask or default_ask,
         chat_document=chat or default_chat,
@@ -150,11 +147,11 @@ def test_owner_can_ask_and_others_cannot():
     documents, jobs, blobs = _ready()
     app, calls = _client(documents, jobs, blobs)
     with TestClient(app) as client:
-        own = client.post("/documents/doc-1/chat", json={"question": "What is the ongoing cost?"}, headers=_A)
-        other = client.post("/documents/doc-1/chat", json={"question": "What is the ongoing cost?"}, headers=_B)
-        signed_out = client.post("/documents/doc-1/chat", json={"question": "What is the ongoing cost?"})
-        shelf = client.post("/documents/shelf-1/chat", json={"question": "What is the ongoing cost?"}, headers=_A)
-        missing = client.post("/documents/doc-2/chat", json={"question": "What is the ongoing cost?"}, headers=_A)
+        own = client.post("/documents/doc-1/chat", json={"report_version": 1, "question": "What is the ongoing cost?"}, headers=_A)
+        other = client.post("/documents/doc-1/chat", json={"report_version": 1, "question": "What is the ongoing cost?"}, headers=_B)
+        signed_out = client.post("/documents/doc-1/chat", json={"report_version": 1, "question": "What is the ongoing cost?"})
+        shelf = client.post("/documents/shelf-1/chat", json={"report_version": 1, "question": "What is the ongoing cost?"}, headers=_A)
+        missing = client.post("/documents/doc-2/chat", json={"report_version": 1, "question": "What is the ongoing cost?"}, headers=_A)
     assert own.status_code == 200
     assert own.json()["source"] == "report"
     assert own.json()["answer"]
@@ -170,19 +167,19 @@ def test_bad_body_does_not_call_the_model_or_advance_the_cap():
     clock = Clock()
     app, calls = _client(documents, jobs, blobs, now=clock)
     with TestClient(app) as client:
-        extra = client.post("/documents/doc-1/chat", json={"question": "hi", "scope": "document"}, headers=_A)
-        empty = client.post("/documents/doc-1/chat", json={"question": "  "}, headers=_A)
-        long = client.post("/documents/doc-1/chat", json={"question": "x" * 1001}, headers=_A)
+        extra = client.post("/documents/doc-1/chat", json={"report_version": 1, "question": "hi", "scope": "document"}, headers=_A)
+        empty = client.post("/documents/doc-1/chat", json={"report_version": 1, "question": "  "}, headers=_A)
+        long = client.post("/documents/doc-1/chat", json={"report_version": 1, "question": "x" * 1001}, headers=_A)
         history = client.post(
             "/documents/doc-1/chat",
-            json={"question": "hi", "history": [{"question": "a", "answer": "b", "extra": "c"}]},
+            json={"report_version": 1, "question": "hi", "history": [{"question": "a", "answer": "b", "extra": "c"}]},
             headers=_A,
         )
-        comma = client.post("/documents/doc,1/chat", json={"question": "hi"}, headers=_A)
-        signed_out = client.post("/documents/doc-1/chat", json={"question": "hi"})
+        comma = client.post("/documents/doc,1/chat", json={"report_version": 1, "question": "hi"}, headers=_A)
+        signed_out = client.post("/documents/doc-1/chat", json={"report_version": 1, "question": "hi"})
         for _ in range(20):
-            assert client.post("/documents/doc-1/chat", json={"question": "What is the ongoing cost?"}, headers=_A).status_code == 200
-        limited = client.post("/documents/doc-1/chat", json={"question": "What is the ongoing cost?"}, headers=_A)
+            assert client.post("/documents/doc-1/chat", json={"report_version": 1, "question": "What is the ongoing cost?"}, headers=_A).status_code == 200
+        limited = client.post("/documents/doc-1/chat", json={"report_version": 1, "question": "What is the ongoing cost?"}, headers=_A)
         public = client.post("/ask", json={"question": "What is the ongoing cost?"})
     assert extra.status_code == 400
     assert empty.status_code == 400
@@ -206,11 +203,11 @@ def test_missing_or_unreadable_report_is_404_and_reanalyse_still_answers():
     documents.add(_document("doc-5", "user-a", status="analysing"))
     app, calls = _client(documents, jobs, blobs)
     with TestClient(app) as client:
-        analysing = client.post("/documents/doc-3/chat", json={"question": "What is the ongoing cost?"}, headers=_A)
-        broken = client.post("/documents/doc-4/chat", json={"question": "What is the ongoing cost?"}, headers=_A)
-        none = client.post("/documents/doc-5/chat", json={"question": "What is the ongoing cost?"}, headers=_A)
+        analysing = client.post("/documents/doc-3/chat", json={"report_version": 1, "question": "What is the ongoing cost?"}, headers=_A)
+        broken = client.post("/documents/doc-4/chat", json={"report_version": 1, "question": "What is the ongoing cost?"}, headers=_A)
+        none = client.post("/documents/doc-5/chat", json={"report_version": 1, "question": "What is the ongoing cost?"}, headers=_A)
         documents.add(_document("doc-1", "user-a", status="deleted"))
-        gone = client.post("/documents/doc-1/chat", json={"question": "What is the ongoing cost?"}, headers=_A)
+        gone = client.post("/documents/doc-1/chat", json={"report_version": 1, "question": "What is the ongoing cost?"}, headers=_A)
     assert analysing.status_code == 200
     assert broken.status_code == 404
     assert none.status_code == 404
@@ -225,20 +222,20 @@ def test_history_limits_and_apostrophe_ids_are_400():
     with TestClient(app) as client:
         too_many = client.post(
             "/documents/doc-1/chat",
-            json={"question": "hi", "history": history * 7},
+            json={"report_version": 1, "question": "hi", "history": history * 7},
             headers=_A,
         )
         long_question = client.post(
             "/documents/doc-1/chat",
-            json={"question": "hi", "history": [{"question": "x" * 1001, "answer": "ok"}]},
+            json={"report_version": 1, "question": "hi", "history": [{"question": "x" * 1001, "answer": "ok"}]},
             headers=_A,
         )
         long_answer = client.post(
             "/documents/doc-1/chat",
-            json={"question": "hi", "history": [{"question": "ok", "answer": "x" * 2001}]},
+            json={"report_version": 1, "question": "hi", "history": [{"question": "ok", "answer": "x" * 2001}]},
             headers=_A,
         )
-        apostrophe = client.post("/documents/doc'1/chat", json={"question": "hi"}, headers=_A)
+        apostrophe = client.post("/documents/doc'1/chat", json={"report_version": 1, "question": "hi"}, headers=_A)
     assert too_many.status_code == 400
     assert long_question.status_code == 400
     assert long_answer.status_code == 400
@@ -282,13 +279,13 @@ def test_rewrite_empty_or_too_long_is_400():
     with TestClient(empty_app) as client:
         empty = client.post(
             "/documents/doc-1/chat",
-            json={"question": "and the holding period?", "history": history},
+            json={"report_version": 1, "question": "and the holding period?", "history": history},
             headers=_A,
         )
     with TestClient(long_app) as client:
         long = client.post(
             "/documents/doc-1/chat",
-            json={"question": "and the holding period?", "history": history},
+            json={"report_version": 1, "question": "and the holding period?", "history": history},
             headers=_A,
         )
     assert empty.status_code == 400
@@ -300,7 +297,7 @@ def test_missing_report_blob_is_404():
     blobs.delete("reports/doc-1/1.json")
     app, calls = _client(documents, jobs, blobs)
     with TestClient(app) as client:
-        missing = client.post("/documents/doc-1/chat", json={"question": "What is the ongoing cost?"}, headers=_A)
+        missing = client.post("/documents/doc-1/chat", json={"report_version": 1, "question": "What is the ongoing cost?"}, headers=_A)
     assert missing.status_code == 404
     assert calls["n"] == 0
 
@@ -311,9 +308,75 @@ def test_missing_sibling_report_still_answers():
     jobs.report_rows.append(Report("doc-6", 1, "reports/doc-6/1.json", 1, WHEN))
     app, calls = _client(documents, jobs, blobs)
     with TestClient(app) as client:
-        asked = client.post("/documents/doc-1/chat", json={"question": "What is the ongoing cost?"}, headers=_A)
+        asked = client.post("/documents/doc-1/chat", json={"report_version": 1, "question": "What is the ongoing cost?"}, headers=_A)
     assert asked.status_code == 200
     assert calls["n"] == 1
+
+
+def test_invalid_report_encoding_is_404_and_an_unreadable_sibling_is_skipped():
+    documents, jobs, blobs = _ready()
+    documents.add(_document("doc-6", "user-a"))
+    jobs.report_rows.append(Report("doc-6", 1, "reports/doc-6/1.json", 1, WHEN))
+    blobs.put("reports/doc-6/1.json", b"\xff")
+    app, calls = _client(documents, jobs, blobs)
+    body = {"report_version": 1, "question": "What is the ongoing cost?"}
+    with TestClient(app) as client:
+        assert client.post("/documents/doc-6/chat", json=body, headers=_A).status_code == 404
+        assert client.post("/documents/doc-1/chat", json=body, headers=_A).status_code == 200
+    assert calls["n"] == 1
+
+
+def test_report_version_mismatch_is_owner_only_and_does_not_use_quota():
+    documents, jobs, blobs = _ready()
+    jobs.report_rows.append(Report("doc-1", 2, "reports/doc-1/2.json", 2, WHEN))
+    blobs.put("reports/doc-1/2.json", json.dumps(_REPORT).encode())
+    fail_sheet = True
+
+    def read_sheet():
+        if fail_sheet:
+            raise DependencyFailure("sheet")
+        return {"funds": []}
+
+    app, calls = _client(documents, jobs, blobs, read_sheet=read_sheet)
+    path = "/documents/doc-1/chat"
+    question = {"question": "What is the ongoing cost?"}
+    with TestClient(app) as client:
+        for body in (question, *({**question, "report_version": value} for value in (0, True, 2.0, "2"))):
+            rejected = client.post(path, json=body, headers=_A)
+            assert rejected.status_code == 400
+            assert rejected.json() == {"error": "invalid_report_version"}
+        old = {**question, "report_version": 1}
+        assert client.post(path, json=old, headers=_B).json() == {"error": "not_found"}
+        assert client.post(path, json=old).status_code == 401
+        stale = client.post(path, json=old, headers=_A)
+        assert stale.status_code == 409
+        assert stale.json() == {"error": "report_updated", "report_version": 2, "report": _REPORT}
+        assert client.get("/documents/doc-1", headers=_A).json()["report_version"] == 2
+        assert client.get("/board", headers=_A).json()["documents"][0]["report_version"] == 2
+        assert calls["n"] == 0
+        fail_sheet = False
+        current = {**question, "report_version": 2}
+        for _ in range(20):
+            assert client.post(path, json=current, headers=_A).status_code == 200
+        assert client.post(path, json=current, headers=_A).status_code == 429
+    assert calls["n"] == 20
+
+
+def test_ownership_lookup_failure_does_not_use_quota(monkeypatch):
+    documents, jobs, blobs = _ready()
+    app, calls = _client(documents, jobs, blobs)
+    body = {"report_version": 1, "question": "What is the ongoing cost?"}
+
+    def unavailable(*_args):
+        raise DependencyFailure("unavailable")
+
+    with TestClient(app) as client:
+        with monkeypatch.context() as patch:
+            patch.setattr(documents, "get", unavailable)
+            assert client.post("/documents/doc-1/chat", json=body, headers=_A).status_code == 503
+        for _ in range(20):
+            assert client.post("/documents/doc-1/chat", json=body, headers=_A).status_code == 200
+    assert calls["n"] == 20
 
 
 def test_blob_outage_is_503_and_does_not_advance_the_cap():
@@ -321,11 +384,11 @@ def test_blob_outage_is_503_and_does_not_advance_the_cap():
     app, calls = _client(documents, jobs, blobs)
     blobs.down = True
     with TestClient(app) as client:
-        down = client.post("/documents/doc-1/chat", json={"question": "What is the ongoing cost?"}, headers=_A)
+        down = client.post("/documents/doc-1/chat", json={"report_version": 1, "question": "What is the ongoing cost?"}, headers=_A)
         blobs.down = False
         for _ in range(20):
-            assert client.post("/documents/doc-1/chat", json={"question": "What is the ongoing cost?"}, headers=_A).status_code == 200
-        limited = client.post("/documents/doc-1/chat", json={"question": "What is the ongoing cost?"}, headers=_A)
+            assert client.post("/documents/doc-1/chat", json={"report_version": 1, "question": "What is the ongoing cost?"}, headers=_A).status_code == 200
+        limited = client.post("/documents/doc-1/chat", json={"report_version": 1, "question": "What is the ongoing cost?"}, headers=_A)
     assert down.status_code == 503
     assert limited.status_code == 429
     assert calls["n"] == 20
@@ -347,9 +410,33 @@ def test_sibling_blob_outage_is_503_and_does_not_advance_the_cap():
 
     blobs.get = get
     with TestClient(app) as client:
-        down = client.post("/documents/doc-1/chat", json={"question": "What is the ongoing cost?"}, headers=_A)
+        down = client.post("/documents/doc-1/chat", json={"report_version": 1, "question": "What is the ongoing cost?"}, headers=_A)
         blobs.get = original
-        ok = client.post("/documents/doc-1/chat", json={"question": "What is the ongoing cost?"}, headers=_A)
+        ok = client.post("/documents/doc-1/chat", json={"report_version": 1, "question": "What is the ongoing cost?"}, headers=_A)
     assert down.status_code == 503
     assert ok.status_code == 200
     assert calls["n"] == 1
+
+
+def test_sheet_read_failure_is_503_and_does_not_advance_the_cap():
+    documents, jobs, blobs = _ready()
+    down = {"on": True}
+
+    def read_sheet():
+        if down["on"]:
+            raise DependencyFailure("sheet")
+        return {"funds": []}
+
+    app, calls = _client(documents, jobs, blobs, read_sheet=read_sheet)
+    with TestClient(app) as client:
+        failed = client.post("/documents/doc-1/chat", json={"report_version": 1, "question": "What is the ongoing cost?"}, headers=_A)
+        down["on"] = False
+        stated = client.post("/documents/doc-1/chat", json={"report_version": 1, "question": "What is the ongoing cost?"}, headers=_A)
+        for _ in range(19):
+            assert client.post("/documents/doc-1/chat", json={"report_version": 1, "question": "What is the ongoing cost?"}, headers=_A).status_code == 200
+        limited = client.post("/documents/doc-1/chat", json={"report_version": 1, "question": "What is the ongoing cost?"}, headers=_A)
+    assert failed.status_code == 503
+    assert stated.status_code == 200
+    assert stated.json()["source"] == "report"
+    assert limited.status_code == 429
+    assert calls["n"] == 20

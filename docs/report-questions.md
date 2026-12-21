@@ -42,23 +42,23 @@ flowchart TD
 
 Steps:
 
-1. Check sign-in, ownership, stored report, and body shape first. Read this report and the other owned reports. Count the call toward the chat cap only after those checks and reads pass. Then call the model.
+1. Check sign-in, ownership, stored report, and body shape first. Read this report, the other owned reports, and the public shelf. Chat does not load `sheet.json` into `AskDeps`. A sheet read failure is HTTP 503. Count the call toward the chat cap only after those checks and reads pass. Then call the model.
 2. The page sends the new question, the open document id, and the recent thread. Keep at most the last 6 question-and-answer pairs.
-3. If the thread is empty, skip rewrite. If not, one model call writes a standalone question. After rewrite, advice, search, grade, and answer use that standalone question. Field mapping uses the latest question when that question names exactly one field. If the latest question names no field, mapping uses the rewritten question.
+3. If the thread is empty or the latest question is sure advice, skip rewrite. Otherwise one model call writes a standalone question. Check advice and known subjects in both forms. Keep the original question for PDF fallback when the rewrite could lose a qualifier or comparison.
 4. Empty or too-long questions fail before any model call, same limits as `POST /ask`.
-5. Sure advice is refused with the same Python phrases and high-confidence rule as today. Advice wins over out of context. Low-confidence advice continues, and a later step may still refuse. A stated-field hit does not call the router.
+5. Sure advice is refused with the same Python phrases as public `/ask`, except `"suitable for me"`. That phrase searches this PDF and then returns `advice_refused`. Advice wins over out of context for the sure phrases. Low-confidence advice continues, and a later step may still refuse. A stated-field hit does not call the router, unless the rewritten question contains `"suitable for me"`.
 6. Python returns `out_of_context` when the question names another ISIN, another owned document, or another fund already known from this person’s uploads or the public shelf. If the report ISIN cell is empty, an ISIN in the document name is this document. Do not search another document. An unknown fund name, the weather, or a coding question falls through to this PDF and becomes `not_in_corpus` if the fact is missing.
-7. If Python maps the question to exactly one report field and that cell is `stated`, Python writes the answer from the stored quote and number. No router. No search.
+7. If Python recognizes a direct lookup of exactly one stated field about the open report, it writes the answer from the stored quote and number.
 8. Otherwise run the existing document-scoped ask path: route, search only this document, grade, answer, quote check.
 9. Return the same kind of answer object the page already knows: prose, citations, reason, trace, plus `source` set to `report` or `document` when there is an answer. The trace still does not store the question.
 
-Field mapping is a fixed Python phrase list, Finnish and English, using the report field keys, the English UI labels, and the Finnish names for those same fields. Map the latest question first. If that names exactly one field, use that field, even when rewrite added another field or a figure. If the latest question names no field, map the rewritten question. Nested scenario cells count when the question names the horizon and the scenario, such as “1 year stress return”. “Cost” with no field name, two fields in one question, or any unclear map falls through to PDF search.
+Direct lookups use the English and Finnish field aliases, including the report field keys and UI labels. A direct lookup in the latest question takes precedence when rewrite adds another field or figure. A short contextual follow-up can use the rewritten lookup. Nested scenario lookups must name one supported horizon and one metric, plus a scenario where needed. Comparisons, unknown subjects, multiple fields, and unclear lookups fall through to the document PDF.
 
 New HTTP route, so the public `/ask` envelope stays unchanged:
 
 - `POST /documents/{id}/chat`
 - Signed-in owner only. Another user’s document is 404. A shelf or predefined document id is 404.
-- Body: `question`, optional `history` list of `{question, answer}`. Both history values are strings. After a refusal or abstain, `answer` is the sentence the page showed.
+- The body requires `question` and the positive integer `report_version` from the board or document response. Optional `history` holds completed `{question, answer}` pairs. A refusal or abstention contributes the sentence shown on screen. Client and HTTP errors appear separately. The browser sends at most 2,000 characters per history answer and displays the full text.
 - Counts toward a separate in-process cap of 20 accepted chat calls per 10 minutes. The public `/ask` cap stays its own 20. Chat cannot use up the public board's questions. Failed checks do not count.
 
 Keep the unused helpers in [frontend/src/useDocuments.js](frontend/src/useDocuments.js) from becoming a second ask path. The modal calls the new route.
@@ -86,9 +86,9 @@ Handle these in code and tests.
 - Chat only when a stored report exists. Analysis fields alone are not enough. The modal can show fields before a report file exists. In that state, show the analysis and say questions open when the report is ready. Hide the chat box.
 - No stored report: 404. A document that is still processing and has never finished a report cannot chat. A failed report stage with indexed chunks still cannot chat.
 - A report row whose blob is missing or unreadable is treated as no stored report: 404.
-- Re-analyse: if a stored report is still there, chat uses that latest stored report, even while the new analysis is running. If the report is gone, chat returns 404. When a newer report arrives while the modal is open, clear the thread, say the report was updated, and leave Send usable.
-- A missing sibling report does not fail chat on this document. A blob-store outage while reading a report is HTTP 503.
-- Delete while the modal is open: the next chat call is 404, and the page closes the modal.
+- Re-analyse: chat can use the existing report while a new analysis runs. A stale version returns HTTP 409 with `error: "report_updated"`, the current `report_version`, and the current `report` before using the model or counting against the cap. A newer report from polling or HTTP 409 clears the thread and draft, drops pending answers, and leaves Send usable. A missing report returns 404.
+- Skip a missing or unreadable sibling report. A dependency outage during sign-in, ownership lookup, or report and shelf reads is HTTP 503.
+- Delete while the modal is open: the next chat call is 404, the report modal closes, and document details stay open.
 - Sign-out, an expired token, or HTTP 401: close the modal and show “Sign in again to ask about this report.”
 
 **Question and history**
@@ -149,7 +149,7 @@ The page shows a plain sentence, not a raw code.
 - `ungrounded`: the model claimed an answer whose quote failed the check. Drop the draft.
 - HTTP 400: empty or too long question, a bad history shape, or empty or too-long rewrite output.
 - HTTP 401: not signed in. The page closes the modal and shows “Sign in again to ask about this report.”
-- HTTP 404: not this user’s document, a shelf document, or no stored report yet.
+- HTTP 404: not this user’s document, a shelf document, or no stored report yet. The page closes the report modal and leaves document details open.
 - HTTP 429: ask cap. The modal shows a plain sentence.
 - HTTP 503: search, model, or blob store down. The modal shows a plain sentence.
 
@@ -216,7 +216,15 @@ Fit the current report modal: white panel, Manrope / DM Sans, quiet buttons, `#2
 
 ## Fixes
 
-These repairs are on this branch, uncommitted. Live eval, scaling, stored threads, public-shelf short names, and the hostile PDF / two-dates golden items stay follow-ups.
+These repairs are on this branch, uncommitted.
+
+- Chat does not load `sheet.json` into `AskDeps`. The shelf read stays in `http/chat.py` `_known`. A sheet read failure is HTTP 503 and does not count toward the chat cap.
+- Rewrite failures keep the rewrite child on `error.trace` when the rewrite call was recorded. A later PDF-path failure after a rewrite prepends that child and adds its tokens and cost.
+- `"suitable for me"` searches this PDF and then returns `advice_refused`. It is not a report-chat sure-advice phrase. If the rewritten question contains that phrase, a stated cell is skipped. If it also names another known fund or owned document, the result stays `out_of_context` and there is no search.
+- A network error clears the question box. HTTP 404 closes the report modal and leaves document details open.
+- Sibling rows in `_known` no longer carry an unused ISIN. Tests and eval use a product-sentence quote instead of `"Shelf Fund"`.
+
+Live eval, scaling, stored threads, public-shelf short names, and the hostile PDF / two-dates golden items stay follow-ups.
 
 ## Docs
 
