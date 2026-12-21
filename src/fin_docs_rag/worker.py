@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
 
+from fin_docs_rag.job_history import CAUSES, History, ObservedModel, check_message, record
 from fin_docs_rag.domain.chunking import chunk_document
 from fin_docs_rag.domain.isin import isins_in
 from fin_docs_rag.domain.jobs import (
@@ -76,6 +77,7 @@ class WorkerDeps:
     write_trace: Callable[[dict], None]
     search: Searcher
     chat: Chat
+    history: History | None = None
 
 
 def enqueue_upload(
@@ -138,9 +140,11 @@ def _after_send(
     stage: str = "queued",
 ) -> Document:
     write_trace({"trace_id": trace_id, "job_id": job.id, "name": "enqueue"})
+    record(jobs, job.id, now, "queued", "submitted")
     try:
         queue.send(job.id)
     except Exception:
+        record(jobs, job.id, now, "queued", "failed", "enqueue")
         _logger(job).exception("enqueue send failed")
         return document
     if jobs.queue_if_unclaimed(job.id, now) is None:
@@ -181,6 +185,7 @@ def _release_deleted(job: Job, deps: WorkerDeps) -> bool:
     _delete_report_blob(deps, job.document_id)
     if job.status not in ("completed", "stopped"):
         deps.jobs.add(stop_job(job, deps.clock()))
+        record(deps.jobs, job.id, deps.clock(), row.stage if row else "", "stopped", "deleted")
     return True
 
 
@@ -217,6 +222,10 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
         return
     if _restart_analysis(deps, claimed):
         deps.jobs.drop_stages(claimed.document_id, _ANALYSIS_STAGES)
+    history = History(deps, job_id)
+    deps = replace(deps, history=history, chat=ObservedModel(deps.chat, history),
+                   embedder=ObservedModel(deps.embedder, history))
+    history.event("redelivery" if redelivered else "claimed")
     log = _logger(claimed)
     deps.write_trace({"trace_id": claimed.trace_id, "job_id": claimed.id, "name": "worker"})
     document_id = claimed.document_id
@@ -250,6 +259,7 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
 
     def stop() -> None:
         deps.jobs.add(stop_job(current(), deps.clock()))
+        history.event("stopped", "deleted")
         log.info("stopped")
 
     def kept(name: str) -> float | None:
@@ -264,6 +274,12 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
             if row.status != "deleted":
                 deps.documents.add(replace(row, status="failed", stage=name, updated=now))
         deps.jobs.add(fail_job(current(), code, message, now))
+        cause = history.cause or (kind if kind in CAUSES else code)
+        if code == "rejected":
+            cause = "validation" if name in _ANALYSIS_STAGES else "rejected"
+            if message == "The PDF has no text layer, so it could not be read.":
+                cause = "no_text"
+        history.event("failed", cause, check=check_message(message), model_attempts=history.model_attempts)
         _failure_line(claimed, kind)
         log.info("failed %s", name)
 
@@ -309,14 +325,19 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
             _clear_stage(deps, document_id, name)
             stop()
             return False
+        history.start(name, 1)
         if stage_finished(deps.jobs.stages(document_id), name):
+            history.event("skipped")
             log.info("skip %s", name)
             return True
         for attempt in range(_ATTEMPTS):
+            history.start(name, attempt + 1)
+            history.event("started")
             automatic["on"] = redelivered or attempt > 0
             try:
                 deps.queue.renew(job_id)
             except Exception:
+                history.event("lock_lost", "lock")
                 log.exception("renew failed")
                 hold(name, status)
                 raise LockLost()
@@ -342,10 +363,13 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
                     stop()
                     return False
                 except LockLost:
+                    history.event("lock_lost", "lock")
                     hold(name, status)
                     raise
                 except DependencyFailure as error:
                     kind = _failure_kind(name, error)
+                    if not history.cause:
+                        history.cause = str(error) if str(error) in CAUSES else "unavailable"
                     if kind not in _TRANSIENT or attempt + 1 == _ATTEMPTS:
                         message = "unavailable"
                         if kind == "schema":
@@ -353,6 +377,7 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
                         fail(name, "unavailable", message, kind)
                         return False
                     hold(name, status)
+                    history.event("stage_retry", history.cause)
                     deps.sleep(_BACKOFF_S * 2**attempt)
                     continue
                 except NoTextLayer:
@@ -366,9 +391,11 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
                     fail(name, "unexpected", "unexpected", name)
                     return False
                 finish(name)
+                history.event("finished")
                 log.info("%s", name)
                 return True
             finally:
+                history.flush()
                 done.set()
                 renewer.join()
         return False
@@ -421,6 +448,7 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
         deps.jobs.add(complete_job(current(), now))
         if row is not None and row.status != "deleted":
             deps.documents.add(replace(row, status="completed", stage="report", updated=now))
+        history.event("completed")
         log.info("completed")
     finally:
         publish()
@@ -479,6 +507,7 @@ def _dead_letter(job: Job, deps: WorkerDeps) -> None:
         if row.status != "deleted":
             deps.documents.add(replace(row, status="failed", stage=row.stage, updated=now))
     deps.jobs.add(fail_job(job, "dead_letter", "dead-lettered", now))
+    record(deps.jobs, job.id, now, kind, "failed", "dead_letter")
     _failure_line(job, kind, "dead_letter")
     _logger(job).info("dead-lettered")
 

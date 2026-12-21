@@ -98,8 +98,8 @@ class EvalLog:
     def asks(self, limit):
         return [{"id": 1, "time": WHEN, "trace": trace} for trace in self.rows[:limit]]
 
-    def runs(self, limit):
-        return self.stored[:limit]
+    def runs(self, limit, offset=0):
+        return self.stored[offset:offset+limit]
 
     def run(self, run_id):
         for row in self.stored:
@@ -532,3 +532,59 @@ def test_a_role_row_names_the_model_and_prices_the_split():
     assert abs(embed["cost_usd"] - embedded) < 1e-12
     assert intake["cost_usd"] is None
     assert abs(body["cost_usd"] - (chat + embedded)) < 1e-12
+
+
+def test_activity_pages_require_admin_and_preserve_the_selected_failure():
+    from dataclasses import asdict, replace
+
+    jobs = Jobs()
+    requests = []
+
+    def activity(failures, q, status, stage, offset, limit):
+        requests.append((failures, q, status, stage, offset, limit))
+        current = replace(jobs.job, status="completed", error_code="", error_message="")
+        return [dict(asdict(current), event_id=i, cause="schema", stage="analysis", model_attempts="2",
+                     occurred=WHEN, name="kid.pdf", actor="basic") for i in range(1, 27)]
+
+    jobs.activity = activity
+    client, log = _client(jobs=jobs)
+    log.stored = [dict(id=i, time=WHEN, suite="upload", ok=True, report={}) for i in range(26)]
+    with client:
+        for path in ("/eval/jobs", "/eval/failures", "/eval/runs"):
+            assert client.get(path).status_code == 401
+            assert client.get(path, headers=BASIC).status_code == 403
+            assert client.get(path + "?page=0", headers=ADMIN).status_code == 422
+        result = client.get("/eval/failures?q=kid&status=completed&stage=analysis&page=2", headers=ADMIN).json()
+        assert requests == [(True, "kid", "completed", "analysis", 25, 26)]
+        assert result["more"] and len(result["rows"]) == 25
+        row = result["rows"][0]
+        assert row["event_id"] == 1 and row["status"] == "completed"
+        assert "2 attempts" in row["reason"]
+        assert client.get("/eval/runs?page=2", headers=ADMIN).json()["rows"][0]["id"] == 25
+        assert client.get("/eval/jobs", headers=ADMIN).json()["rows"][0]["reason"] == ""
+
+
+def test_a_historical_job_never_inherits_a_newer_documents_stage():
+    from dataclasses import replace
+    from datetime import timedelta
+
+    docs = Documents()
+    docs.rows["doc-1"] = replace(docs.rows["doc-1"], updated=WHEN + timedelta(minutes=5), stage="report")
+    client, _ = _client(documents=docs)
+    with client:
+        result = client.get("/eval/jobs/job-1", headers=ADMIN).json()
+        assert not result["events"] and not result["stages"]
+        assert not result["job"]["stage"]
+
+
+def test_role_metrics_keep_ask_and_job_usage_separate():
+    jobs = Jobs()
+    jobs.metrics = lambda: {"roles": [dict(role="analysis", inputs=1000000, outputs=0,
+                                         completed_in=1000000, completed_out=0)], "causes": []}
+    client, log = _client(jobs=jobs)
+    log.rows = [{"children": [{"name": "embed", "input_tokens": 1000000}, {"name": "rewrite"}]}]
+    with client:
+        metrics = client.get("/eval/overview", headers=ADMIN).json()["metrics"]
+        assert abs(metrics["roles"][0]["cost"] - 0.4) < 1e-10
+        assert abs(metrics["ask_roles"][0]["cost"] - 0.02) < 1e-10
+        assert metrics["ask_roles"][1]["missing"] == 1

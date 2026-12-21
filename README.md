@@ -392,7 +392,11 @@ npm run build --prefix frontend
 uv run uvicorn fin_docs_rag.http.serve:app --host localhost --port 8000
 ```
 
-Open `http://localhost:8000`. Questions from the page send `caller: demo`. The public board needs no account.
+Open `http://localhost:8000`. FastAPI serves the built files in `frontend/dist`. After a UI change, repeat `npm run build --prefix frontend`. After a Python change, restart uvicorn. The command above runs without automatic reload.
+
+Admins can open **Evaluation** in the top bar or **View failure** on a failed processing card. If Evaluation says only recent records are available, check that `http://localhost:8000/openapi.json` lists `/eval/failures`. If it is missing, restart uvicorn from the updated checkout and refresh the page. Detailed processing history also requires the updated worker. Restarting the website alone cannot reconstruct past attempts.
+
+Questions from the page send `caller: demo`. The public board needs no account.
 
 Sign in locally starts only when `ENTRA_CLIENT_ID` and `ENTRA_AUTHORITY` are in the environment, and the Entra app allows `http://localhost:8000/` as a redirect. Without those, the public board still opens and Sign in does nothing. The live demo runs this sign-in. There is one hosted site.
 

@@ -8,6 +8,7 @@ from openai import APIConnectionError, APIStatusError, APITimeoutError, AzureOpe
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from fin_docs_rag.domain.models import REPORT_FIELDS
+from fin_docs_rag.job_history import model_failure
 from fin_docs_rag.ports import DependencyFailure, ModelCall, PromptSource
 
 _RATE_STATUSES = frozenset({429, 503})
@@ -298,6 +299,7 @@ class OpenAIChat:
         model = _MODELS[prompt_id]
         prompt = self._prompts.load(prompt_id)
         started = time.perf_counter()
+        self.last_call = None
         self._local.records = []
         response = None
         schema_attempts = 0
@@ -322,12 +324,15 @@ class OpenAIChat:
                 content = response.choices[0].message.content or ""
                 parsed = model.model_validate(json.loads(content))
             except (APITimeoutError, APIConnectionError) as error:
-                self._save(prompt_id, started, attempt_started, attempt, None)
                 kind = "timeout" if isinstance(error, APITimeoutError) else "unavailable"
+                self._save(prompt_id, started, attempt_started, attempt, None)
+                model_failure(kind, attempt, False)
                 raise DependencyFailure(kind) from error
             except APIStatusError as error:
-                self._save(prompt_id, started, attempt_started, attempt, None)
                 status = getattr(error, "status_code", None)
+                cause = "rate_limit" if status == 429 else "unavailable" if status == 503 else "http"
+                self._save(prompt_id, started, attempt_started, attempt, None)
+                model_failure(cause, attempt, status in _RATE_STATUSES and rate_attempts + 1 < _RATE_TRIES)
                 if status in _RATE_STATUSES and rate_attempts + 1 < _RATE_TRIES:
                     rate_attempts += 1
                     time.sleep(min(_retry_seconds(error, delay), 60))
@@ -338,6 +343,7 @@ class OpenAIChat:
                 raise DependencyFailure("http") from error
             except (json.JSONDecodeError, ValidationError) as error:
                 self._save(prompt_id, started, attempt_started, attempt, response)
+                model_failure("schema", attempt, schema_attempts == 0)
                 schema_attempts += 1
                 if schema_attempts >= 2:
                     raise DependencyFailure("schema") from error

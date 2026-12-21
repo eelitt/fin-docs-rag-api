@@ -8,6 +8,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from fin_docs_rag.ports import DependencyFailure
+from fin_docs_rag.adapters import job_queries
 
 from fin_docs_rag.domain.records import (
     Analysis,
@@ -52,6 +53,9 @@ class Database:
             except (OperationalError, InterfaceError) as error:
                 self._reconnect()
                 raise DependencyFailure("unavailable") from error
+            except psycopg.Error:
+                self.conn.rollback()
+                raise
             return result
 
     def _reconnect(self) -> None:
@@ -176,6 +180,25 @@ class PostgresDocuments:
 class PostgresJobs:
     def __init__(self, db: Database) -> None:
         self._db = db
+
+    def record_event(self, job_id, execution, time, stage, kind, cause, details):
+        self._db.run(
+            '''INSERT INTO job_events (job_id, execution, time, stage, kind, cause, details)
+               VALUES (%s, %s, %s, %s, %s, %s, %s)''',
+            (job_id, execution, time, stage, kind, cause, Jsonb(details)),
+        )
+
+    def history(self, job_id):
+        return self._db.many(
+            '''SELECT id, execution, time, stage, kind, cause, details
+               FROM job_events WHERE job_id = %s ORDER BY id''', (job_id,)
+        )
+
+    def activity(self, failures, q, status, stage, offset, limit):
+        return job_queries.activity(self._db, failures, q, status, stage, offset, limit)
+
+    def metrics(self):
+        return job_queries.metrics(self._db)
 
     def add(self, job: Job) -> None:
         self._db.run(
@@ -573,10 +596,10 @@ class PostgresEval:
             (suite, now, bool(report.get("ok")), Jsonb(report)),
         )
 
-    def runs(self, limit: int) -> list[dict]:
+    def runs(self, limit: int, offset: int = 0) -> list[dict]:
         rows = self._db.many(
-            "SELECT id, suite, time, ok, report FROM eval_runs ORDER BY id DESC LIMIT %s",
-            (limit,),
+            "SELECT id, suite, time, ok, report FROM eval_runs ORDER BY id DESC LIMIT %s OFFSET %s",
+            (limit, offset,),
         )
         return [_run_row(row) for row in rows]
 

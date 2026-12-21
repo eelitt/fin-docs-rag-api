@@ -52,6 +52,20 @@ CREATE TABLE IF NOT EXISTS events (
     time timestamptz NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS job_events (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    job_id text NOT NULL,
+    execution text NOT NULL,
+    time timestamptz NOT NULL,
+    stage text NOT NULL,
+    kind text NOT NULL,
+    cause text NOT NULL,
+    details jsonb NOT NULL
+);
+CREATE INDEX IF NOT EXISTS job_events_job ON job_events (job_id, id DESC);
+CREATE INDEX IF NOT EXISTS job_events_failure ON job_events (time DESC, id DESC) WHERE kind = 'failed';
+CREATE INDEX IF NOT EXISTS jobs_updated ON jobs (updated DESC, id);
+
 CREATE TABLE IF NOT EXISTS analyses (
     document_id text NOT NULL,
     version integer NOT NULL,
@@ -88,6 +102,7 @@ CREATE TABLE IF NOT EXISTS role_calls (
     time timestamptz
 );
 
+CREATE INDEX IF NOT EXISTS role_calls_job ON role_calls (job_id);
 ALTER TABLE role_calls ADD COLUMN IF NOT EXISTS latency_ms integer NOT NULL DEFAULT 0;
 ALTER TABLE role_calls ADD COLUMN IF NOT EXISTS pass_number integer;
 ALTER TABLE role_calls ADD COLUMN IF NOT EXISTS deployment text NOT NULL DEFAULT '';

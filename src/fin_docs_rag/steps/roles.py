@@ -58,14 +58,25 @@ def run_analysis(document: Document, deps, job_id: str, children: list[dict], on
 
     while passes < 1 + EXTRA_SEARCHES:
         query = _QUERY if stored is None else _gap_query(stored)
+        history = getattr(deps, "history", None)
+        if history:
+            history.number = passes + 1
         fresh, call = _research(document, deps, query)
         _halt(stop)
         embed_call = deps.embedder.last_call
+        if history and fresh:
+            history.event("evidence", count=len(fresh))
         if not fresh and stored is None:
+            if history:
+                history.event("no_evidence", "empty_search")
             empty += 1
             if embed_call is not None:
                 _wrote(deps, job_id, children, "embed", embed_call.prompt_id, embed_call, [], empty)
+            if history:
+                history.flush()
             if empty == _EMPTY_TRIES:
+                if history:
+                    history.cause = "empty_search"
                 raise DependencyFailure("search")
             deps.sleep(1)
             continue
@@ -89,7 +100,11 @@ def run_analysis(document: Document, deps, job_id: str, children: list[dict], on
         data, call = once(chunks, rejected)
         _halt(stop)
         noted(deps, job_id, children, "analysis", call.prompt_id, call, _claim_ids(data), passes)
+        if history:
+            history.role = "validation"
         stored, rejected = checked_report(data, chunks)
+        if history:
+            history.event("validated", dropped=len(rejected))
         dropped = dropped + rejected
         deps.jobs.save_scorer(job_id, {"analysis": data, "dropped": dropped})
         deps.jobs.save_analysis(Analysis(document.id, version, "checked", stored, deps.clock(), job_id))
@@ -104,6 +119,8 @@ def run_analysis(document: Document, deps, job_id: str, children: list[dict], on
         if call is None:
             raise DependencyFailure("check")
         noted(deps, job_id, children, "check", call.prompt_id, call, evidence, passes)
+        if history and data.get("search"):
+            history.event("more_evidence")
         if not data.get("search"):
             break
     return passes
@@ -153,6 +170,8 @@ def _union(prior, fresh):
 def _research(document: Document, deps, query: str | None = None):
     query = _QUERY if query is None else query
     vector = deps.embedder.embed(query)
+    if getattr(deps, "history", None):
+        deps.history.role = "search"
     try:
         chunks = deps.search.hybrid(
             query,
@@ -283,6 +302,8 @@ def _wrote(deps, job_id, children, role, prompt_id, call, evidence, pass_number)
             0 if call is None else call.output_tokens,
         ),
     )
+    if getattr(deps, "history", None):
+        deps.history.pending.pop(role, None)
     child = {
         "role": role,
         "prompt_id": prompt_id,

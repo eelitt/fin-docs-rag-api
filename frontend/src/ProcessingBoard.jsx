@@ -447,6 +447,9 @@ function DocumentCard({ document, shownColumn, accent, onOpen, onToggleMenu, onA
             </div>
           </div>
         </button>
+        {document.failed_job_id && document.status === "failed" && (
+          <a className="failure-link" href={`#eval/jobs/${encodeURIComponent(document.failed_job_id)}`}>View failure</a>
+        )}
         <button
           type="button"
           className="more-button"

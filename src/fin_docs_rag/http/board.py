@@ -8,7 +8,8 @@ from fastapi.responses import JSONResponse
 
 from fin_docs_rag.domain.board import document_view, stale_running, system_retrying
 from fin_docs_rag.domain.jobs import fail_job
-from fin_docs_rag.domain.records import Document, Stage, User, mark_deleted
+from fin_docs_rag.domain.records import Document, Stage, User, mark_deleted, role_of
+from fin_docs_rag.job_history import preserve_failure, record as job_event
 from fin_docs_rag.http.sign_in import unauthorized
 from fin_docs_rag.http.stored_report import stored_report
 from fin_docs_rag.ports import BlobStore, DocumentStore, JobQueue, JobStore
@@ -35,14 +36,14 @@ def register_board(
             return unauthorized()
         rows = [] if documents is None else documents.owned(user.subject)
         visible = [row for row in rows if row.status != "deleted"]
-        return {"documents": [_view(row) for row in visible]}
+        return {"documents": [_view(row, role_of(user.subject) == "admin") for row in visible]}
 
     @app.get("/documents/{document_id}")
     def read_document(document_id: str, request: Request):
         user = signed_in(request)
         found = _visible_document(documents, document_id, user)
         if found is not None:
-            return _view(found)
+            return _view(found, user is not None and role_of(user.subject) == "admin")
         if user is None:
             return unauthorized()
         return JSONResponse(status_code=404, content={"error": "not_found"})
@@ -64,13 +65,16 @@ def register_board(
             return JSONResponse(status_code=409, content={"error": "not_failed"})
         job = max(failed, key=lambda item: item.updated)
         now = clock()
+        preserve_failure(jobs, job, found.stage)
+        job_event(jobs, job.id, now, found.stage, "manual_retry")
         try:
             queue.send(job.id)
         except Exception:
-            return _view(found)
+            job_event(jobs, job.id, now, found.stage, "retry_send_failed", "enqueue")
+            return _view(found, user is not None and role_of(user.subject) == "admin")
         if jobs.queue_if_unclaimed(job.id, now) is None:
             current = documents.load(found.id)
-            return _view(current or found)
+            return _view(current or found, role_of(user.subject) == "admin")
         updated = replace(found, status="queued", updated=now)
         documents.add(updated)
         return _view(updated)
@@ -118,12 +122,17 @@ def register_board(
         (remove_report or _skip)(found.id)
         return {"id": found.id, "status": "deleted"}
 
-    def _view(document: Document) -> dict:
+    def _view(document: Document, admin: bool = False) -> dict:
         document = _fail_stale(document)
         job_rows = [] if jobs is None else jobs.for_document(document.id)
         stage_rows = [] if jobs is None else jobs.stages(document.id)
         current = stored_report(jobs, uploads, document.id)
-        return document_view(document, job_rows, stage_rows, _fields(document.id), current)
+        body = document_view(document, job_rows, stage_rows, _fields(document.id), current)
+        if admin and document.status == "failed":
+            failed = [job for job in job_rows if job.status == "failed"]
+            if failed:
+                body["failed_job_id"] = max(failed, key=lambda job: job.updated).id
+        return body
 
     def _fail_stale(document: Document) -> Document:
         if jobs is None or documents is None:
@@ -143,6 +152,7 @@ def register_board(
         jobs.save_stage(Stage(document.id, document.stage, "failed", progress, now, now))
         updated = replace(document, status="failed", updated=now)
         documents.add(updated)
+        job_event(jobs, latest.id, now, document.stage, "failed", "stale")
         _failure_line(failed, "stale")
         return updated
 

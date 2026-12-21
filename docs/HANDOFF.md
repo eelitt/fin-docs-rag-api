@@ -1,6 +1,6 @@
 # Handoff
 
-Updated: 2026-12-20
+Updated: 2026-12-21
 
 `docs/02-product.md`, `docs/03-architecture.md`, `docs/06-ai-architecture.md`, and `docs/07-code-architecture.md` describe this branch, including report chat. `main` and the live image do not have that chat yet. A push to `main` deploys the website unless the commit message contains `[skip ci]`. That workflow updates `ca-fin-docs-rag-worker`, then `ca-fin-docs-rag`. Update a numbered doc only when a change makes one of its sentences false. Update Now only when the running image or the live behavior changes.
 
@@ -8,13 +8,20 @@ From the repo root in PowerShell, `uv` is at `C:\Users\Eerik\.local\bin` and is 
 
 ## Current job
 
-The agreed report-chat runtime fixes are in the working tree, uncommitted. Do not start live eval, commit, push, or deploy unless asked. Do not create `docs/open-questions.md`. Do not update Now.
+The admin Evaluation redesign and the fix for the blank page are in the working tree, uncommitted. Do not start live eval, commit, push, or deploy unless asked. Do not create `docs/open-questions.md`. Do not update Now.
+
+- Admins can open **View failure** from a failed processing card. Evaluation separates job status from individual failures, including failures followed by recovery. Jobs, failures and golden-set runs have paginated lists. Ask and daily usage have separate tabs.
+- The configured PostgreSQL database has the additive `job_events` migration and indexes. New worker executions record stage and model attempts. The hosted worker has not been updated. Older jobs can have incomplete history, and the original PDF failure was not diagnosed. Removing Postgres will also remove this history.
+- On 21 December, the rebuilt frontend read `metrics.causes` from an old local API response without `metrics`. Uvicorn was restarted on `127.0.0.1:8000` and the page rebuilt. The UI can now show recent records from an older API. Check `/openapi.json` for `/eval/failures` if this happens again.
+- Verification included 321 tests passed, 3 integration tests skipped, a frontend build, and migration and query checks in embedded PostgreSQL. After the compatibility fix, headless Edge exercised both API versions with simulated data. Read-only queries against the configured database verified overview, lists and available job details. No live eval or deployment ran.
+
+## Report chat
 
 The original report-chat plan is `docs/report-questions.md`. The leftover questions from the first plan draft are decided there. The earlier Fixes in that file are in commit `01a610c`. The later Fixes from this pass are written there.
 
 A signed-in person opens a finished report and can ask multi-turn questions about that report. A clear single-field lookup uses the stated report cell. Other questions use the document’s PDF when they need an answer. The thread stays in the browser and clears when the modal closes or the report version changes.
 
-The follow-up review fixes are also in the working tree. Chat checks advice and document references in both the latest message and its rewrite, restricts stored-cell answers to direct lookups, and checks the report version before applying quota. The browser bounds outgoing history and keeps request errors outside the thread. Unreadable target reports return 404, and dependency outages during authentication or ownership checks return 503.
+The follow-up review fixes are in `1944818`. Chat checks advice and document references in both the latest message and its rewrite, restricts stored-cell answers to direct lookups, and checks the report version before applying quota. The browser bounds outgoing history and keeps request errors outside the thread. Unreadable target reports return 404, and dependency outages during authentication or ownership checks return 503.
 
 Verification for the follow-up fixes was 310 tests passed, 3 integration tests skipped, and a frontend build. A local headless browser with fake chat responses verified an identical-content report update, a late answer after an update, a long Unicode answer followed by another question, and a retry after HTTP 503.
 
@@ -28,13 +35,13 @@ Verification for the follow-up fixes was 310 tests passed, 3 integration tests s
 
 ## Progress
 
-Branch `feature/report-questions` is at `01a610c` (`report ai chat.`), tracking `origin/feature/report-questions`. `main` is still `f6fb610`. The live image is unchanged. The runtime fixes from this pass are uncommitted.
+Branch `feature/report-questions` is at `1944818` (`fix gaps.`), tracking `origin/feature/report-questions`. `main` is still `f6fb610`. The live image is unchanged.
 
 Done on this branch, committed in `01a610c`:
 
 - `POST /documents/{id}/chat` for the signed-in owner. Another user, a shelf id, a deleted document, or no readable stored report is 404. A missing sibling report is skipped. A blob-store outage is 503. Chat has its own in-process cap of 20 per 10 minutes, counted only after those reads. Public `/ask` keeps its own cap.
 - Rewrite, Python advice, `out_of_context`, stated-report answer, then the existing document ask path. Field mapping uses the latest question when that question names exactly one field. If the report ISIN cell is empty, an ISIN in the document name is this document.
-- Report modal chat in `frontend/src/DocumentPanel.jsx`. Chat shows only when `document.report` exists. A newer report clears the thread and leaves Send usable. HTTP 401 closes the report modal, keeps document details open, and shows “Sign in again to ask about this report.” HTTP 404 currently also calls `onClose()`, which closes document details.
+- Report modal chat in `frontend/src/DocumentPanel.jsx`. Chat shows only when `document.report` exists. A newer report clears the thread and leaves Send usable. HTTP 401 closes the report modal, keeps document details open, and shows “Sign in again to ask about this report.” At that commit, HTTP 404 also called `onClose()`, which closes document details.
 - Preview cards are gone. An empty signed-in board stays empty. `frontend/src/previewDocuments.js` is deleted.
 - Fake tests and `eval/report_chat/golden.json`. Last full run before the commit: `uv run pytest` → 289 passed, 3 skipped.
 - Numbered docs, README TypeScript badge, and README scaling notes. `docs/rationale.md` and `docs/rationale-fi.md` were edited on disk; both files are gitignored.
@@ -45,9 +52,9 @@ Earlier signed-in browser checks, 2026-12-20, local `http://localhost:8000`, acc
 
 The later signed-in browser pass, 2026-12-20, local `http://localhost:8000`, account `flrepds@gmail.com`, used the finished `FI0008810866.pdf` already on the board. uvicorn had been restarted on `127.0.0.1:8000` with the Python after the earlier Fixes. A stated ongoing-cost question answered from the report. Re-analysis of that document produced a newer stored report while the modal stayed open: the thread cleared, the page said “The report was updated.”, Send became usable again, and a later ongoing-cost question answered from the report. A chat call without a bearer token returned HTTP 401, closed the report modal, kept document details open, and showed “Sign in again to ask about this report.” The board still has `FI0008810866.pdf` and `FI0008804687.pdf`.
 
-A later architecture review found the runtime defects. The owner chose the fix scope and the three product rules in Current job. Those fixes are now in the working tree.
+A later architecture review found the runtime defects. The owner chose the fix scope and the product rules above.
 
-Done in this pass, uncommitted:
+Report-chat fixes committed in `1944818`:
 
 - Chat no longer loads `sheet.json` into `AskDeps`. The shelf read stays in `http/chat.py` `_known`. A sheet read failure is HTTP 503 and does not count toward the chat cap.
 - Rewrite failures keep the rewrite child on `error.trace` when the rewrite call was recorded. A later PDF-path failure after a rewrite prepends that child and adds its tokens and cost.

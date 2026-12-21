@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from fin_docs_rag.domain.jobs import claim_job, mark_queued
 from fin_docs_rag.domain.models import REPORT_FIELDS, Answer, Chunk
-from fin_docs_rag.domain.records import Analysis, Document, Stage, User, document_for_caller
+from fin_docs_rag.domain.records import ADMIN_SUBJECT, Analysis, Document, Stage, User, document_for_caller
 from fin_docs_rag.domain.scope import chunk_index_key
 from fin_docs_rag.http.app import create_app
 from fin_docs_rag.ingest.upload_pdf import upload_error
@@ -79,6 +79,7 @@ class MemoryJobs:
         self.jobs: dict[str, object] = {}
         self.stage_rows: dict[tuple[str, str], object] = {}
         self.role_rows: dict[str, list] = {}
+        self.events = []
         self.analysis_rows: dict[tuple[str, int], object] = {}
         self.report_rows: dict[tuple[str, int], object] = {}
         self.scorer_rows: dict[str, dict] = {}
@@ -129,6 +130,13 @@ class MemoryJobs:
     def drop_stages(self, document_id: str, names: tuple[str, ...]) -> None:
         for name in names:
             self.stage_rows.pop((document_id, name), None)
+
+    def record_event(self, job_id, execution, time, stage, kind, cause, details):
+        self.events.append(dict(job_id=job_id, execution=execution, time=time, stage=stage,
+                                kind=kind, cause=cause, details=details, id=len(self.events)+1))
+
+    def history(self, job_id):
+        return [row for row in self.events if row["job_id"] == job_id]
 
     def save_role(self, job_id: str, call) -> None:
         self.role_rows.setdefault(job_id, []).append(call)
@@ -943,6 +951,11 @@ def test_three_index_failures_then_retry_skips_finished_stages():
     assert "intake" not in saved
     assert "parse" not in saved
     assert "index" in saved
+    events = world.jobs.history(job.id)
+    kinds = [row["kind"] for row in events]
+    assert kinds.count("stage_retry") == 2
+    assert kinds.index("failed") < kinds.index("manual_retry") < kinds.index("completed")
+    assert len({row["execution"] for row in events if row["kind"] == "claimed"}) == 2
     assert world.docs.load(document_id).status == "completed"
     keys = set(world.index.rows)
     assert keys == {chunk_index_key(document_id, item) for item in range(len(keys))}
@@ -1415,3 +1428,104 @@ def test_a_missing_report_blob_is_already_gone():
 
     with pytest.raises(Missing):
         _delete_blob(Down(), "reports/doc/1.json")
+
+
+def test_admin_can_open_the_failed_analysis_from_the_board_and_revisit_after_recovery():
+    world = _world(chat=ScriptChat(schema_fail=True))
+    document_id = _post(world).json()["id"]
+    job_id = world.queue.sent[0]
+    handle(Delivery(job_id), world.deps)
+    admin = {"x-subject": ADMIN_SUBJECT, "x-email": "admin@example.com"}
+    with TestClient(world.app) as client:
+        assert "failed_job_id" not in client.get("/board", headers=_HEADERS).json()["documents"][0]
+        world.docs.add(replace(world.docs.load(document_id), owner=ADMIN_SUBJECT))
+        assert client.get("/board", headers=admin).json()["documents"][0]["failed_job_id"] == job_id
+        detail = client.get(f"/eval/jobs/{job_id}", headers=admin).json()
+        failed = detail["events"][-1]
+        assert failed["cause"] == "schema" and failed["stage"] == "analysis"
+        assert failed["details"]["role"] == "analysis" and failed["details"]["pass_number"] == 1
+        assert "required format" in detail["job"]["reason"]
+        assert sum(c["tokens"] for c in detail["roles"] if c["status"] == "failed") == 5
+        assert "public synthetic" not in json.dumps(detail["events"])
+        world.chat.schema_fail = False
+        assert client.post(f"/documents/{document_id}/retry", headers=admin).status_code == 200
+        handle(Delivery(job_id), world.deps)
+        recovered = client.get(f"/eval/jobs/{job_id}", headers=admin).json()
+        assert failed in recovered["events"]
+        assert recovered["events"][-1]["kind"] == "completed"
+        assert recovered["job"]["reason"] == ""
+
+
+def test_model_retry_is_timed_and_token_totals_include_the_attempt_only_once():
+    from fin_docs_rag.job_history import model_failure
+
+    world = _world()
+    original = world.chat.complete
+
+    def complete(prompt, payload):
+        if prompt == "analysis_v1":
+            model_failure("rate_limit", 1, True)
+        result = original(prompt, payload)
+        if prompt == "analysis_v1":
+            world.chat.last_call = ModelCall(prompt, "fake", "v", 8, 7, 5, 2, ((3, 4, 2), (5, 3, 3)))
+        return result
+
+    world.chat.complete = complete
+    _post(world)
+    job_id = world.queue.sent[0]
+    handle(Delivery(job_id), world.deps)
+    events = [e for e in world.jobs.history(job_id) if e["details"].get("role") == "analysis"]
+    assert [e["kind"] for e in events][:3] == ["model_failed", "model_retry", "model_ok"]
+    assert events[0]["cause"] == "rate_limit"
+    assert [c.tokens for c in world.jobs.roles(job_id) if c.role == "analysis"] == [12]
+
+
+def test_missing_diagnostic_storage_does_not_break_processing():
+    world = _world()
+
+    def unavailable(*args):
+        raise DependencyFailure("unavailable")
+
+    world.jobs.record_event = unavailable
+    _post(world)
+    job_id = world.queue.sent[0]
+    handle(Delivery(job_id), world.deps)
+    assert world.jobs.get(job_id).status == "completed"
+
+
+def test_repeated_empty_research_records_the_actual_cause():
+    world = _world()
+    world.search.hybrid = lambda *args: []
+    _post(world)
+    job_id = world.queue.sent[0]
+    handle(Delivery(job_id), world.deps)
+    assert world.jobs.history(job_id)[-1]["cause"] == "empty_search"
+
+
+def test_board_records_stale_failure_even_without_a_worker_exception():
+    from datetime import timedelta
+
+    world = _world()
+    document_id = _post(world).json()["id"]
+    job_id = world.queue.sent[0]
+    old = WHEN - timedelta(minutes=16)
+    world.jobs.claim(job_id, "worker", old)
+    world.docs.add(replace(world.docs.load(document_id), updated=old, status="analysing", stage="analysis"))
+    with TestClient(world.app) as client:
+        for _ in range(2):
+            assert client.get("/board", headers=_HEADERS).json()["documents"][0]["status"] == "failed"
+    failures = [e for e in world.jobs.history(job_id) if e["kind"] == "failed"]
+    assert len(failures) == 1 and failures[0]["cause"] == "stale"
+
+
+@pytest.mark.parametrize("deleted, expected", [(True, "deleted"), (False, "dead_letter")])
+def test_terminal_queue_events_explain_why_the_worker_stopped(deleted, expected):
+    world = _world()
+    document_id = _post(world).json()["id"]
+    job_id = world.queue.sent[0]
+    if deleted:
+        world.docs.add(replace(world.docs.load(document_id), status="deleted"))
+    handle(Delivery(job_id, dead=True), world.deps)
+    event = world.jobs.history(job_id)[-1]
+    assert event["cause"] == expected
+    assert event["kind"] == ("stopped" if deleted else "failed")

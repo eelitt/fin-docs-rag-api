@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AccountMenu } from "./AccountMenu";
 import { EvalPage } from "./EvalPage";
 import { ProcessingBoard } from "./ProcessingBoard";
@@ -11,6 +11,17 @@ import { usePublicSheet } from "./usePublicSheet";
 export function App() {
   const session = useSession();
   const [view, setView] = useState(null);
+  const [hash, setHash] = useState(location.hash);
+  useEffect(() => {
+    const changed = () => setHash(location.hash);
+    window.addEventListener("hashchange", changed);
+    return () => window.removeEventListener("hashchange", changed);
+  }, []);
+
+  function navigate(next) {
+    setView(next);
+    if (location.hash.startsWith("#eval")) location.hash = "";
+  }
   const sheet = usePublicSheet();
   const board = useDocuments(session.ready ? session.user : null);
 
@@ -18,12 +29,12 @@ export function App() {
     return <div className="shell" />;
   }
 
-  const shown = view ?? (session.user ? "home" : "public");
   const showEval = session.role === "admin";
+  const shown = showEval && /^#eval(\/|$)/.test(hash) ? "eval" : view ?? (session.user ? "home" : "public");
   const showPublic = shown === "public" || !session.user;
 
   function leave() {
-    setView("public");
+    navigate("public");
     session.signOut();
   }
 
@@ -39,7 +50,7 @@ export function App() {
         user={session.user}
         view={shown}
         documentCount={board.documents.length}
-        onView={setView}
+        onView={navigate}
       />
       <div className="workspace">
         <header className="topbar">
@@ -50,7 +61,7 @@ export function App() {
           </div>
           <div className="topbar-actions">
             {showEval && shown !== "eval" ? (
-              <button type="button" className="eval-link" onClick={() => setView("eval")}>
+              <button type="button" className="eval-link" onClick={() => { location.hash = "eval"; }}>
                 Evaluation
               </button>
             ) : null}
@@ -58,7 +69,7 @@ export function App() {
           </div>
         </header>
         {shown === "eval" && showEval ? (
-          <EvalPage user={session.user} />
+          <EvalPage user={session.user} hash={hash} />
         ) : showPublic ? (
           <PublicBoard
             funds={sheet.funds}

@@ -4,6 +4,7 @@ from collections.abc import Callable
 
 from openai import APIConnectionError, APIStatusError, APITimeoutError, AzureOpenAI, RateLimitError
 
+from fin_docs_rag.job_history import model_failure
 from fin_docs_rag.ports import DependencyFailure, ModelCall
 
 _BATCH = 16
@@ -61,10 +62,14 @@ class OpenAIEmbedder:
                 response = self._client.embeddings.create(model=self._deployment, input=texts)
             except (APITimeoutError, APIConnectionError) as error:
                 kind = "timeout" if isinstance(error, APITimeoutError) else "unavailable"
+                model_failure(kind, attempt + 1, False)
                 raise DependencyFailure(kind) from error
             except (RateLimitError, APIStatusError) as error:
                 status = getattr(error, "status_code", None)
-                if status not in (None, 429, 503) or attempt == 7:
+                retry = status in (None, 429, 503) and attempt < 7
+                cause = "rate_limit" if status == 429 else "unavailable" if status in (None, 503) else "http"
+                model_failure(cause, attempt + 1, retry)
+                if not retry:
                     raise
                 time.sleep(min(_retry_seconds(error, delay), 60))
                 delay = min(delay * 2, 60)

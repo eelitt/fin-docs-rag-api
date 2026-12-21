@@ -59,3 +59,25 @@ def test_a_chat_client_error_does_not_wait(monkeypatch):
     with pytest.raises(DependencyFailure, match="http"):
         _chat(create).complete("check_v1", {})
     assert slept == []
+
+
+def test_schema_retry_records_two_attempts_and_one_failed_role_without_model_content():
+    from fin_docs_rag.job_history import History, ObservedModel
+
+    events, calls = [], []
+    jobs = SimpleNamespace(record_event=lambda *args: events.append(args),
+                           save_role=lambda job, row: calls.append(row))
+    history = History(SimpleNamespace(jobs=jobs, clock=lambda: 0), "job")
+    history.start("analysis", 1)
+
+    def create(**kwargs):
+        reply = _reply("private malformed answer")
+        reply.usage = SimpleNamespace(prompt_tokens=5, completion_tokens=2)
+        return reply
+
+    with pytest.raises(DependencyFailure, match="schema"):
+        ObservedModel(_chat(create), history).complete("analysis_v1", {})
+    assert [event[4] for event in events] == ["model_failed", "model_retry", "model_failed"]
+    assert history.cause == "schema" and history.model_attempts == 2
+    assert len(calls) == 1 and calls[0].tokens == 14 and calls[0].status == "failed"
+    assert "private" not in repr(events)

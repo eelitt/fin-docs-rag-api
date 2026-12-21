@@ -2,6 +2,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from fin_docs_rag.domain.records import Job
 from fin_docs_rag.domain.verify import walk_leaves
+from fin_docs_rag.job_history import CAUSES
 from fin_docs_rag.ports import DocumentStore, EvalLog, JobStore, ModelCall, UserStore
 from fin_docs_rag.trace import cost_usd
 
@@ -17,19 +18,67 @@ _FALLBACKS = {
 }
 
 
+def activity(jobs, failures, q="", status="", stage="", offset=0, limit=5):
+    if jobs is None:
+        return []
+    rows = jobs.activity(failures, q, status, stage, offset, limit)
+    for row in rows:
+        job = Job(**{key: row[key] for key in Job.__annotations__})
+        row.pop("owner")
+        row.update(_job_view(job, row["stage"]))
+        if row["event_id"] and (failures or job.status == "failed") and row["cause"]:
+            row["reason"] = _reason(row["cause"], row["reason"], row)
+    return rows
+
+
+def _reason(cause, fallback, details):
+    reason = details.get("check_message") or details.get("check") or CAUSES.get(cause, fallback)
+    attempts = int(details.get("model_attempts") or 0)
+    if cause in {"schema", "rate_limit", "http", "timeout", "unavailable"} and attempts > 1:
+        reason += f" The model request failed after {attempts} attempts."
+    return reason or "The exact cause was not recorded."
+
+
+def _metrics(jobs, kept):
+    metrics = jobs.metrics() if hasattr(jobs, "metrics") else {"roles": [], "causes": []}
+    for row in metrics["roles"]:
+        name = "embed" if row["role"] == "embed" else "chat"
+        row["cost"] = _priced(name, row["inputs"], row["outputs"])
+        row["completed_cost"] = _priced(name, row["completed_in"] or 0, row["completed_out"] or 0)
+    asks = {}
+    for ask in kept:
+        for child in (ask.get("trace") or {}).get("children") or []:
+            role = child.get("name") or child.get("role") or "unknown"
+            bucket = asks.setdefault(role, dict(role=role, calls=0, inputs=0, outputs=0, tokens=0, cost=0, missing=0))
+            inputs, outputs = child.get("input_tokens") or 0, child.get("output_tokens") or 0
+            bucket["calls"] += 1
+            bucket["inputs"] += inputs
+            bucket["outputs"] += outputs
+            bucket["tokens"] += child.get("tokens") or inputs + outputs
+            bucket["missing"] += int(not inputs and not outputs)
+            bucket["cost"] += _priced("embed" if role == "embed" else "chat", inputs, outputs)
+    metrics["ask_roles"] = list(asks.values())
+    return metrics
+
+
 def overview(
     documents: DocumentStore | None,
     jobs: JobStore | None,
     eval_log: EvalLog | None,
     users: UserStore | None = None,
 ) -> dict:
-    failures = [] if jobs is None else [_named(job, documents, users) for job in jobs.failed(20)]
-    recent = [] if jobs is None else [_named(job, documents, users) for job in jobs.recent(40)]
+    if hasattr(jobs, "activity"):
+        failures = activity(jobs, True)
+        recent = activity(jobs, False, limit=25)
+    else:
+        failures = [] if jobs is None else [_named(job, documents, users) for job in jobs.failed(5)]
+        recent = [] if jobs is None else [_named(job, documents, users) for job in jobs.recent(25)]
     _attach_models(failures, recent, jobs)
     asks = [] if eval_log is None else [_ask_view(row, users) for row in eval_log.asks(40)]
     kept = [] if eval_log is None else eval_log.asks(_ASKS_KEPT)
-    runs = [] if eval_log is None else [_run_summary(row) for row in eval_log.runs(40)]
+    runs = [] if eval_log is None else [run_summary(row) for row in eval_log.runs(40)]
     return {
+        "metrics": _metrics(jobs, kept),
         "documents": {} if documents is None else documents.status_counts(),
         "jobs": {} if jobs is None else jobs.status_counts(),
         "tokens": {} if jobs is None else jobs.token_totals(),
@@ -63,14 +112,22 @@ def job_detail(
         ]
     found = None if documents is None else documents.load(job.document_id)
     roles = jobs.roles(job.id)
-    stage = "" if found is None else found.stage
+    events = jobs.history(job.id) if hasattr(jobs, "history") else []
+    snapshot = found is not None and found.updated == job.updated and found.status == job.status
+    stage = events[-1]["stage"] if events else found.stage if snapshot else ""
     calls = sum(1 for call in roles if call.role == "analysis")
+    body = _job_view(job, stage, calls)
+    for event in events:
+        event["reason"] = _reason(event["cause"], "", event["details"]) if event["cause"] else ""
+    if events and events[-1]["kind"] == "failed" and job.status == "failed":
+        body["reason"] = events[-1]["reason"] or body["reason"]
     return {
-        "job": _job_view(job, stage, calls),
+        "job": body,
+        "events": events,
         "name": job.document_id if found is None else found.name,
         "actor": _who("" if found is None else found.owner, users),
         "cost_usd": _job_cost(roles),
-        "stages": [_stage_view(stage_row) for stage_row in jobs.stages(job.document_id)],
+        "stages": [_stage_view(row) for row in jobs.stages(job.document_id)] if snapshot and not events else [],
         "roles": [_role_view(call) for call in roles],
         "scorer": jobs.scorer(job.id),
         "fields": fields,
@@ -78,7 +135,7 @@ def job_detail(
 
 
 def run_view(row: dict) -> dict:
-    body = _run_summary(row)
+    body = run_summary(row)
     body["report"] = row["report"]
     return body
 
@@ -238,7 +295,7 @@ def _utc_day(value) -> date | None:
 
 def _named(job: Job, documents: DocumentStore | None, users: UserStore | None) -> dict:
     found = None if documents is None else documents.load(job.document_id)
-    stage = "" if found is None else found.stage
+    stage = found.stage if found and found.updated == job.updated and found.status == job.status else ""
     body = _job_view(job, stage)
     body["name"] = job.document_id if found is None else found.name
     body["actor"] = _who("" if found is None else found.owner, users)
@@ -252,6 +309,12 @@ def failure_reason(job: Job, stage: str, analysis_calls: int = 0) -> str:
     code = job.error_code or ""
     if message and message not in _CODE_WORDS and message != code:
         return message
+    if code in {"dead_letter", "dead-lettered"}:
+        return _FALLBACKS[code]
+    if not stage and code in _FALLBACKS:
+        return "The job failed. The exact stage and cause were not recorded."
+    if code == "rejected" and stage not in {"analysis","report"}:
+        return f"The {stage} stage rejected the document. The exact check was not saved."
     if code == "rejected" and message in {"", "rejected"} and stage == "analysis" and analysis_calls:
         return (
             f"The analysis stage rejected the model output after analysis call {analysis_calls}. "
@@ -272,6 +335,7 @@ def _job_view(job: Job, stage: str = "", analysis_calls: int = 0) -> dict:
         "document_id": job.document_id,
         "type": job.type,
         "status": job.status,
+        "stage": stage,
         "retry_count": job.retry_count,
         "created": job.created.isoformat(),
         "updated": job.updated.isoformat(),
@@ -342,7 +406,7 @@ def _ask_view(row: dict, users: UserStore | None) -> dict:
     }
 
 
-def _run_summary(row: dict) -> dict:
+def run_summary(row: dict) -> dict:
     report = row["report"]
     body = {
         "id": row["id"],
