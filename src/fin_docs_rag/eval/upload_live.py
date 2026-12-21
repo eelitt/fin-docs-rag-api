@@ -5,11 +5,13 @@ import subprocess
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 
 from fin_docs_rag.domain.jobs import claim_job
 from fin_docs_rag.domain.models import RequestEnvelope
 from fin_docs_rag.domain.records import Document, Job
 from fin_docs_rag.eval.run import open_eval_store, prompt_versions, store_report
+from fin_docs_rag.eval.staging import FixtureIndex, emit_report, fixture_index
 from fin_docs_rag.eval.upload import (
     load_upload_golden,
     score_two_dates,
@@ -142,22 +144,18 @@ def require_clean(status: str, sha: str) -> str:
     return cleaned
 
 
-def fixture_ids(golden: dict) -> list[str]:
-    ids = [case["id"] for case in golden["fixtures"]]
-    ids.extend(copy["id"] for copy in golden["two_dates"]["documents"])
-    return ids
-
-
-def drop_fixtures(index, doc_ids: list[str]) -> None:
-    for doc_id in doc_ids:
-        index.replace_document(doc_id, [])
-
-
-def assemble_report(scored: dict, two_date_misses: list[dict], meta: dict) -> dict:
+def assemble_report(scored: dict, two_date_misses: list[dict], meta: dict, two_date_items: int) -> dict:
+    phases = dict(scored["phases"])
+    assistant = phases["assistant"]
+    phases["assistant"] = {
+        "items": assistant["items"] + two_date_items,
+        "passed": assistant["passed"] + two_date_items - len(two_date_misses),
+        "failures": [*assistant["failures"], *({"id": miss["id"]} for miss in two_date_misses)],
+    }
     return {
         "ok": bool(scored["ok"]) and not two_date_misses,
         "version": scored["version"],
-        "phases": scored["phases"],
+        "phases": phases,
         "answered_when_absent": scored["answered_when_absent"],
         "abstained_when_present": scored["abstained_when_present"],
         "misses": [*scored["misses"], *two_date_misses],
@@ -171,15 +169,16 @@ def assemble_report(scored: dict, two_date_misses: list[dict], meta: dict) -> di
     }
 
 
-def run_case(case: dict, chat, embedder, search, index, now: datetime) -> dict:
+def run_case(case: dict, chat, embedder, search, index, now: datetime, prefix: str = "") -> dict:
     pdf = (upload_dir() / case["file"]).read_bytes()
     docs = _Docs()
     jobs = _Jobs()
     blobs = _Blobs()
     recorded = _Recorded(index)
     traces: list[dict] = []
-    doc_id = case["id"]
-    _store_pdf(docs, blobs, jobs, doc_id, case["file"], pdf, now)
+    doc_id = prefix + case["id"]
+    owner = prefix + _OWNER
+    _store_pdf(docs, blobs, jobs, doc_id, case["file"], pdf, now, owner)
     deps = _deps(docs, jobs, blobs, embedder, recorded, search, chat, traces, now)
     job_id = f"job-{doc_id}"
     run_document(job_id, deps)
@@ -201,7 +200,7 @@ def run_case(case: dict, chat, embedder, search, index, now: datetime) -> dict:
         tokens[call.role] = tokens.get(call.role, 0) + call.tokens
     sheet = {"funds": []}
     answers = [
-        _answer(chat, embedder, search, _OWNER, question["question"], sheet, "document", doc_id)
+        _answer(chat, embedder, search, owner, question["question"], sheet, "document", doc_id)
         for question in case["questions"]
     ]
     other = _answer(chat, embedder, search, _OTHER, _OTHER_QUESTION, sheet, "document", doc_id)
@@ -222,19 +221,23 @@ def run_case(case: dict, chat, embedder, search, index, now: datetime) -> dict:
         "dropped_quotes": [claim.get("quote", "") for claim in (jobs.scorer(job_id) or {}).get("dropped") or []],
         "tokens": tokens,
         "answers": answers,
-        "other_owner_chunks": other["chunk_ids"],
+        "other_owner_chunks": sorted(set(other["retrieved_ids"]) | set(other["chunk_ids"])),
+        "model_versions": sorted({
+            child["model_version"] for child in children if child.get("model_version")
+        } | {version for row in [*answers, other] for version in row["model_versions"]}),
     }
 
 
-def run_two_dates(case: dict, chat, embedder, search, index, now: datetime) -> list[dict]:
+def run_two_dates(case: dict, chat, embedder, search, index, now: datetime, prefix: str = "") -> list[dict]:
     docs = _Docs()
     jobs = _Jobs()
     blobs = _Blobs()
     recorded = _Recorded(index)
+    owner = prefix + _OWNER
     for copy in case["documents"]:
         pdf = (upload_dir() / copy["file"]).read_bytes()
-        doc_id = copy["id"]
-        _store_pdf(docs, blobs, jobs, doc_id, copy["file"], pdf, now)
+        doc_id = prefix + copy["id"]
+        _store_pdf(docs, blobs, jobs, doc_id, copy["file"], pdf, now, owner)
         run_document(
             f"job-{doc_id}",
             _deps(docs, jobs, blobs, embedder, recorded, search, chat, [], now),
@@ -245,10 +248,11 @@ def run_two_dates(case: dict, chat, embedder, search, index, now: datetime) -> l
     sheet = {"funds": []}
     answers = []
     for question in case["questions"]:
-        document_id = question["source"] if question["scope"] == "document" else None
-        answers.append(
-            _answer(chat, embedder, search, _OWNER, question["question"], sheet, question["scope"], document_id)
-        )
+        document_id = prefix + question["source"] if question["scope"] == "document" else None
+        answer = _answer(chat, embedder, search, owner, question["question"], sheet, question["scope"], document_id)
+        for citation in answer["citations"]:
+            citation["source_id"] = citation["source_id"].removeprefix(prefix)
+        answers.append(answer)
     return answers
 
 
@@ -262,31 +266,43 @@ def main() -> None:
     status, sha = _git_state(root)
     git_sha = require_clean(status, sha)
     settings = settings_from_env()
-    _blob, embedder, search = build_ingest(settings)
+    index_name = fixture_index(os.environ.get("UPLOAD_EVAL_INDEX", ""), settings.index_name, "upload")
+    _blob, embedder, search = build_ingest(replace(settings, index_name=index_name))
+    index = FixtureIndex(search)
+    prefix = f"eval-{uuid4().hex}-"
     chat = build_chat(settings)
     golden = load_upload_golden()
     try:
         now = datetime.now(timezone.utc)
-        observed = [run_case(case, chat, embedder, search, search, now) for case in golden["fixtures"]]
+        observed = [run_case(case, chat, embedder, search, index, now, prefix) for case in golden["fixtures"]]
         scored = score_upload(golden, observed)
-        answers = run_two_dates(golden["two_dates"], chat, embedder, search, search, now)
+        answers = run_two_dates(golden["two_dates"], chat, embedder, search, index, now, prefix)
         report = assemble_report(
             scored,
             score_two_dates(golden["two_dates"], answers),
             _meta(root, chat, git_sha),
+            len(answers),
         )
-        log_upload_run(report, os.environ.get("MLFLOW_TRACKING_URI", "file:./mlruns"))
-        store_report("upload", report, open_eval_store(settings), datetime.now(timezone.utc))
-        print(json.dumps(report, indent=2))
-        if not report["ok"]:
-            raise SystemExit(1)
     finally:
-        drop_fixtures(search, fixture_ids(golden))
+        index.cleanup()
+    fixtures = [*golden["fixtures"], *golden["two_dates"]["documents"]]
+    report.update(
+        index_name=index_name,
+        model_versions=sorted({
+            version for row in [*observed, *answers] for version in row["model_versions"]
+        }),
+        pdf_hashes={item["file"]: hashlib.sha256((upload_dir() / item["file"]).read_bytes()).hexdigest() for item in fixtures},
+    )
+    log_upload_run(report, os.environ.get("MLFLOW_TRACKING_URI", "file:./mlruns"))
+    store_report("upload", report, open_eval_store(settings), datetime.now(timezone.utc))
+    emit_report("upload", report)
+    if not report["ok"]:
+        raise SystemExit(1)
 
 
-def _store_pdf(docs, blobs, jobs, doc_id: str, name: str, pdf: bytes, now: datetime) -> None:
+def _store_pdf(docs, blobs, jobs, doc_id: str, name: str, pdf: bytes, now: datetime, owner: str) -> None:
     docs.add(
-        Document(doc_id, _OWNER, name, f"{doc_id}.pdf", "pdf", len(pdf), False, "queued", "queued", now, now)
+        Document(doc_id, owner, name, f"{doc_id}.pdf", "pdf", len(pdf), False, "queued", "queued", now, now)
     )
     blobs.put(f"{doc_id}.pdf", pdf)
     jobs.add(Job(f"job-{doc_id}", doc_id, "index", "queued", 0, now, now, "", "", "", f"trace-{doc_id}"))
@@ -308,17 +324,33 @@ def _deps(docs, jobs, blobs, embedder, index, search, chat, traces: list[dict], 
     )
 
 
+class _AnswerSearch:
+    def __init__(self, search):
+        self.search = search
+        self.retrieved = set()
+
+    def hybrid(self, query, vector, isin_filter, doc_ids=None, scope=None):
+        rows = self.search.hybrid(query, vector, isin_filter, doc_ids, scope)
+        self.retrieved.update(row.id for row in rows)
+        return rows
+
+
 def _answer(chat, embedder, search, owner: str, question: str, sheet: dict, scope: str, document_id) -> dict:
+    observed_search = _AnswerSearch(search)
     result = answer_question(
         RequestEnvelope(_REQUEST, owner, (), question, scope, owner, document_id),
-        AskDeps(chat, embedder, search, sheet),
+        AskDeps(chat, embedder, observed_search, sheet),
     )
     return {
         "reason": result.reason,
         "answer": result.answer,
         "quotes": [citation.quote for citation in result.citations],
-        "sources": [citation.source_id for citation in result.citations],
+        "citations": [citation.to_dict() for citation in result.citations],
         "chunk_ids": list(result.chunk_ids),
+        "retrieved_ids": sorted(observed_search.retrieved),
+        "model_versions": sorted({
+            child["model_version"] for child in result.trace["children"] if child.get("model_version")
+        }),
     }
 
 
@@ -348,3 +380,7 @@ def _git(root: Path, *args: str) -> str:
         text=True,
     )
     return result.stdout
+
+
+if __name__ == "__main__":
+    main()

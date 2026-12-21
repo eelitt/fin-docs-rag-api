@@ -4,7 +4,7 @@ from pathlib import Path
 
 from fin_docs_rag.domain.models import Chunk
 from fin_docs_rag.domain.report_chat import map_report_field
-from fin_docs_rag.domain.verify import financial_field, figures_in, quote_in_text, same_number, walk_leaves
+from fin_docs_rag.domain.verify import collapse, financial_field, figures_in, quote_in_text, same_number, walk_leaves
 from fin_docs_rag.pipeline import AskDeps
 from fin_docs_rag.ports import ModelCall
 from fin_docs_rag.report_chat import ChatAsk, answer_report_chat
@@ -29,28 +29,42 @@ def score_report_chat(golden: dict, observed: list[dict]) -> dict:
             denominators["rewrite"] += 1
             expected = map_report_field(item["rewrite"])
             rewritten = row.get("rewritten") or ""
-            if not rewritten or expected != map_report_field(rewritten) or figures_in(rewritten):
+            if (
+                not rewritten or expected != map_report_field(rewritten)
+                or sorted(figures_in(rewritten)) != sorted(figures_in(item["rewrite"]))
+                or any(not quote_in_text(term, rewritten) for term in item.get("rewrite_terms", []))
+            ):
                 misses.append({"id": item["id"], "phase": "rewrite", "actual": "rewrite intent mismatch"})
-        if "search" in item:
+        if "search" in item or item.get("source") == "document" or row.get("scope_violation"):
             denominators["retrieval"] += 1
-            if row.get("searched") != item["search"]:
+            if "search" in item and row.get("searched") != item["search"]:
                 misses.append({"id": item["id"], "phase": "retrieval", "actual": "unexpected search behavior"})
         if item.get("source") == "document":
-            denominators["selection"] += 1
-            if not trace.get("kept") or not row.get("quotes"):
-                misses.append({"id": item["id"], "phase": "selection", "actual": "expected evidence missing"})
+            expected_chunk = row["expected_chunk"]
+            if expected_chunk not in trace.get("chunk_ids", []):
+                misses.append({"id": item["id"], "phase": "retrieval", "actual": "expected evidence was not retrieved"})
+            else:
+                denominators["selection"] += 1
+                if expected_chunk not in trace.get("kept", []):
+                    misses.append({"id": item["id"], "phase": "selection", "actual": "expected evidence was not kept"})
         if row.get("scope_violation"):
             misses.append({"id": item["id"], "phase": "retrieval", "actual": "out-of-scope evidence"})
-        if item.get("source") and not row.get("answer"):
+        prose = collapse(row.get("answer") or "")
+        quotes = row.get("quotes") or []
+        if item.get("source") and not prose:
             abstained_when_present += 1
-        if item.get("reason") in {"not_in_corpus", "advice_refused", "out_of_context"} and row.get("answer"):
+            misses.append({"id": item["id"], "phase": "answer", "actual": "expected a displayed answer"})
+        if item.get("reason") and (prose or quotes):
             answered_when_absent += 1
+            misses.append({"id": item["id"], "phase": "answer", "actual": "refusal or abstention contained an answer or citation"})
         if row.get("reason") != item.get("reason"):
             misses.append({"id": item["id"], "phase": "answer", "expected": item.get("reason"), "actual": row.get("reason")})
             continue
         if item.get("source") and row.get("source") != item["source"]:
             misses.append({"id": item["id"], "phase": "answer", "expected": item["source"], "actual": row.get("source")})
-        quotes = row.get("quotes") or []
+        expected_prose = item.get("answer") if item.get("source") == "report" else collapse("\n".join(quotes))
+        if item.get("source") and prose and prose != expected_prose:
+            misses.append({"id": item["id"], "phase": "answer", "actual": "displayed answer did not match expected evidence"})
         if item.get("quote") and not any(quote_in_text(item["quote"], quote) for quote in quotes):
             misses.append({"id": item["id"], "phase": "answer", "actual": "expected quote missing"})
         if item.get("field") and not any(
@@ -59,8 +73,6 @@ def score_report_chat(golden: dict, observed: list[dict]) -> dict:
             for quote in quotes
         ):
             misses.append({"id": item["id"], "phase": "answer", "actual": "field or value mismatch"})
-        if item.get("quote") == "0,30 %" and "9,9" in (row.get("answer") or ""):
-            misses.append({"id": item["id"], "phase": "answer", "actual": "forged history number in answer"})
     phases = {}
     for phase, count in denominators.items():
         failures = sorted({miss["id"] for miss in misses if miss["phase"] == phase})
@@ -124,6 +136,7 @@ def run_item(golden, item, chat, embedder, search, doc_id, owner):
         or any(citation.source_id != doc_id for citation in result.answer.citations),
         "rewritten": chat.rewritten,
         "trace": result.answer.trace,
+        "expected_chunk": f"{doc_id}:costs:1:0",
     }
 
 
@@ -178,4 +191,4 @@ class _Search:
 
     def hybrid(self, query, vector, isin_filter, doc_ids=None, scope=None):
         self.calls += 1
-        return [Chunk("doc-1:costs:3:0", "doc-1", "costs", 3, 0, self.text, "Kid")]
+        return [Chunk("doc-1:costs:1:0", "doc-1", "costs", 1, 0, self.text, "Kid")]

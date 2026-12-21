@@ -60,8 +60,14 @@ Before promoting grounding version 1, run the staging live suites and verify a f
 | Workflow | Trigger and effect |
 | --- | --- |
 | [Tests](../.github/workflows/tests.yml) | Push and pull request. Downloads sources, runs pytest and scans dependencies and the built image. Run Node tests separately. |
-| [Live evaluation](../.github/workflows/eval.yml) | Manual. Runs `uv run eval-run` and `uv run eval-upload` against Azure with MLflow tracking. These consume resources. The workflow also runs `eval-report-chat` against a dedicated fixture index. See [chat evaluation](report-questions.md#evaluation-and-telemetry). |
+| [Live evaluation](../.github/workflows/eval.yml) | Manual. With an empty baseline ref, runs public Ask, upload and report chat with MLflow tracking. Providing `baseline_ref` runs the [staging comparison](#staging-evaluation) with shelf extraction included. These runs consume Azure resources. |
 | [Deploy](../.github/workflows/deploy.yml) | Push to `main`. Publishes the SHA-tagged image to GHCR, updates the worker first and then the website. A missing worker stops the website update. Tests and live evaluation are separate workflows. |
+
+### Staging evaluation
+
+Configure a GitHub repository environment with the staging Azure OpenAI, Search and Storage settings used by the workflow. Set `EVAL_SNAPSHOT` to the identifier of the frozen staging corpus. Set `EVAL_SHELF_INDEX` to its `eval-shelf-*` index and keep that index and the staging `sheet.json` fixed during the run. Set `UPLOAD_EVAL_INDEX` and `REPORT_CHAT_EVAL_INDEX` to pre-existing `eval-upload-*` and `eval-report-chat-*` indexes with the application schema. The standard manual upload and report-chat runs also require their dedicated index variables.
+
+Dispatch `live-eval` from the candidate ref, select the configured `staging_environment`, and set `baseline_ref` to a trusted ref that already supports staging evaluation and uses the same golden labels. The two checkouts run in sequence and share downloaded corpus files. The comparison checks the snapshot ID, retrievable public-index contents, corpus metadata, staged sheet and served model versions. Embeddings are part of the frozen index and are not retrievable through Search. The `staging-evaluation` artifact contains both runs and `comparison.json` with case changes and quality and usage metrics. Quality changes are advisory. A suite that cannot finish or clean up its fixtures fails the workflow.
 | [Worker image](../.github/workflows/worker-image.yml) | Manual or matching paths on `feature/agentic-document-process`. Check this workflow when the deployed images differ. |
 
 [Dockerfile](../Dockerfile) builds the React bundle and packages it with Python and the runtime prompts. Deployment updates images on existing apps. It does not provision infrastructure, migrate PostgreSQL or set Entra configuration. [main.bicep](../infra/main.bicep) does not include [upload.bicep](../infra/upload.bicep). The upload template assumes an existing PostgreSQL server.

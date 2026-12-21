@@ -1,9 +1,25 @@
-from fin_docs_rag.domain.calculate import cited, format_number
+import re
+
+from fin_docs_rag.domain.calculate import cited
 from fin_docs_rag.domain.models import ADVICE_REFUSED, UNGROUNDED, Answer, cell_from_dict
-from fin_docs_rag.domain.verify import figures_in, same_number
+from fin_docs_rag.domain.verify import collapse, figures_in, quote_in_text, same_number
 
 PATHS = ("sheet", "retrieve", "refuse")
 OUTCOMES = ("number", "source", "reason")
+_DIFFERENCE_UNITS = {
+    "ongoing_charge": "percentage points",
+    "entry_cost": "percentage points",
+    "exit_cost": "percentage points",
+    "sri": "risk-indicator steps",
+    "holding_period": "months",
+}
+_LOOKUP_LABELS = {
+    "ongoing_charge": "ongoing cost",
+    "entry_cost": "entry cost",
+    "exit_cost": "exit cost",
+    "sri": "risk indicator",
+    "holding_period": "recommended holding period",
+}
 
 
 def observed_path(answer: Answer) -> str:
@@ -45,10 +61,18 @@ def summarize(items: list[dict], answers: list[Answer], sheet: dict, k: int, ver
     retrieval_failures = []
     grading_failures = []
     answering_failures = []
+    answering_items = 0
+    answered_when_absent = 0
+    abstained_when_present = 0
     retrieval_items = 0
     grading_items = 0
     by_path = {path: {"items": 0, "passed": 0} for path in PATHS}
     for item, answer in zip(items, answers, strict=True):
+        expects_answer = item["outcome"]["kind"] != "reason"
+        if expects_answer and not (answer.answer or "").strip():
+            abstained_when_present += 1
+        if not expects_answer and _has_body(answer):
+            answered_when_absent += 1
         _add(routing_failures, item["id"], _routing(item, answer))
         missed_pin = False
         if item["path"] == "retrieve":
@@ -59,11 +83,9 @@ def summarize(items: list[dict], answers: list[Answer], sheet: dict, k: int, ver
             if _grading_item(item) and not missed_pin:
                 grading_items += 1
                 _add(grading_failures, item["id"], _grading(item, answer))
-        if missed_pin:
-            answer_errors = []
-        else:
-            answer_errors = _answering(item, answer, sheet)
-        _add(answering_failures, item["id"], answer_errors)
+        if not missed_pin:
+            answering_items += 1
+            _add(answering_failures, item["id"], _answering(item, answer, sheet))
         errors = check_item(item, answer, sheet)
         if errors:
             failures.append({"id": item["id"], "errors": errors})
@@ -81,15 +103,17 @@ def summarize(items: list[dict], answers: list[Answer], sheet: dict, k: int, ver
         "routing": _phase(len(items), routing_failures),
         "retrieval": _phase(retrieval_items, retrieval_failures),
         "grading": _phase(grading_items, grading_failures),
-        "answering": _phase(len(items), answering_failures),
+        "answering": _phase(answering_items, answering_failures),
     }
     rate = None if named == 0 else hits / named
     return {
-        "ok": not any(phase["failures"] for phase in phases.values()),
+        "ok": not failures and not any(phase["failures"] for phase in phases.values()),
         "eval_set_version": version,
         "k": k,
         "items": len(items),
         "by_path": by_path,
+        "answered_when_absent": answered_when_absent,
+        "abstained_when_present": abstained_when_present,
         "phases": phases,
         "hit_rate_at_k": rate,
         "pin_ranks": pin_ranks,
@@ -110,16 +134,28 @@ def _outcome(item: dict, answer: Answer) -> list[str]:
         if item["path"] != "refuse" and _has_body(answer):
             errors.append("abstention returned an answer body")
         return errors
-    if _has_body(answer) is False:
+    if not (answer.answer or "").strip():
         if answer.reason == UNGROUNDED:
             return [_quote_drop(answer)]
         return ["outcome missing an answer body"]
+    if answer.reason is not None:
+        return ["answer returned a refusal or abstention reason"]
     if kind == "number":
-        if not _number_matches(answer.answer or "", float(value)):
+        if not _number_matches(answer.answer, float(value), item):
             return ["number does not match"]
         return []
     if value not in {citation.source_id for citation in answer.citations}:
         return ["source was not cited"]
+    if span := item["outcome"].get("quote"):
+        _, section, page, _ = item["chunk_id"].rsplit(":", 3)
+        if not any(
+            (citation.source_id, citation.section, citation.page) == (value, section, int(page))
+            and quote_in_text(span, citation.quote)
+            for citation in answer.citations
+        ):
+            return ["expected evidence was not cited at the labelled location"]
+        if collapse(answer.answer) != collapse("\n".join(citation.quote for citation in answer.citations)):
+            return ["answer did not match its cited excerpts"]
     return []
 
 
@@ -150,11 +186,18 @@ def _stored(item: dict, sheet: dict) -> list[tuple[str, str]] | None:
     return sorted(pairs)
 
 
-def _number_matches(prose: str, expected: float) -> bool:
-    token = format_number(expected)
-    if token.startswith("-"):
-        return token in prose
-    return any(same_number(figure, expected) for figure in figures_in(prose))
+def _number_matches(prose: str, expected: float, item: dict) -> bool:
+    instrument_ids = item.get("instrument_ids", ())
+    if item.get("question_type") == "comparison":
+        unit = re.escape(_DIFFERENCE_UNITS[item["field"]])
+        order = re.escape(" minus ".join(instrument_ids)) if instrument_ids else r"[^,]+"
+        pattern = rf"(?:^|(?<=\. ))The difference, {order}, is ([+−-]?[0-9]+(?:[.,][0-9]+)?) {unit}\."
+    else:
+        isin = re.escape(instrument_ids[0]) if instrument_ids else r"[A-Z]{2}[A-Z0-9]{10}"
+        label = re.escape(_LOOKUP_LABELS[item["field"]])
+        pattern = rf"^The {label} for {isin} is ([+−-]?[0-9]+(?:[.,][0-9]+)?) \("
+    match = re.search(pattern, prose)
+    return bool(match and same_number(figures_in(match[1])[0], expected))
 
 
 def _phase(items: int, failures: list[dict]) -> dict:

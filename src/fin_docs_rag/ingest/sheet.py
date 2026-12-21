@@ -17,21 +17,29 @@ _GRAMMAR = (
 def build_sheet(kids: list[tuple[str, list[str], list[Chunk]]], chat: Chat) -> dict:
     funds = []
     for doc_id, isins, chunks in kids:
-        try:
-            raw = extract_kid(chunks, chat)
-        except DependencyFailure as error:
-            raise ValueError(f"{doc_id} extract failed") from error
-        columns = raw.get("columns")
-        if not isinstance(columns, list):
-            raise ValueError(f"{doc_id} extract did not return columns")
-        try:
-            cells = cells_from_claims(columns, chunks)
-        except ValueError as error:
-            raise ValueError(f"{doc_id} {error}") from None
-        _overlay(cells, chunks)
+        _, _, cells = extract_sheet_document(doc_id, chunks, chat)
         for isin in isins:
             funds.append(row_dict(isin, cells))
     return {"grounding_version": GROUNDING_VERSION, "funds": funds}
+
+
+def extract_sheet_document(
+    doc_id: str, chunks: list[Chunk], chat: Chat
+) -> tuple[list[dict], dict[str, SheetCell], dict[str, SheetCell]]:
+    try:
+        raw = extract_kid(chunks, chat)
+    except DependencyFailure as error:
+        raise ValueError(f"{doc_id} extract failed") from error
+    columns = raw.get("columns")
+    if not isinstance(columns, list):
+        raise ValueError(f"{doc_id} extract did not return columns")
+    try:
+        verified = cells_from_claims(columns, chunks)
+    except ValueError as error:
+        raise ValueError(f"{doc_id} {error}") from None
+    final = dict(verified)
+    _overlay(final, chunks)
+    return columns, verified, final
 
 
 def apply_grammar_sheet(current: dict, kids: list[tuple[str, list[str], list[Chunk]]]) -> dict:

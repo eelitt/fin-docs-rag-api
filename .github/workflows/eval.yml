@@ -1,8 +1,21 @@
 name: live-eval
 on:
   workflow_dispatch:
+    inputs:
+      baseline_ref:
+        description: Baseline Git ref for staging comparison. Leave empty for the standard live suites.
+        required: false
+        type: string
+      staging_environment:
+        description: GitHub environment configured for staging comparison.
+        required: false
+        type: environment
+concurrency:
+  group: live-eval
+  cancel-in-progress: false
 jobs:
   eval:
+    if: inputs.baseline_ref == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +41,7 @@ jobs:
       - run: uv run eval-upload
         if: always()
         env:
+          UPLOAD_EVAL_INDEX: ${{ vars.UPLOAD_EVAL_INDEX }}
           AZURE_OPENAI_ENDPOINT: ${{ secrets.AZURE_OPENAI_ENDPOINT }}
           AZURE_OPENAI_API_KEY: ${{ secrets.AZURE_OPENAI_API_KEY }}
           AZURE_OPENAI_CHAT_DEPLOYMENT: ${{ secrets.AZURE_OPENAI_CHAT_DEPLOYMENT }}
@@ -65,3 +79,59 @@ jobs:
         with:
           name: mlruns
           path: mlruns
+  missing_staging_environment:
+    if: inputs.baseline_ref != '' && inputs.staging_environment == ''
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - run: |
+          echo '::error::Select a staging environment when providing baseline_ref.'
+          exit 1
+  compare:
+    if: inputs.baseline_ref != '' && inputs.staging_environment != ''
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.staging_environment }}
+    permissions:
+      contents: read
+    env:
+      EVAL_SNAPSHOT: ${{ vars.EVAL_SNAPSHOT }}
+      EVAL_SHELF_INDEX: ${{ vars.EVAL_SHELF_INDEX }}
+      UPLOAD_EVAL_INDEX: ${{ vars.UPLOAD_EVAL_INDEX }}
+      REPORT_CHAT_EVAL_INDEX: ${{ vars.REPORT_CHAT_EVAL_INDEX }}
+      AZURE_OPENAI_ENDPOINT: ${{ secrets.AZURE_OPENAI_ENDPOINT }}
+      AZURE_OPENAI_API_KEY: ${{ secrets.AZURE_OPENAI_API_KEY }}
+      AZURE_OPENAI_CHAT_DEPLOYMENT: ${{ secrets.AZURE_OPENAI_CHAT_DEPLOYMENT }}
+      AZURE_OPENAI_EMBEDDING_DEPLOYMENT: ${{ secrets.AZURE_OPENAI_EMBEDDING_DEPLOYMENT }}
+      AZURE_SEARCH_ENDPOINT: ${{ secrets.AZURE_SEARCH_ENDPOINT }}
+      AZURE_SEARCH_API_KEY: ${{ secrets.AZURE_SEARCH_API_KEY }}
+      AZURE_STORAGE_ACCOUNT: ${{ secrets.AZURE_STORAGE_ACCOUNT }}
+      AZURE_STORAGE_CONTAINER: ${{ secrets.AZURE_STORAGE_CONTAINER }}
+      AZURE_STORAGE_KEY: ${{ secrets.AZURE_STORAGE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.baseline_ref }}
+          path: baseline
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv run python scripts/download_sources.py
+        working-directory: candidate
+      - run: mkdir -p baseline/data && cp -r candidate/data/pdfs baseline/data/
+      - run: uv run --locked python -m fin_docs_rag.eval.staging run ../results/baseline
+        working-directory: baseline
+      - run: uv run --locked python -m fin_docs_rag.eval.staging run ../results/candidate
+        working-directory: candidate
+      - run: uv run --locked python -m fin_docs_rag.eval.staging compare ../results/baseline ../results/candidate ../results/comparison.json
+        working-directory: candidate
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: staging-evaluation
+          path: results

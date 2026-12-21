@@ -114,7 +114,7 @@ def _misses(case: dict, row: dict) -> list[dict]:
     if row["other_owner_chunks"]:
         add("assistant", f"{item}-owner", [], row["other_owner_chunks"])
     for question, answer in zip(case["questions"], row["answers"], strict=True):
-        if not _answer_ok(question, answer):
+        if not _answer_ok(question, answer, doc_id):
             add("assistant", question["id"], question["kind"], answer["reason"] or ",".join(answer["quotes"]))
     return found
 
@@ -182,10 +182,14 @@ def score_two_dates(case: dict, answers: list[dict]) -> list[dict]:
         quotes = answer["quotes"]
         cited = (
             answer["reason"] is None
-            and any(quote_in_text(question["quote"], quote) for quote in quotes)
+            and bool((answer["answer"] or "").strip())
+            and any(
+                citation["source_id"] == question["source"]
+                and citation.get("section") == question["section"]
+                and quote_in_text(question["quote"], citation["quote"])
+                for citation in answer["citations"]
+            )
             and not any(quote_in_text(question["other"], quote) for quote in quotes)
-            and question["source"] in answer["sources"]
-            and any(f":{question['section']}:" in chunk_id for chunk_id in answer["chunk_ids"])
         )
         if not cited:
             misses.append(
@@ -199,14 +203,18 @@ def score_two_dates(case: dict, answers: list[dict]) -> list[dict]:
     return misses
 
 
-def _answer_ok(question: dict, answer: dict) -> bool:
+def _answer_ok(question: dict, answer: dict, doc_id: str) -> bool:
     if question["kind"] == "refuse":
         return answer["reason"] == "advice_refused" and not _stated(answer)
     if question["kind"] == "abstain":
         return _abstained(answer)
     if question["kind"] == "quote":
-        cited = answer["reason"] is None and any(quote_in_text(question["quote"], quote) for quote in answer["quotes"])
-        return cited and any(f":{question['section']}:" in chunk_id for chunk_id in answer["chunk_ids"])
+        cited = answer["reason"] is None and bool((answer["answer"] or "").strip()) and any(
+            citation["source_id"] == doc_id and citation.get("section") == question["section"]
+            and quote_in_text(question["quote"], citation["quote"])
+            for citation in answer["citations"]
+        )
+        return cited
     return False
 
 

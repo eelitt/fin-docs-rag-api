@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-21",
+  "version": "2026-12-21.1",
   "fixtures": [
     {
       "id": "happy",
@@ -999,6 +999,15 @@
         "id": "two-dates-one",
         "question": "Mikä on juokseva kulu?",
         "scope": "document",
+        "source": "two-dates-2026",
+        "quote": "0,55 %",
+        "other": "0,40 %",
+        "section": "costs"
+      },
+      {
+        "id": "two-dates-later-in-english",
+        "question": "What is the ongoing charge in the key information document dated 15.6.2026?",
+        "scope": "owned",
         "source": "two-dates-2026",
         "quote": "0,55 %",
         "other": "0,40 %",

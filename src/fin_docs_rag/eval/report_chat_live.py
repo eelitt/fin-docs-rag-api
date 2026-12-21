@@ -1,8 +1,5 @@
 import hashlib
-import json
 import os
-import re
-import time
 import uuid
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -15,7 +12,8 @@ from fin_docs_rag.domain.models import Chunk
 from fin_docs_rag.domain.scope import document_scope
 from fin_docs_rag.eval.report_chat import load_report_chat_golden, report_chat_dir, run_item, score_report_chat
 from fin_docs_rag.eval.run import open_eval_store, prompt_versions, store_report
-from fin_docs_rag.eval.upload_live import _git_state, drop_fixtures, require_clean
+from fin_docs_rag.eval.staging import FixtureIndex, emit_report, fixture_index
+from fin_docs_rag.eval.upload_live import _git_state, require_clean
 
 
 class _Chat:
@@ -56,46 +54,32 @@ class _Search:
 
 
 def evaluation_index(value, operational_index):
-    if value == operational_index or not re.fullmatch(r"eval-report-chat-[a-z0-9][a-z0-9-]{0,40}", value):
-        raise ValueError("REPORT_CHAT_EVAL_INDEX must name a dedicated eval-report-chat-* index")
-    return value
+    return fixture_index(value, operational_index, "report-chat")
 
 
 def run_live(golden, chat, embedder, search):
     run_id = uuid.uuid4().hex
     target, sibling, outsider = [f"eval-{run_id}-{suffix}" for suffix in ("target", "sibling", "outside")]
     owner, other_owner = f"eval-{run_id}-owner", f"eval-{run_id}-other"
-    rows = (
-        (target, owner, golden["pdf"], "Lyhytkorko"),
-        (sibling, owner, "Entry cost 14 %. Transaction cost 15 %. The auditor likes green.", "Pharos"),
-        (outsider, other_owner, "Entry cost 24 %. Transaction cost 25 %. The auditor likes blue.", "Other fund"),
+    documents = (
+        (target, owner, [golden["pdf"], *golden.get("extra_pdf", [])], "Lyhytkorko"),
+        (sibling, owner, ["Entry cost 14 %. Transaction cost 15 %. The auditor likes green."], "Pharos"),
+        (outsider, other_owner, ["Entry cost 24 %. Transaction cost 25 %. The auditor likes blue."], "Other fund"),
     )
-    written = []
-    fixtures = []
+    index = FixtureIndex(search)
     try:
-        # Seed the explicitly configured index only. It must already exist.
-        for doc_id, owned_by, text, title in rows:
-            chunk = Chunk(f"{doc_id}:costs:1:0", doc_id, "costs", 1, 0, text, title)
-            vector = embedder.embed(text)
-            written.append(doc_id)
-            fixtures.append((doc_id, owned_by, text, vector))
-            search.replace_document(doc_id, [
-                search_document(chunk, vector, title, ["FI0008804729"], "fi", 0, owned_by)
-            ])
-        # Azure search indexing is asynchronous. Wait for the scoped target before scoring.
-        for _attempt in range(20):
-            if all(search.hybrid(text, vector, None, scope=document_scope(owned_by, doc_id))
-                   for doc_id, owned_by, text, vector in fixtures):
-                break
-            time.sleep(1)
-        else:
-            raise RuntimeError("Report-chat evaluation fixtures did not become searchable")
+        for doc_id, owned_by, texts, title in documents:
+            rows = []
+            for window, text in enumerate(texts):
+                chunk = Chunk(f"{doc_id}:costs:1:{window}", doc_id, "costs", 1, window, text, title)
+                rows.append(search_document(chunk, embedder.embed(text), title, ["FI0008804729"], "fi", window, owned_by))
+            index.replace_document(doc_id, rows)
         return [
             run_item(golden, item, _Chat(chat), embedder, _Search(search, owner, target), target, owner)
             for item in golden["items"]
         ]
     finally:
-        drop_fixtures(search, written)
+        index.cleanup()
 
 
 def main():
@@ -115,16 +99,18 @@ def main():
         prompt_hashes=prompt_versions(root / "prompts"),
         deployment=settings.chat_deployment,
         total_tokens=sum(row["trace"]["total_tokens"] for row in observed),
-        model_version=", ".join(sorted({
+        index_name=index_name,
+        model_versions=sorted({
             child["model_version"] for row in observed for child in row["trace"]["children"]
             if child.get("model_version")
-        })),
+        }),
         cost_usd=sum(row["trace"]["cost_usd"] for row in observed),
         latency_ms={item["id"]: row["trace"]["latency_ms"] for item, row in zip(golden["items"], observed)},
     )
+    report["model_version"] = ", ".join(report["model_versions"])
     _log(report)
     store_report("report_chat", report, open_eval_store(settings), datetime.now(timezone.utc))
-    print(json.dumps(report, indent=2))
+    emit_report("report-chat", report)
     if not report["ok"]:
         raise SystemExit(1)
 
@@ -141,3 +127,7 @@ def _log(report):
             "items", "answered_when_absent", "abstained_when_present", "total_tokens", "cost_usd"
         )})
         mlflow.log_dict(report, "report-chat.json")
+
+
+if __name__ == "__main__":
+    main()

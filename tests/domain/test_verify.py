@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from fin_docs_rag.domain.models import COLUMNS, REPORT_FIELDS, Chunk
@@ -6,10 +8,24 @@ from fin_docs_rag.domain.verify import (
     _drop_reason,
     cells_from_claims,
     checked_report,
+    conflicting_field_values,
+    evidence_row,
     figures_in,
     quote_failure,
     quote_in_text,
 )
+
+
+def test_kid_annual_cost_row_excludes_amounts_nearby_and_detects_conflicting_rates():
+    heading = "Jatkuvaluonteiset kulut [vuosittain]"
+    annual_row = f"{heading}\n10 EUR\n0,44 % vuodessa"
+    chunk = replace(_CHUNK, text=f"{annual_row}\nLiiketoimikulut 0,07 % vuodessa")
+    assert evidence_row("ongoing_charge", chunk, "0,44 %") == annual_row
+    assert evidence_row("ongoing_charge", chunk, "10 EUR") is None
+    assert evidence_row("ongoing_charge", chunk, "0,07 % vuodessa") is None
+    assert not conflicting_field_values("ongoing_charge", [chunk])
+    different_rate = replace(chunk, text=annual_row.replace("0,44 %", "0,53 %"))
+    assert conflicting_field_values("ongoing_charge", [chunk, different_rate])
 
 _CHUNK = Chunk(
     id="FI0008804729:costs:3:0",

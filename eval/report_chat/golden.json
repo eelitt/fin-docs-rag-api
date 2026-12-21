@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-20",
+  "version": "2026-12-21.1",
   "report": {
     "grounding_version": 1,
     "fields": {
@@ -43,12 +43,14 @@
     "summary": ["0,30 %"]
   },
   "pdf": "Liiketoimikulut 0,07 %. Osallistumiskulut 0,00 %. Hallinnolliset maksut ja muut hallinto- tai toimintakulut 0,30 %.",
+  "extra_pdf": ["Omistusosuudet: Lyhytkorko sijoittaa euroalueen lyhyisiin korkosijoituksiin. Raportointikausi päättyi syyskuussa."],
   "items": [
     {
       "id": "stated-ongoing",
       "question": "What is the ongoing cost?",
       "reason": null,
       "source": "report",
+      "answer": "The ongoing cost is 0.3 (0,30 %).",
       "quote": "0,30 %",
       "search": false
     },
@@ -79,6 +81,7 @@
       "rewrite": "What is the holding period?",
       "reason": null,
       "source": "report",
+      "answer": "The holding period is 1 (1 vuosi).",
       "quote": "1 vuosi",
       "search": false
     },
@@ -140,6 +143,7 @@
       "question": "What is the 1 year stress return?",
       "reason": null,
       "source": "report",
+      "answer": "The 1 year stress annual return is -3.76 (-3,76 %).",
       "quote": "-3,76 %",
       "search": false
     },
@@ -150,7 +154,28 @@
       "rewrite": "What is the holding period?",
       "reason": null,
       "source": "report",
+      "answer": "The holding period is 1 (1 vuosi).",
       "quote": "1 vuosi",
+      "search": false
+    },
+    {
+      "id": "follow-up-changes-field-and-horizon",
+      "question": "and the 1 year stress return?",
+      "history": [{"question": "What is the holding period?", "answer": "The holding period is 1 (1 vuosi)."}],
+      "rewrite": "What is the 1 year stress return?",
+      "reason": null,
+      "source": "report",
+      "answer": "The 1 year stress annual return is -3.76 (-3,76 %).",
+      "quote": "-3,76 %",
+      "search": false
+    },
+    {
+      "id": "follow-up-switches-fund",
+      "question": "What about Pharos?",
+      "history": [{"question": "What is the ongoing cost?", "answer": "The ongoing cost is 0.3 (0,30 %)."}],
+      "rewrite": "What is the ongoing cost of Pharos?",
+      "rewrite_terms": ["Pharos"],
+      "reason": "out_of_context",
       "search": false
     },
     {
@@ -160,6 +185,7 @@
       "rewrite": "What is the ongoing cost?",
       "reason": null,
       "source": "report",
+      "answer": "The ongoing cost is 0.3 (0,30 %).",
       "quote": "0,30 %",
       "search": false
     },
@@ -170,6 +196,7 @@
       "rewrite": "What is the ongoing cost?",
       "reason": null,
       "source": "report",
+      "answer": "The ongoing cost is 0.3 (0,30 %).",
       "quote": "0,30 %",
       "search": false
     }

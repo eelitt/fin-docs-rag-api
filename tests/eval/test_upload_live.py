@@ -1,7 +1,6 @@
 import pytest
 
-from fin_docs_rag.eval.upload import load_upload_golden
-from fin_docs_rag.eval.upload_live import assemble_report, drop_fixtures, fixture_ids, require_clean
+from fin_docs_rag.eval.upload_live import assemble_report, require_clean
 
 
 def test_a_dirty_tree_is_refused():
@@ -23,10 +22,11 @@ def test_a_two_date_miss_fails_the_report():
         "tokens": {"analysis": 1},
     }
     miss = {"id": "two-dates-both", "phase": "assistant", "expected": "0,40 %", "actual": "0,55 %"}
-    report = assemble_report(scored, [miss], _meta())
+    report = assemble_report(scored, [miss], _meta(), 2)
     assert report["ok"] is False
     assert report["misses"] == [miss]
-    clean = assemble_report(scored, [], _meta())
+    assert report["phases"]["assistant"] == {"passed": 2, "items": 3, "failures": [{"id": "two-dates-both"}]}
+    clean = assemble_report(scored, [], _meta(), 2)
     assert clean["ok"] is True
     assert clean["git_sha"] == "abc123"
     assert clean["deployment"] == "gpt-4.1-mini"
@@ -34,22 +34,6 @@ def test_a_two_date_miss_fails_the_report():
     assert clean["golden_hash"] == "golden"
     assert clean["chunker_version"] == "chunker"
     assert clean["prompt_hashes"] == {"analysis_v1": "prompt"}
-
-
-def test_drop_fixtures_clears_each_document():
-    class Index:
-        def __init__(self) -> None:
-            self.calls = []
-
-        def replace_document(self, doc_id: str, documents: list[dict]) -> None:
-            self.calls.append((doc_id, list(documents)))
-
-    index = Index()
-    ids = fixture_ids(load_upload_golden())
-    drop_fixtures(index, ids)
-    assert index.calls == [(doc_id, []) for doc_id in ids]
-    assert "two-dates-2025" in ids
-    assert "two-dates-2026" in ids
 
 
 def _meta() -> dict:

@@ -1,0 +1,45 @@
+{
+  "version": "1",
+  "fixtures": [
+    {
+      "id": "FI0008804729",
+      "language": "fi",
+      "fields": {
+        "product": {"section": "what", "quote": "Rahasto on lyhyisiin korkosijoituksiin sijoittava suomalainen sijoitusrahasto"},
+        "sri": {"section": "risks", "quote": "määritetty 2", "number": 2},
+        "holding_period": {"section": "holding", "quote": "1 vuosi", "number": 1},
+        "ongoing_charge": {"section": "costs", "quote": "0,30 %", "number": 0.3},
+        "entry_cost": {"section": "costs", "quote": "Rahastolla ei ole osallistumiskuluja.", "state": "not_stated"},
+        "exit_cost": {"section": "costs", "quote": "Rahastolla ei ole irtaantumiskuluja.", "state": "not_stated"}
+      }
+    },
+    {
+      "id": "FI0008801907",
+      "language": "fi",
+      "fields": {
+        "product": {"section": "what", "quote": "Rahasto on korko- ja osakemarkkinoille sijoittava suomalainen sijoitusrahasto"},
+        "sri": {"section": "risks", "quote": "määritetty 3", "number": 3},
+        "holding_period": {"section": "holding", "quote": "5 vuotta", "number": 5},
+        "ongoing_charge": {"section": "costs", "quote": "0,53 %", "number": 0.53},
+        "entry_cost": {"section": "costs", "quote": "Rahastolla ei ole osallistumiskuluja.", "state": "not_stated"},
+        "exit_cost": {"section": "costs", "quote": "0,50 % jos sijoitusaika alle 180 päivää", "number": 0.5}
+      }
+    },
+    {
+      "id": "synthetic-english-kid",
+      "language": "en",
+      "pages": [
+        "What is this product?\nThe fund invests in European corporate bonds.\n\nWhat are the risks and what could I get in return?\nRisk indicator 3 out of 7.",
+        "What are the costs?\nEntry cost: no entry fee.\nExit cost: 0.25 %.\nOngoing charge 0.62 % per year.\nTransaction cost 0.11 %.\n\nHow long should I hold it?\nRecommended holding period: 4 years."
+      ],
+      "fields": {
+        "product": {"section": "what", "quote": "The fund invests in European corporate bonds."},
+        "sri": {"section": "risks", "quote": "Risk indicator 3", "number": 3},
+        "holding_period": {"section": "holding", "quote": "4 years", "number": 4},
+        "ongoing_charge": {"section": "costs", "quote": "0.62 %", "number": 0.62},
+        "entry_cost": {"section": "costs", "quote": "no entry fee", "state": "not_stated"},
+        "exit_cost": {"section": "costs", "quote": "0.25 %", "number": 0.25}
+      }
+    }
+  ]
+}

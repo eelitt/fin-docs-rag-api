@@ -99,7 +99,7 @@ flowchart TB
 
 - **Public board.** Reading the fact sheet and comparing ongoing costs use stored values. A single-turn `POST /ask` first calls the router. Eligible lookups and comparisons use the sheet. Other factual questions use hybrid search, evidence grading and citation checks.
 - **Report chat.** A direct lookup can use a stated report cell. Follow-ups can trigger a rewrite. PDF retrieval stays within the signed-in owner's selected document. The browser keeps the thread for the open report version.
-- **Evaluation.** Pytest exercises public questions, uploads and report chat with fakes. A manual workflow runs public and upload evaluations against Azure and logs results to MLflow. Deployment runs independently on pushes to `main`.
+- **Evaluation.** Pytest exercises public questions, uploads, report chat and shelf extraction with fakes. The manual Azure workflow can compare two revisions on staging and record results in MLflow. [Staging evaluation](docs/03-architecture.md#staging-evaluation)
 
 <details>
 <summary>Example MLflow run from a previous evaluation</summary>

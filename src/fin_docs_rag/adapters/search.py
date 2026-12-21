@@ -76,6 +76,21 @@ class AzureSearch:
         if documents:
             self.upload(documents)
 
+    def document_keys(self, doc_id: str) -> set[str]:
+        _safe_id(doc_id, "doc filter contains a value that is not a document id")
+        return _call(lambda: {
+            hit["chunk_key"]
+            for hit in self._docs.search(search_text="*", filter=f"doc_id eq '{doc_id}'", select=["chunk_key"])
+        })
+
+    def public_snapshot(self) -> list[dict]:
+        fields = ["chunk_key", "id", "doc_id", "content", "source_title", "page", "section", "isin", "language"]
+        rows = _call(lambda: [
+            {name: hit.get(name) for name in fields}
+            for hit in self._docs.search(search_text="*", filter=f"owner_id eq '{PUBLIC_OWNER}'", select=fields)
+        ])
+        return sorted(rows, key=lambda row: row["chunk_key"])
+
     def _delete_document(self, doc_id: str) -> None:
         _safe_id(doc_id, "doc filter contains a value that is not a document id")
         filt = f"doc_id eq '{doc_id}'"

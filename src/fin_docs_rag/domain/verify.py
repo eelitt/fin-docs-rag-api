@@ -18,6 +18,12 @@ _ONGOING_LABEL = re.compile(
     rf"Hallinnolliset maksut ja muut hallinto{_HYPHEN}?\s*tai toimin{_HYPHEN}?\s*ta{_HYPHEN}?\s*(?:kulut|maksut)"
     rf"|Hallinnointipalkkio ja muut hallinto{_HYPHEN}?\s*tai toimintakulut"
 )
+_KID_ANNUAL_ROW = re.compile(
+    r"(?m)^[ \t]*(Jatkuvaluonteiset kulut \[vuosittain\][ \t]*\n"
+    r"(?:[ \t]*\d+(?:[.,]\d+)?[ \t]+EUR[ \t]*\n)?"
+    r"[ \t]*(\d+(?:[.,]\d+)?[ \t\u00a0]*%)[ \t]+vuodessa)\b",
+    re.IGNORECASE,
+)
 _FIELD_LABELS = {
     "ongoing_charge": _ONGOING_LABEL.pattern + r"|hallinnolliset maksut|ongoing (?:costs?|charges?)|annual management fee",
     "entry_cost": r"osallistumiskulu\w*|osallistumismaksu\w*|merkintäpalkkio\w*|merkintä|entry (?:costs?|fees?)",
@@ -354,6 +360,11 @@ def evidence_row(field: str, chunk: Chunk, quote: str) -> str | None:
     if field.startswith("performance_scenarios."):
         return _scenario_row(field, chunk.text, quote)
     matches = [row for row in _labelled_rows(field, chunk.text) if quote_in_text(quote, row)]
+    if field == "ongoing_charge" and chunk.section == "costs":
+        matches.extend(
+            hit[1] for hit in _KID_ANNUAL_ROW.finditer(chunk.text)
+            if quote_in_text(quote, hit[1]) and quote_in_text(hit[2], quote)
+        )
     if field == "sri" and not matches and chunk.section == "risks":
         matches = [line for line in chunk.text.splitlines()
                    if re.search(r"\bmääritetty\s+[1-7]\b", line, re.I) and quote_in_text(quote, line)]
@@ -379,6 +390,8 @@ def citation_unit(currency: str) -> str:
 def conflicting_field_values(field: str, chunks: list[Chunk]) -> bool:
     values = set()
     for chunk in chunks:
+        if field == "ongoing_charge" and chunk.section == "costs":
+            values.update((figures_in(hit[2])[0], "%") for hit in _KID_ANNUAL_ROW.finditer(chunk.text))
         for row in _labelled_rows(field, chunk.text):
             figures = figures_in(row)
             if len(figures) == 1 and quote_has_unit(field, row):

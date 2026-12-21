@@ -1,5 +1,5 @@
 {
-  "version": "2",
+  "version": "3",
   "k": 8,
   "items": [
     {
@@ -583,7 +583,8 @@
       "path": "retrieve",
       "outcome": {
         "kind": "source",
-        "value": "report-2026-q3"
+        "value": "report-2026-q3",
+        "quote": "178,9"
       },
       "fake": {
         "route": {
@@ -631,7 +632,8 @@
       "path": "retrieve",
       "outcome": {
         "kind": "source",
-        "value": "report-2026-q3"
+        "value": "report-2026-q3",
+        "quote": "+0,5 %"
       },
       "fake": {
         "route": {
@@ -679,7 +681,8 @@
       "path": "retrieve",
       "outcome": {
         "kind": "source",
-        "value": "report-2026-q3"
+        "value": "report-2026-q3",
+        "quote": "10,4 %"
       },
       "fake": {
         "route": {
@@ -725,7 +728,8 @@
       "path": "retrieve",
       "outcome": {
         "kind": "source",
-        "value": "FI0008801907"
+        "value": "FI0008801907",
+        "quote": "0,53 % vuodessa"
       },
       "fake": {
         "route": {
@@ -784,7 +788,8 @@
       "path": "retrieve",
       "outcome": {
         "kind": "source",
-        "value": "FI0008801774"
+        "value": "FI0008801774",
+        "quote": "0,44 % vuodessa"
       },
       "fake": {
         "route": {
@@ -836,24 +841,25 @@
       "case": "similar_names"
     },
     {
-      "id": "retrieve-bad-quote",
+      "id": "retrieve-lyhytkorko-charge",
       "question_type": "fact",
-      "question": "What is the ongoing cost printed for FI0008804729 in the long report?",
-      "instrument_ids": [
-        "FI0008804729"
-      ],
+      "question": "What is the ongoing cost of Lyhytkorko according to its KID?",
+      "instrument_ids": [],
       "path": "retrieve",
       "outcome": {
         "kind": "source",
-        "value": "FI0008804729"
+        "value": "FI0008804729",
+        "quote": "0,30 % vuodessa"
       },
       "fake": {
         "route": {
           "intent": "lookup",
           "advice_confidence": "low",
-          "funds": [],
+          "funds": [
+            "Lyhytkorko"
+          ],
           "comparison_field": "ongoing_charge",
-          "search_query": "retrieve-bad-quote"
+          "search_query": "retrieve-lyhytkorko-charge"
         },
         "passages": [
           {
@@ -862,7 +868,7 @@
             "section": "costs",
             "page": 3,
             "window": 0,
-            "title": "KID",
+            "title": "Lyhytkorko",
             "text": "Ongoing charge 0,30 % vuodessa."
           }
         ],
@@ -875,13 +881,73 @@
           "citations": [
             {
               "chunk_id": "FI0008804729:costs:3:0",
-              "quote": "0,30 % vuodessa."
+              "quote": "0,30 % vuodessa"
             }
           ],
           "reason": ""
         }
       },
       "chunk_id": "FI0008804729:costs:3:0"
+    },
+    {
+      "id": "finnish-pharos-fee",
+      "question_type": "fact",
+      "question": "Mik? on Pharoksen juokseva kulu, ei Phoebuksen?",
+      "instrument_ids": [],
+      "path": "retrieve",
+      "outcome": {
+        "kind": "source",
+        "value": "FI0008801907",
+        "quote": "0,53 % vuodessa"
+      },
+      "fake": {
+        "route": {
+          "intent": "lookup",
+          "advice_confidence": "low",
+          "funds": [
+            "Pharos"
+          ],
+          "comparison_field": "ongoing_charge",
+          "search_query": "finnish-pharos-fee"
+        },
+        "passages": [
+          {
+            "id": "FI0008801907:costs:3:0",
+            "doc_id": "FI0008801907",
+            "section": "costs",
+            "page": 3,
+            "window": 0,
+            "title": "Pharos",
+            "text": "Ongoing charge 0,53 % vuodessa (vuonna 2025)."
+          },
+          {
+            "id": "FI0008805486:costs:3:0",
+            "doc_id": "FI0008805486",
+            "section": "costs",
+            "page": 3,
+            "window": 0,
+            "title": "Phoebus",
+            "text": "Ongoing charge 0,95 % vuodessa (vuonna 2025)."
+          }
+        ],
+        "relevant": [
+          "FI0008801907:costs:3:0",
+          "FI0008805486:costs:3:0"
+        ],
+        "draft": {
+          "can_answer": true,
+          "answer": "The ongoing cost is 0.53 percent.",
+          "citations": [
+            {
+              "chunk_id": "FI0008801907:costs:3:0",
+              "quote": "0,53 %"
+            }
+          ],
+          "reason": ""
+        }
+      },
+      "chunk_id": "FI0008801907:costs:3:0",
+      "case": "similar_names"
     }
   ]
 }

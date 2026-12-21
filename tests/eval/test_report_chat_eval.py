@@ -1,6 +1,16 @@
 from fin_docs_rag.eval.report_chat import load_report_chat_golden, run_report_chat_fakes, score_report_chat
 
 
+def test_stored_answer_checks_displayed_text_as_well_as_citation():
+    golden = load_report_chat_golden()
+    observed = run_report_chat_fakes(golden)
+    for prose in (None, "", "  ", "The ongoing cost is 8.8 percent."):
+        observed[0]["answer"] = prose
+        report = score_report_chat(golden, observed)
+        assert not report["ok"], prose
+        assert {"id": "stated-ongoing"} in report["phases"]["answer"]["failures"]
+
+
 def test_report_chat_golden_passes_on_fakes():
     golden = load_report_chat_golden()
     observed = run_report_chat_fakes(golden)

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from fin_docs_rag.domain.models import RequestEnvelope
 from fin_docs_rag.eval.score import OUTCOMES, PATHS, summarize
+from fin_docs_rag.eval.staging import digest, emit_report, fixture_index
 from fin_docs_rag.pipeline import AskDeps, answer_question
 
 QUESTION_TYPES = ("fact", "comparison", "absence", "advice", "long_document")
@@ -30,7 +31,17 @@ def run_items(golden: dict, deps: AskDeps) -> dict:
                 deps,
             )
         )
-    return summarize(golden["items"], answers, deps.sheet, golden["k"], golden["version"])
+    report = summarize(golden["items"], answers, deps.sheet, golden["k"], golden["version"])
+    report.update(
+        model_versions=sorted({
+            child["model_version"] for answer in answers for child in answer.trace["children"]
+            if child.get("model_version")
+        }),
+        total_tokens=sum(answer.trace["total_tokens"] for answer in answers),
+        cost_usd=sum(answer.trace["cost_usd"] for answer in answers),
+        latency_ms={answer.request_id: answer.trace["latency_ms"] for answer in answers},
+    )
+    return report
 
 
 def prompt_versions(prompt_dir: Path) -> dict[str, str]:
@@ -55,6 +66,7 @@ def open_eval_store(settings):
 
 
 def main() -> None:
+    from dataclasses import replace
     from datetime import datetime, timezone
 
     from fin_docs_rag.adapters.mlflow_log import log_run
@@ -65,10 +77,27 @@ def main() -> None:
     load_env_file(root / ".env")
     golden = load_golden()
     settings = settings_from_env()
-    report = run_items(golden, build_ask_deps(settings))
-    log_run(report, prompt_versions(root / "prompts"), os.environ.get("MLFLOW_TRACKING_URI", "file:./mlruns"))
+    if index := os.environ.get("EVAL_SHELF_INDEX"):
+        settings = replace(settings, index_name=fixture_index(index, settings.index_name, "shelf"))
+    deps = build_ask_deps(settings)
+    if index:
+        snapshot = deps.search.public_snapshot()
+        if not snapshot:
+            raise RuntimeError("staging shelf index has no public chunks")
+        index_hash = digest(snapshot)
+    report = run_items(golden, deps)
+    report.update(
+        golden_hash=digest(golden), sheet_hash=digest(deps.sheet), index_name=settings.index_name,
+        prompt_hashes=prompt_versions(root / "prompts"),
+    )
+    if index:
+        if index_hash != digest(deps.search.public_snapshot()):
+            raise RuntimeError("staging shelf index changed during evaluation")
+        manifest = json.loads((root / "sources" / "manifest.json").read_bytes())
+        report.update(index_hash=index_hash, manifest_hash=digest(manifest))
+    log_run(report, report["prompt_hashes"], os.environ.get("MLFLOW_TRACKING_URI", "file:./mlruns"))
     store_report("shelf", report, open_eval_store(settings), datetime.now(timezone.utc))
-    print(json.dumps(report, indent=2))
+    emit_report("shelf", report)
     if not report["ok"]:
         raise SystemExit(1)
 
@@ -101,7 +130,17 @@ def _validate(data: dict) -> None:
         if item["path"] == "sheet" and "field" not in item:
             raise ValueError(f"{item['id']} is a sheet item without a field")
         chunk_id = item.get("chunk_id")
-        if chunk_id and kind == "source" and not chunk_id.startswith(f"{value}:"):
-            raise ValueError(f"{item['id']} names a chunk from another source")
+        if kind == "source":
+            quote = item["outcome"].get("quote")
+            parts = chunk_id.rsplit(":", 3) if isinstance(chunk_id, str) else []
+            if (
+                len(parts) != 4 or parts[0] != value or not parts[1] or not parts[2].isdecimal()
+                or not parts[3].isdecimal() or not isinstance(quote, str) or not quote.strip()
+            ):
+                raise ValueError(f"{item['id']} needs a source chunk and evidence quote")
     if types != set(QUESTION_TYPES):
         raise ValueError("golden file is missing a question type")
+
+
+if __name__ == "__main__":
+    main()

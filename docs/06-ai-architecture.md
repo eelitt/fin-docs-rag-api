@@ -83,7 +83,7 @@ Grading exists because the semantic ranker is off, on Free and on Basic. On the 
 
 `answer_v3` selects chunk IDs, quotes and optional field keys. The response carries cited excerpts. Stored lookups and comparisons continue to use Python templates.
 
-The verifier checks quote boundaries, labelled rows, units and explicit scenario horizons. A citation for a different fee row cannot answer a targeted question. If the routed search yields no usable evidence, Python can retry with the original wording within the same scope. Unsupported claims return `ungrounded`. Missing evidence returns `not_in_corpus`.
+The verifier checks quote boundaries, labelled rows, units and explicit scenario horizons. For Finnish KIDs, the labelled annual-cost row can contain a euro amount on its own line before the annual percentage. Conflicting annual percentages prevent a grounded answer. If the routed search yields no usable evidence, Python can retry with the original wording within the same scope. Unsupported claims return `ungrounded`. Missing evidence returns `not_in_corpus`.
 
 The [response](02-product.md#responses) distinguishes kept chunk IDs from pre-grade IDs in the trace. [The HTTP handler](../src/fin_docs_rag/http/ask.py) strips `route`, `kept` and `draft` from the returned and logged public trace. The scorer uses those internal fields. The optional evaluation store receives a separate trace with an actor and without the top-level question. Treat internal routing queries and drafts as sensitive.
 
@@ -131,7 +131,10 @@ Treat PDF text and chat history as untrusted input. Keep scope enforcement and e
 | Public questions | [Public cases](../eval/golden.json) | [score.py](../src/fin_docs_rag/eval/score.py) | Fakes and live |
 | Uploaded documents | [Upload cases](../eval/upload/golden.json) | [upload.py](../src/fin_docs_rag/eval/upload.py) | Fakes and live |
 | Report chat | [Chat cases](../eval/report_chat/golden.json) | [report_chat.py](../src/fin_docs_rag/eval/report_chat.py) | Fakes and live |
+| Shelf extraction | [Finnish and English KID cases](../eval/sheet/golden.json) | [sheet.py](../src/fin_docs_rag/eval/sheet.py) | Fakes and live |
 
-For a public failure, inspect the raw router decision before Python overrides, then the pre-grade top eight, the kept set of up to four and finally the answer or refusal. A pinned chunk missing from retrieval and a retrieved chunk discarded by grading need different fixes. The phase failures determine `ok`. The `by_path` breakdown, token counts and latency help diagnose the result.
+For a public failure, inspect the raw router decision before Python overrides, then the pre-grade top eight, the kept set of up to four and finally the answer or refusal. A retrieval miss removes that case from the answering phase denominator. Evidence-labelled answers must cite the expected span at the labelled location and display the verified excerpts. A case or phase failure sets `ok` to false.
 
-The upload suite exercises processing and subsequent questions. Check answered-when-absent failures even if extraction succeeded. Chat cases also exercise rewrites and forged history. Deterministic checks compare expected fields, source IDs, quotes and figures without a judge model. See [workflow triggers](03-architecture.md#deployment) before running live evaluation.
+Upload eval checks search results before grading for the other-owner request. Its dated questions bind the expected document, section and quote to one citation. Report chat checks that the displayed answer agrees with the evidence and that follow-ups preserve labelled qualifiers.
+
+`uv run eval-sheet` reads local PDFs and scores raw model claims, verified cells and final cells after grammar overrides. Its exit status reflects the final cells. The report retains raw and verified misses even when an override repairs a final cell. The command calls Azure OpenAI and does not publish `sheet.json`. Set `MLFLOW_TRACKING_URI` to record the report. See [workflow triggers](03-architecture.md#deployment) for staging comparisons.

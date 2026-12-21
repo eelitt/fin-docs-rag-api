@@ -1,5 +1,14 @@
 from fin_docs_rag.domain.models import Answer, Citation
-from fin_docs_rag.eval.score import check_item, observed_path, summarize
+from fin_docs_rag.eval.score import _number_matches, check_item, observed_path, summarize
+
+
+def test_sheet_comparison_checks_the_difference_clause_and_signed_value():
+    def matches(prose, expected):
+        return _number_matches(prose, expected, {"question_type": "comparison", "field": "sri"})
+
+    assert matches("Fund A states 2. Fund B states 3. The difference, A minus B, is -1 risk-indicator steps.", -1)
+    assert not matches("The difference, A minus B, is -10 risk-indicator steps.", -1)
+    assert not matches("The holding period is 3 years. The difference, A minus B, is 2 risk-indicator steps.", 3)
 
 
 def _route(intent="lookup", field="", confidence="low"):
@@ -100,6 +109,29 @@ def test_generated_citation_must_have_been_retrieved():
     assert check_item(item, answer, {"funds": []}) == ["citation source was not retrieved this turn"]
 
 
+def test_source_outcome_checks_evidence_location_and_displayed_answer():
+    item = {
+        "id": "fund-size",
+        "path": "retrieve",
+        "chunk_id": "report:fund-data:9:0",
+        "outcome": {"kind": "source", "value": "report", "quote": "178,9"},
+    }
+
+    def errors(prose, citation):
+        answer = _answer(None, prose, (citation,), ("router", "embed", "answer"), [item["chunk_id"]])
+        return check_item(item, answer, {})
+
+    good = Citation("report", "Report", "178,9", 9, "fund-data")
+    assert errors("178,9", good) == []
+    assert errors("Unrelated prose", good) == ["answer did not match its cited excerpts"]
+    for wrong in (
+        Citation("report", "Report", "178,9", 8, "fund-data"),
+        Citation("report", "Report", "178,9", 9, "other"),
+        Citation("report", "Report", "1178,9", 9, "fund-data"),
+    ):
+        assert errors(wrong.quote, wrong) == ["expected evidence was not cited at the labelled location"]
+
+
 def test_hit_rate_uses_the_first_k_retrieved_ids():
     items = [
         {"id": "hit", "path": "retrieve", "chunk_id": "a:s:1:0", "outcome": {"kind": "source", "value": "a"}},
@@ -146,7 +178,7 @@ def test_router_omits_sri_and_the_sheet_sentence_still_passes():
     }
     answer = _answer(
         None,
-        "The risk indicator for FI0008804729 is 2.",
+        "The risk indicator for FI0008804729 is 2 (määritetty 2).",
         (_cite("FI0008804729", "määritetty 2"),),
         ("router",),
         route=_route(field=""),
@@ -187,6 +219,7 @@ def test_pinned_chunk_outside_the_eight_fails_retrieval_only():
     assert report["phases"]["grading"]["failures"] == []
     assert report["phases"]["grading"]["items"] == 0
     assert report["phases"]["answering"]["failures"] == []
+    assert report["phases"]["answering"]["items"] == 0
 
 
 def test_pinned_chunk_graded_out_fails_grading_only():

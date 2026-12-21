@@ -174,14 +174,21 @@ def test_the_two_date_fixture_cites_the_named_copy():
     assert score_two_dates(case, answers) == []
     wrong = deepcopy(answers)
     wrong[0]["quotes"] = [case["questions"][0]["other"]]
-    wrong[0]["sources"] = [case["documents"][1]["id"]]
+    wrong[0]["citations"][0]["source_id"] = case["documents"][1]["id"]
+    assert [miss["id"] for miss in score_two_dates(case, wrong)] == ["two-dates-both"]
+    wrong = deepcopy(answers)
+    wrong[0]["citations"][0]["section"] = "other"
+    assert [miss["id"] for miss in score_two_dates(case, wrong)] == ["two-dates-both"]
+    wrong = deepcopy(answers)
+    wrong[0]["answer"] = ""
     assert [miss["id"] for miss in score_two_dates(case, wrong)] == ["two-dates-both"]
 
 
 def _ask_two_dates(case: dict) -> list[dict]:
     index = MemoryIndex()
-    answers = run_two_dates(case, TwoDateChat(case), Embedder(), Search(index), index, WHEN)
-    assert {row["doc_id"] for row in index.rows.values()} == {copy["id"] for copy in case["documents"]}
+    answers = run_two_dates(case, TwoDateChat(case), Embedder(), Search(index), index, WHEN, "eval-run-")
+    assert {row["doc_id"] for row in index.rows.values()} == {f"eval-run-{copy['id']}" for copy in case["documents"]}
+    assert {row["owner_id"] for row in index.rows.values()} == {"eval-run-user-a"}
     return answers
 
 

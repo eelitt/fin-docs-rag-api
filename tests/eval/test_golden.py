@@ -123,7 +123,7 @@ _COST_ROUTES = (
     "advice-low-suitability",
     "near-pharos-phoebus",
     "near-eurooppa",
-    "retrieve-bad-quote",
+    "retrieve-lyhytkorko-charge",
 )
 
 
@@ -160,6 +160,36 @@ def test_golden_set_passes_on_fakes():
     pinned = [item["id"] for item in golden["items"] if item.get("chunk_id")]
     assert [row["id"] for row in report["pin_ranks"]] == pinned
     assert all(isinstance(row["rank"], int) for row in report["pin_ranks"])
+
+
+def test_golden_evidence_exists_in_the_public_pdfs_and_split_cost_rows_answer():
+    from dataclasses import replace
+
+    from fin_docs_rag.domain.verify import quote_in_text
+    from fin_docs_rag.ingest.run import iter_local_documents
+
+    items = [item for item in load_golden()["items"] if item["outcome"]["kind"] == "source"]
+    chunks = {
+        chunk.id: replace(chunk, title=document["title"])
+        for document, _, parts, _ in iter_local_documents()
+        for chunk in parts
+    }
+    for item in items:
+        chunk = chunks[item["chunk_id"]]
+        assert quote_in_text(item["outcome"]["quote"], chunk.text), item["id"]
+        if item["id"] not in _COST_ROUTES:
+            continue
+        case = {"items": [item]}
+        deps = replace(_deps(case), search=PublicChunkSearch(chunk))
+        assert run_items({"items": [item], "k": 8, "version": "test"}, deps)["ok"], item["id"]
+
+
+class PublicChunkSearch:
+    def __init__(self, chunk):
+        self.chunk = chunk
+
+    def hybrid(self, query, vector, isin_filter, doc_ids=None, scope=None):
+        return [self.chunk]
 
 
 def test_different_holding_periods_are_both_stated():
