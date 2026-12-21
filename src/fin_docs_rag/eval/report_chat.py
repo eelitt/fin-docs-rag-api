@@ -1,7 +1,10 @@
 import json
+from copy import deepcopy
 from pathlib import Path
 
 from fin_docs_rag.domain.models import Chunk
+from fin_docs_rag.domain.report_chat import map_report_field
+from fin_docs_rag.domain.verify import financial_field, figures_in, quote_in_text, same_number, walk_leaves
 from fin_docs_rag.pipeline import AskDeps
 from fin_docs_rag.ports import ModelCall
 from fin_docs_rag.report_chat import ChatAsk, answer_report_chat
@@ -17,26 +20,59 @@ def load_report_chat_golden(path: Path | None = None) -> dict:
 
 def score_report_chat(golden: dict, observed: list[dict]) -> dict:
     misses = []
+    denominators = {"rewrite": 0, "retrieval": 0, "selection": 0, "answer": len(observed)}
     answered_when_absent = 0
+    abstained_when_present = 0
     for item, row in zip(golden["items"], observed, strict=True):
+        trace = row.get("trace") or {}
+        if item.get("rewrite"):
+            denominators["rewrite"] += 1
+            expected = map_report_field(item["rewrite"])
+            rewritten = row.get("rewritten") or ""
+            if not rewritten or expected != map_report_field(rewritten) or figures_in(rewritten):
+                misses.append({"id": item["id"], "phase": "rewrite", "actual": "rewrite intent mismatch"})
+        if "search" in item:
+            denominators["retrieval"] += 1
+            if row.get("searched") != item["search"]:
+                misses.append({"id": item["id"], "phase": "retrieval", "actual": "unexpected search behavior"})
+        if item.get("source") == "document":
+            denominators["selection"] += 1
+            if not trace.get("kept") or not row.get("quotes"):
+                misses.append({"id": item["id"], "phase": "selection", "actual": "expected evidence missing"})
+        if row.get("scope_violation"):
+            misses.append({"id": item["id"], "phase": "retrieval", "actual": "out-of-scope evidence"})
+        if item.get("source") and not row.get("answer"):
+            abstained_when_present += 1
         if item.get("reason") in {"not_in_corpus", "advice_refused", "out_of_context"} and row.get("answer"):
             answered_when_absent += 1
         if row.get("reason") != item.get("reason"):
-            misses.append({"id": item["id"], "expected": item.get("reason"), "actual": row.get("reason")})
+            misses.append({"id": item["id"], "phase": "answer", "expected": item.get("reason"), "actual": row.get("reason")})
             continue
         if item.get("source") and row.get("source") != item["source"]:
-            misses.append({"id": item["id"], "expected": item["source"], "actual": row.get("source")})
-        if item.get("quote") and item["quote"] not in (row.get("quotes") or []):
-            misses.append({"id": item["id"], "expected": item["quote"], "actual": row.get("quotes")})
-        if item.get("search") is False and row.get("searched"):
-            misses.append({"id": item["id"], "expected": "no search", "actual": "searched"})
-        if item.get("rewrite") and item["rewrite"].casefold() not in (row.get("rewritten") or "").casefold():
-            misses.append({"id": item["id"], "expected": item["rewrite"], "actual": row.get("rewritten")})
+            misses.append({"id": item["id"], "phase": "answer", "expected": item["source"], "actual": row.get("source")})
+        quotes = row.get("quotes") or []
+        if item.get("quote") and not any(quote_in_text(item["quote"], quote) for quote in quotes):
+            misses.append({"id": item["id"], "phase": "answer", "actual": "expected quote missing"})
+        if item.get("field") and not any(
+            financial_field(quote) == item["field"]
+            and any(same_number(value, item["number"]) for value in figures_in(quote))
+            for quote in quotes
+        ):
+            misses.append({"id": item["id"], "phase": "answer", "actual": "field or value mismatch"})
         if item.get("quote") == "0,30 %" and "9,9" in (row.get("answer") or ""):
-            misses.append({"id": item["id"], "expected": "stored quote", "actual": row.get("answer")})
+            misses.append({"id": item["id"], "phase": "answer", "actual": "forged history number in answer"})
+    phases = {}
+    for phase, count in denominators.items():
+        failures = sorted({miss["id"] for miss in misses if miss["phase"] == phase})
+        phases[phase] = {
+            "items": count, "passed": max(0, count - len(failures)),
+            "failures": [{"id": item_id} for item_id in failures],
+        }
     return {
+        "phases": phases,
         "ok": answered_when_absent == 0 and not misses,
         "answered_when_absent": answered_when_absent,
+        "abstained_when_present": abstained_when_present,
         "misses": misses,
     }
 
@@ -48,17 +84,27 @@ def run_report_chat_fakes(golden: dict) -> list[dict]:
 def _run_item(golden: dict, item: dict) -> dict:
     chat = _Chat(item, golden)
     search = _Search(golden["pdf"])
+    return run_item(golden, item, chat, _Embedder(), search, "doc-1", "user-a")
+
+
+def run_item(golden, item, chat, embedder, search, doc_id, owner):
+    report = deepcopy(golden["report"])
+    if item.get("legacy"):
+        report.pop("grounding_version", None)
+    for _path, cell in walk_leaves(report["fields"]):
+        if cell.get("citation"):
+            cell["citation"]["source_id"] = doc_id
     result = answer_report_chat(
         ChatAsk(
-            request_id="11111111-1111-1111-1111-111111111111",
-            owner_id="user-a",
-            document_id="doc-1",
+            request_id=item["id"],
+            owner_id=owner,
+            document_id=doc_id,
             document_name="lyhyt.pdf",
             question=item["question"],
             history=item.get("history") or [],
-            report=golden["report"],
+            report=report,
             known={
-                "document_id": "doc-1",
+                "document_id": doc_id,
                 "document_name": "lyhyt.pdf",
                 "isin": "FI0008804729",
                 "product_name": "Lyhytkorko",
@@ -66,7 +112,7 @@ def _run_item(golden: dict, item: dict) -> dict:
                 "shelf": [{"isin": "FI0008804687", "product": "Rahasto sijoittaa korkoihin."}],
             },
         ),
-        AskDeps(chat, _Embedder(), search, {"funds": []}),
+        AskDeps(chat, embedder, search, {"funds": []}),
     )
     return {
         "reason": result.answer.reason,
@@ -74,7 +120,10 @@ def _run_item(golden: dict, item: dict) -> dict:
         "answer": result.answer.answer,
         "quotes": [citation.quote for citation in result.answer.citations],
         "searched": search.calls > 0,
+        "scope_violation": getattr(search, "scope_violation", False)
+        or any(citation.source_id != doc_id for citation in result.answer.citations),
         "rewritten": chat.rewritten,
+        "trace": result.answer.trace,
     }
 
 

@@ -104,7 +104,7 @@ def _answer() -> Answer:
     return Answer("11111111-1111-1111-1111-111111111111", None, "The ongoing cost is 0.3 (0,30 %).", (), (), (), {"children": []})
 
 
-def _client(documents, jobs, blobs, chat=None, now=None, ask=None, read_sheet=None):
+def _client(documents, jobs, blobs, chat=None, now=None, ask=None, read_sheet=None, record=None, eval_log=None):
     calls = {"n": 0}
 
     def default_chat(ask_body):
@@ -127,6 +127,8 @@ def _client(documents, jobs, blobs, chat=None, now=None, ask=None, read_sheet=No
         uploads=blobs,
         clock=lambda: WHEN,
         static_dir=None,
+        write_trace=record,
+        eval_log=eval_log,
     )
     return app, calls
 
@@ -440,3 +442,38 @@ def test_sheet_read_failure_is_503_and_does_not_advance_the_cap():
     assert stated.json()["source"] == "report"
     assert limited.status_code == 429
     assert calls["n"] == 20
+
+
+def test_chat_telemetry_filters_content_and_survives_storage_failure():
+    documents, jobs, blobs = _ready()
+    emitted = []
+    stored = []
+
+    class EvalLog:
+        def add_ask(self, trace, _when):
+            stored.append(trace)
+            raise DependencyFailure("unavailable")
+
+    def chat(_ask):
+        base = _answer()
+        trace = {
+            "chunk_ids": ["private-id"], "route": {"search_query": "private text"},
+            "draft": {"citations": [{"quote": "private text"}]},
+            "children": [{"name": "rewrite", "input_tokens": 2, "text": "private text"}],
+        }
+        return ChatResult(Answer(base.request_id, None, base.answer, (), (), (), trace), "report")
+
+    app, _ = _client(documents, jobs, blobs, chat=chat, record=emitted.append, eval_log=EvalLog())
+    with TestClient(app) as client:
+        outdated = client.post("/documents/doc-1/chat", headers=_A, json={"report_version": 2, "question": "private text"})
+        response = client.post("/documents/doc-1/chat", headers=_A, json={"report_version": 1, "question": "private text"})
+    assert outdated.status_code == 409
+    assert response.status_code == 200
+    assert len(stored) == 1
+    assert [entry["http_status"] for entry in emitted] == [409, 200]
+    assert stored[0]["surface"] == "report_chat"
+    assert stored[0]["source"] == "report"
+    assert stored[0]["rewritten"] is True
+    assert stored[0]["retrieved_count"] == 1
+    assert "private" not in json.dumps(emitted)
+    assert "user-a" not in json.dumps(stored)

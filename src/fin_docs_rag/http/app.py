@@ -157,6 +157,8 @@ def create_app(
         uploads=uploads,
         read_sheet=read_sheet,
         record=record,
+        eval_log=eval_log,
+        clock=tick,
     )
     register_eval(
         app,

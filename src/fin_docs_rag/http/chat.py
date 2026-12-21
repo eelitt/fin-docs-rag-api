@@ -1,3 +1,4 @@
+import logging
 import uuid
 from collections.abc import Callable
 
@@ -6,11 +7,13 @@ from fastapi.responses import JSONResponse
 
 from fin_docs_rag.domain.records import Document, User
 from fin_docs_rag.domain.report_chat import known_context
-from fin_docs_rag.http.ask import public_trace, record_failure
+from fin_docs_rag.http.ask import public_trace
 from fin_docs_rag.http.sign_in import unauthorized
 from fin_docs_rag.http.stored_report import stored_report
-from fin_docs_rag.ports import BlobStore, DependencyFailure, DocumentStore, JobStore
+from fin_docs_rag.ports import BlobStore, DependencyFailure, DocumentStore, EvalLog, JobStore
 from fin_docs_rag.report_chat import ChatAsk, ChatRejected, ChatResult
+
+logger = logging.getLogger(__name__)
 
 _FIELDS = {"question", "history", "report_version"}
 _HISTORY = {"question", "answer"}
@@ -32,40 +35,83 @@ def register_chat(
     uploads: BlobStore | None,
     read_sheet: Callable[[], dict],
     record: Callable[[dict], None],
+    eval_log: EvalLog | None = None,
+    clock=None,
 ) -> None:
     accepted: list[float] = []
 
+    def record_chat(status, reason, started, trace=None, source=None, request_id=None, kept=0):
+        summary = {
+            "surface": "report_chat",
+            "http_status": status,
+            "reason": reason,
+            "latency_ms": int((now() - started) * 1000),
+        }
+        if request_id is not None:
+            data = trace or {}
+            children = [
+                {key: call[key] for key in ("name", "prompt_id", "deployment", "model_version",
+                     "latency_ms", "input_tokens", "output_tokens", "attempts") if key in call}
+                for call in data.get("children", [])
+            ]
+            summary.update(
+                request_id=request_id, source=source,
+                retrieved_count=len(data.get("chunk_ids") or []), kept_count=kept,
+                retrieval_attempts=data.get("retrieval_attempts", 0), retrieval_ms=data.get("retrieval_ms", 0),
+                rewritten=any(call.get("name") == "rewrite" for call in children),
+                total_tokens=data.get("total_tokens", 0), cost_usd=data.get("cost_usd", 0),
+                children=children,
+            )
+        try:
+            record(summary)
+        except Exception:
+            logger.warning("report chat trace export failed")
+        if eval_log is not None and clock is not None and request_id is not None:
+            try:
+                eval_log.add_ask(summary, clock())
+            except Exception:
+                logger.warning("report chat trace persistence failed")
+
     @app.post("/documents/{document_id}/chat")
     async def chat_route(document_id: str, request: Request):
+        started = now()
         if not _safe_document_id(document_id):
+            record_chat(400, "unknown_field", started)
             return JSONResponse(status_code=400, content={"error": "unknown_field"})
         body = await _body(request)
         failure = _reject(body)
         if failure is not None:
+            record_chat(400, failure, started)
             return JSONResponse(status_code=400, content={"error": failure})
         try:
             user = signed_in(request)
             if user is None:
+                record_chat(401, "unauthorized", started)
                 return unauthorized()
             found = _owned_upload(documents, document_id, user)
             if found is None:
+                record_chat(404, "not_found", started)
                 return JSONResponse(status_code=404, content={"error": "not_found"})
             current = stored_report(jobs, uploads, found.id)
             if current is None:
+                record_chat(404, "not_found", started)
                 return JSONResponse(status_code=404, content={"error": "not_found"})
             version, report = current
             if body["report_version"] != version:
+                record_chat(409, "report_updated", started)
                 return JSONResponse(
                     status_code=409,
                     content={"error": "report_updated", "report_version": version, "report": report},
                 )
             known = _known(found, report, user.subject, documents, jobs, uploads, read_sheet)
-        except DependencyFailure as error:
-            record_failure(record, error)
+        except DependencyFailure:
+            record_chat(503, "unavailable", started)
             return JSONResponse(status_code=503, content={"error": "unavailable"})
         if chat_document is None:
+            record_chat(503, "unavailable", started)
             return JSONResponse(status_code=503, content={"error": "unavailable"})
         if not _allow(accepted, now):
+            record_chat(429, "rate_limited", started)
             return JSONResponse(status_code=429, content={"error": "rate_limited"})
         ask = ChatAsk(
             request_id=str(uuid.uuid4()),
@@ -80,15 +126,17 @@ def register_chat(
         try:
             result = chat_document(ask)
         except ChatRejected as error:
+            record_chat(400, error.code, started, error.trace, request_id=ask.request_id)
             return JSONResponse(status_code=400, content={"error": error.code})
         except DependencyFailure as error:
-            record_failure(record, error)
+            record_chat(503, "unavailable", started, error.trace, request_id=ask.request_id)
             return JSONResponse(
                 status_code=503,
                 content={"error": "unavailable", "request_id": ask.request_id},
             )
         public = public_trace(result.answer.trace)
-        record(public)
+        record_chat(200, result.answer.reason or "answered", started, result.answer.trace,
+                    result.source, ask.request_id, len(result.answer.chunk_ids))
         payload = result.answer.to_dict()
         payload["trace"] = public
         if result.source:

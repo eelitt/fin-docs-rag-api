@@ -1,9 +1,11 @@
+import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from fin_docs_rag.domain.calculate import cited, compare_sentence, lookup_sentence
 from fin_docs_rag.domain.isin import is_isin, isins_in
 from fin_docs_rag.domain.models import (
+    GROUNDING_VERSION,
     NUMERIC_COLUMNS,
     Answer,
     Chunk,
@@ -12,7 +14,9 @@ from fin_docs_rag.domain.models import (
     cell_from_dict,
 )
 from fin_docs_rag.domain.scope import document_scope, owned_and_public_scope, owned_scope
-from fin_docs_rag.domain.verify import citation_for, grounded_answer, quote_failure
+from fin_docs_rag.domain.verify import (
+    citation_for, conflicting_field_values, evidence_row, figures_in, financial_fields, quote_has_unit, quote_in_text,
+)
 from fin_docs_rag.ports import Chat, DependencyFailure, Embedder, ModelCall, Searcher
 from fin_docs_rag.steps.answer import draft_answer
 from fin_docs_rag.steps.grade import grade
@@ -33,7 +37,7 @@ def answer_question(envelope: RequestEnvelope, deps: AskDeps) -> Answer:
     started = time.perf_counter()
     children: list[tuple[str, ModelCall]] = []
     pre_grade: list[str] = []
-    phase = {"route": None, "kept": [], "draft": None}
+    phase = {"route": None, "kept": [], "draft": None, "retrieval_attempts": 0, "retrieval_ms": 0}
     deps.chat.last_call = None
     deps.embedder.last_call = None
     try:
@@ -75,10 +79,11 @@ def _after_route(envelope, decided, deps, children, pre_grade, phase):
         return _search(envelope, decided, subjects, deps, children, phase)
     decided = _sri_from_question(question, decided, subjects, rows)
     field = decided.comparison_field
-    if _is_lookup(decided, subjects, rows, field):
+    verified_sheet = deps.sheet.get("grounding_version") == GROUNDING_VERSION
+    if verified_sheet and _is_lookup(decided, subjects, rows, field):
         prose, citations = _lookup(subjects[0], field, rows[subjects[0]])
         return prose, citations, None, [], [], pre_grade
-    if _is_compare(decided, subjects, rows, field):
+    if verified_sheet and _is_compare(decided, subjects, rows, field):
         prose, citations = _compare(subjects[0], rows[subjects[0]], subjects[1], rows[subjects[1]], field)
         return prose, citations, None, [], [], pre_grade
     return _search(envelope, decided, subjects, deps, children, phase)
@@ -95,15 +100,29 @@ def _route_body(decided: Route) -> dict:
 
 
 def _search(envelope, decided, subjects, deps, children, phase):
+    result = _search_once(envelope, decided, subjects, deps, children, phase)
+    if result[2] == "not_in_corpus" and decided.search_query.strip().casefold() not in {"", envelope.question.casefold()}:
+        return _search_once(envelope, replace(decided, search_query=envelope.question), subjects, deps, children, phase)
+    return result
+
+
+def _search_once(envelope, decided, subjects, deps, children, phase):
     names = [fund for fund in decided.funds if fund and not is_isin(fund)]
     query = decided.search_query.strip() or envelope.question
     for name in names:
         if name.casefold() not in query.casefold():
             query = f"{query} {name}"
-    chunks, embed_call = retrieve(
-        query, subjects or None, deps.embedder, deps.search, envelope.question, _scope(envelope)
-    )
+    retrieval_started = time.perf_counter()
+    phase["retrieval_attempts"] += 1
+    try:
+        chunks, embed_call = retrieve(
+            query, subjects or None, deps.embedder, deps.search, envelope.question, _scope(envelope)
+        )
+    finally:
+        phase["retrieval_ms"] += int((time.perf_counter() - retrieval_started) * 1000)
     children.append(("embed", embed_call))
+    if envelope.scope_kind == "document":
+        chunks = [chunk for chunk in chunks if chunk.doc_id == envelope.scope_document_id]
     pre_grade = [chunk.id for chunk in chunks]
     phase["kept"] = []
     phase["draft"] = None
@@ -121,17 +140,103 @@ def _search(envelope, decided, subjects, deps, children, phase):
     draft, answer_call = draft_answer(envelope.question, envelope.instrument_ids, kept, deps.chat)
     children.append(("answer", answer_call))
     by_id = {chunk.id: chunk for chunk in kept}
-    phase["draft"] = _draft_body(draft, by_id)
     kept_ids = [chunk.id for chunk in kept]
     if draft.get("reason") == "advice_refused":
         return None, [], "advice_refused", [], [], pre_grade
     if not draft.get("can_answer"):
-        return None, [], "not_in_corpus", kept_ids, titles, pre_grade
-    pairs = [(item["chunk_id"], item["quote"]) for item in draft.get("citations", [])]
-    if not grounded_answer(draft.get("answer", ""), pairs, by_id):
+        reason = "ungrounded" if draft.get("reason") == "ungrounded" else "not_in_corpus"
+        return None, [], reason, kept_ids, titles, pre_grade
+    citations, drop = _verified_citations(envelope.question, decided, subjects, draft, by_id, chunks)
+    phase["draft"] = {
+        "can_answer": True, "reason": draft.get("reason") or "",
+        "citations": draft.get("citations", []),
+    }
+    if drop:
+        phase["draft"]["drop"] = drop
         return None, [], "ungrounded", kept_ids, [], pre_grade
-    citations = [citation_for(by_id[chunk_id], quote) for chunk_id, quote in pairs]
-    return draft["answer"], citations, None, kept_ids, [], pre_grade
+    return "\n".join(citation.quote for citation in citations), citations, None, kept_ids, [], pre_grade
+
+
+def _verified_citations(question, decided, subjects, draft, chunks, retrieved):
+    fields = financial_fields(question)
+    if "product_name" in fields and not re.search(r"product name|tuotteen nimi", question, re.I):
+        fields.remove("product_name")
+    if len(fields) > 1:
+        return [], "multiple fields require separately verified evidence"
+    field = next(iter(fields), decided.comparison_field)
+    if re.search(r"scenario|skenaario|stress", question, re.I):
+        from fin_docs_rag.domain.report_chat import map_report_field
+
+        field = map_report_field(question) or "unsupported_scenario"
+    if re.search(r"\b[1-9]\d*\s*[- ]?\s*(?:years?|vuot\w*|months?|kuukautta)\b", question, re.I):
+        if not field.startswith("performance_scenarios."):
+            return [], "period not established"
+    dates = set(re.findall(r"\b\d{1,2}\.\d{1,2}\.\d{4}\b", question))
+    currencies = set(re.findall(r"\b(?:EUR|USD|GBP|SEK)\b|[€$£]", question, re.I))
+    citations = []
+    cited_names = set()
+    values = {}
+    named = [name.casefold() for name in decided.funds if name and not is_isin(name)]
+    mentioned = [name for name in named if name in question.casefold()]
+    if mentioned:
+        named = mentioned
+    elif subjects:
+        named = []
+    for item in draft.get("citations") or []:
+        chunk = chunks.get(item["chunk_id"])
+        quote = item["quote"]
+        if chunk is None or not quote_in_text(quote, chunk.text):
+            return [], "quote not in the chunk"
+        selected_field = field or item.get("field", "")
+        if selected_field:
+            row = evidence_row(selected_field, chunk, quote)
+            if row is None or not quote_has_unit(selected_field, quote):
+                return [], "field or unit not established"
+            if selected_field in NUMERIC_COLUMNS and conflicting_field_values(
+                selected_field, [part for part in chunks.values() if part.doc_id == chunk.doc_id]
+            ):
+                return [], "conflicting values"
+            key = (chunk.doc_id, selected_field)
+            numbers = tuple(figures_in(row))
+            if key in values and values[key] != numbers:
+                return [], "conflicting values"
+            values[key] = numbers
+            quote = row
+        else:
+            context = [line.strip() for line in chunk.text.splitlines()
+                       if quote_in_text(quote, line)]
+            if len(set(context)) != 1:
+                return [], "excerpt context not established"
+            quote = context[0]
+        if not quote_in_text(quote, chunk.text):
+            return [], "excerpt exceeds evidence limits"
+        named_context = " ".join((chunk.title, chunk.section, quote)).casefold()
+        matching_names = {name for name in named if name in named_context}
+        if named and not matching_names:
+            return [], "fund not established"
+        cited_names.update(matching_names)
+        if dates and any(date not in quote and not any(
+            part.doc_id == chunk.doc_id and part.section in {"preamble", "purpose", "product", "what"}
+            and any(line.strip() == date for line in part.text.splitlines())
+            for part in retrieved
+        ) for date in dates):
+            return [], "document date not established"
+        for currency in currencies:
+            aliases = {"eur": r"eur|euroa?|€", "usd": r"usd|dollars?|\$", "gbp": r"gbp|pounds?|£"}
+            pattern = aliases.get({"€": "eur", "$": "usd", "£": "gbp"}.get(currency, currency.casefold()), currency)
+            if not re.search(r"(?<!\w)(?:" + pattern + r")(?!\w)", quote, re.I):
+                return [], "currency not established"
+        citation = citation_for(chunk, quote)
+        if citation not in citations:
+            citations.append(citation)
+    if not citations:
+        return [], "quote not in the chunk"
+    cited_docs = {citation.source_id for citation in citations}
+    if len(subjects) > 1 and not set(subjects).issubset(cited_docs):
+        return [], "fund not established"
+    if not set(named).issubset(cited_names):
+        return [], "fund not established"
+    return citations, None
 
 
 def _scope(envelope):
@@ -250,24 +355,6 @@ def _chat_name(children) -> str:
     return "answer"
 
 
-def _draft_body(draft: dict, chunks: dict[str, Chunk]) -> dict:
-    citations = []
-    for item in draft.get("citations") or []:
-        if isinstance(item, dict) and "chunk_id" in item and "quote" in item:
-            citations.append({"chunk_id": item["chunk_id"], "quote": item["quote"]})
-    pairs = [(item["chunk_id"], item["quote"]) for item in citations]
-    body = {
-        "can_answer": bool(draft.get("can_answer")),
-        "reason": draft.get("reason") or "",
-        "citations": citations,
-    }
-    if body["can_answer"]:
-        drop = quote_failure(draft.get("answer") or "", pairs, chunks)
-        if drop:
-            body["drop"] = drop
-    return body
-
-
 def _span(envelope, children, pre_grade, reason, started, phase) -> dict:
     elapsed = int((time.perf_counter() - started) * 1000)
     span = root_span(
@@ -282,4 +369,6 @@ def _span(envelope, children, pre_grade, reason, started, phase) -> dict:
     span["route"] = phase["route"]
     span["kept"] = list(phase["kept"])
     span["draft"] = phase["draft"]
+    span["retrieval_attempts"] = phase["retrieval_attempts"]
+    span["retrieval_ms"] = phase["retrieval_ms"]
     return span

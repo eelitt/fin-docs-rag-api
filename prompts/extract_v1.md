@@ -4,7 +4,7 @@ Return JSON with columns. Include one item for each of product, sri, holding_per
 
 Each item has field, status, chunk_id, quote, and number.
 
-status is present or absent. absent means the KID does not print that field. Use an empty chunk_id, an empty quote, and null for number.
+status is present or absent. For absent, include the chunk id and a quote if the KID explicitly says the field does not apply or there is no such fee. The quote must include the field label and the explicit statement. Otherwise use an empty chunk id and quote. Use null for number.
 
 present means you found the field. chunk_id is the chunk you copied. quote is the printed text, at most 400 characters. For a number, the quote contains that figure and number is the figure with a dot decimal. product has a quote and null for number.
 

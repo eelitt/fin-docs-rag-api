@@ -23,3 +23,24 @@ def test_report_chat_golden_passes_on_fakes():
         "hostile-history",
         "forged-answer",
     }
+
+
+def test_live_report_chat_runner_requires_a_dedicated_index_and_guards_scope():
+    import pytest
+    from fin_docs_rag.domain.models import Chunk
+    from fin_docs_rag.domain.scope import document_scope, owned_scope
+    from fin_docs_rag.eval.report_chat_live import _Search, evaluation_index
+
+    for name in ("", "chunks", "eval-report-chat-prod"):
+        with pytest.raises(ValueError):
+            evaluation_index(name, "eval-report-chat-prod")
+    assert evaluation_index("eval-report-chat-test", "chunks") == "eval-report-chat-test"
+
+    class Search:
+        def hybrid(self, *_args):
+            return [Chunk("wrong:costs:1:0", "wrong", "costs", 1, 0, "Decoy")]
+
+    search = _Search(Search(), "owner", "target")
+    assert search.hybrid("cost", [0.0], None, scope=document_scope("owner", "target")) == []
+    assert search.scope_violation
+    assert search.hybrid("cost", [0.0], None, scope=owned_scope("owner")) == []

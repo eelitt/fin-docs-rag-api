@@ -1,6 +1,6 @@
 import json
 
-from fin_docs_rag.domain.models import REPORT_FIELDS
+from fin_docs_rag.domain.models import GROUNDING_VERSION, REPORT_FIELDS
 from fin_docs_rag.domain.records import Analysis, Document, Report, RoleCall
 from fin_docs_rag.domain.scope import document_scope
 from fin_docs_rag.domain.verify import checked_report, kept_sentences, stated_quotes, walk_leaves
@@ -107,7 +107,7 @@ def run_analysis(document: Document, deps, job_id: str, children: list[dict], on
             history.event("validated", dropped=len(rejected))
         dropped = dropped + rejected
         deps.jobs.save_scorer(job_id, {"analysis": data, "dropped": dropped})
-        deps.jobs.save_analysis(Analysis(document.id, version, "checked", stored, deps.clock(), job_id))
+        deps.jobs.save_analysis(Analysis(document.id, version, "checked", {**stored, "_grounding_version": GROUNDING_VERSION}, deps.clock(), job_id))
         evidence = _stated_ids(data, stored)
         if not _gaps(stored) or passes == 1 + EXTRA_SEARCHES:
             noted(deps, job_id, children, "check", "", None, evidence, passes)
@@ -143,7 +143,11 @@ def write_report(document: Document, deps, job_id: str, children: list[dict], st
     if not isinstance(sentences, list) or any(not isinstance(item, str) for item in sentences):
         raise ValueError("The model did not return a list of sentences.")
     kept = kept_sentences(sentences, quotes)
-    body = {"fields": analysis.structured_result, "summary": kept}
+    fields = dict(analysis.structured_result)
+    grounding_version = fields.pop("_grounding_version", None)
+    body = {"fields": fields, "summary": kept}
+    if grounding_version == GROUNDING_VERSION:
+        body["grounding_version"] = grounding_version
     location = f"reports/{document.id}/{analysis.version}.json"
     deps.blobs.put(location, json.dumps(body).encode())
     row = deps.documents.load(document.id)

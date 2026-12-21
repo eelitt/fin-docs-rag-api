@@ -46,7 +46,7 @@ def _sheet():
                 "exit_cost": {"state": "not_stated"},
             }
         )
-    return {"funds": funds}
+    return {"grounding_version": 1, "funds": funds}
 
 
 def _chunk(raw: dict) -> Chunk:
@@ -66,7 +66,7 @@ class ScriptedChat:
         if prompt_id == "grade_v2":
             relevant = set(item["fake"].get("relevant", []))
             return {"chunks": [{"id": row["id"], "relevant": row["id"] in relevant} for row in payload["chunks"]]}
-        if prompt_id == "answer_v2":
+        if prompt_id == "answer_v3":
             return item["fake"]["draft"]
         raise AssertionError(prompt_id)
 
@@ -90,7 +90,7 @@ class ScriptedSearch:
         matches = [
             item
             for item in self.items
-            if item["fake"]["route"]["search_query"] and item["fake"]["route"]["search_query"] in query
+            if query == item["question"] or (item["fake"]["route"]["search_query"] and item["fake"]["route"]["search_query"] in query)
         ]
         if len(matches) != 1:
             raise AssertionError(query)

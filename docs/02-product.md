@@ -1,28 +1,16 @@
-# Product
+# Product and API
 
-Updated: 2026-12-20
+[Request envelope](#request-envelope) · [Responses](#responses) · [Processing board](#processing-board) · [Report page](#report-page) · [Evaluation](#evaluation)
 
-## One sentence
-
-A research aid keeps a public shelf of fund KIDs that anyone can read and ask about, and lets a signed-in person upload a PDF, watch it through processing, read the stored report, and ask about that report.
-
-## User
-
-A person comparing a shortlist of public funds, including an advisor preparing for a client conversation. They would otherwise open each KID and copy the same fields by hand. They do not receive a personal portfolio recommendation, and the sheet does not say which fund to buy. A signed-in person can also upload a public or synthetic PDF, read the stored report of that file, and ask about that report.
+Anyone can compare public Finnish fund documents. Signed-in users can upload public or synthetic PDFs and ask about stored reports. The product supports research and comparison without personal recommendations.
 
 ## Corpus
 
-Confirmed 2026-11-24.
-
-- 8–15 public PRIIPs KIDs from Finnish fund companies, more than one company.
-- One longer public report section so a follow-up question is not only short-form.
-- A `sources` manifest in the repo: title, publisher, URL, retrieved date, license note.
-- Prefer documents the publisher makes public for investors. Do not commit a PDF if the license is unclear. Store the manifest and a download script, and gitignore the binaries.
-- The repo, the UI, and these docs name no bank and no fund company. The sources manifest lists the public documents that were indexed. Pick them from more than one company.
+The [manifest](../sources/manifest.json) identifies the public KIDs and longer report, source URLs, retrieval dates and redistribution notes. The [download script](../scripts/download_sources.py) stores originals in ignored `data/pdfs/`. Keep public source PDFs with unclear redistribution rights out of Git. The synthetic [upload fixtures](../eval/upload/) are separate.
 
 ## Fact sheet
 
-The sheet is the public shelf. It is built when the KIDs are indexed, one row per fund. Loading it does not call the model. `POST /ask` answers a question on the shelf or, for a signed-in person, inside a chosen scope. An upload runs `run_document`. That path is in `06-ai-architecture.md`.
+The sheet is the public shelf. It is built when the KIDs are indexed, one row per ISIN. Loading it does not call the model. `POST /ask` answers a question on the shelf or, for a signed-in person, inside a chosen scope. An upload runs `run_document`. See [the upload path](06-ai-architecture.md#upload-path).
 
 Columns:
 
@@ -40,14 +28,14 @@ The printed ongoing-cost row uses one of two labels: `Hallinnolliset maksut ja m
 Each cell is one of three states:
 
 - `stated` — the value, plus a citation (source id, title, page or section, quote). The quote passed the same check as a live answer: it is a substring of the kept chunk, it is at most 400 characters after whitespace collapse, and a Finnish figure in the quote matches the stored number. A longer quote fails the check.
-- `not_stated` — the KID does not print that field.
+- `not_stated` — the KID explicitly says it does not apply or is absent.
 - `not_extracted` — a value was claimed and the quote or figure check failed. The cell is empty. The failed value is not stored.
 
-A comparison of two funds is computed from those stored cells. It does not call the model. For two stated numbers, the sentence states both figures, both holding periods, and the difference. It does not say which fund to buy. If the holding periods differ, the sentence says both periods and does not rank the funds. A printed holding period of `3 kuukautta` is stored as the number `3`. The compare sentence labels a holding-period difference in years. If either cell is `not_stated` or `not_extracted`, the sentence says so and does not invent a difference. The page shows the two product sentences side by side from `GET /sheet`, with no arithmetic. `GET /compare` compares the ongoing-cost column only. `POST /ask` compares the column the router names.
+A comparison of two funds is computed from those stored cells. It does not call the model. For two stated numbers with comparable units, the sentence includes their difference. Cost comparisons include the holding periods when available. It does not say which fund to buy. If the holding periods differ, the sentence says both periods and does not rank the funds. A printed holding period of `3 kuukautta` is stored as the number `3`. The comparison converts stated years and months to months before subtracting. A value with an unknown unit produces no difference. If either cell is `not_stated` or `not_extracted`, the sentence says so and does not invent a difference. The page shows the two product sentences side by side from `GET /sheet`, with no arithmetic. `GET /compare` compares the ongoing-cost column only. `POST /ask` compares the column the router names.
 
 ## Questions the system must handle
 
-`POST /ask` is for a question the columns do not cover. The five checks stay:
+The public question flow covers five cases.
 
 1. Fact in a KID: a cost row, the risk indicator, or the recommended holding period. The answer cites document, section, and page when known. The sheet already holds these when extraction succeeded. A follow-up still has to cite them.
 2. Comparison across two funds on a field that both KIDs state, including the holding period each figure assumes. The numbers come from the stored cells. The model does not write the difference. "Which is cheaper?" is this comparison, not `advice_refused`.
@@ -59,7 +47,7 @@ A comparison of two funds is computed from those stored cells. It does not call 
 
 Answer prose is English, including the comparison sentence, the page, and the disclaimer. A question may be Finnish or English. A quote is copied from the document and is not translated. The product cell on the sheet is the printed sentence, in whatever language the KID uses. A holding period stays the printed phrase inside the English sentence.
 
-The model never writes a holding, a price, or a personal allocation. The sheet never writes those either.
+Keep personal account and portfolio data out of questions.
 
 A citation is `source_id`, `title`, `page` when the chunk has one, `section` when the chunk has one, and `quote`. The quote is the printed text that passed the check.
 
@@ -94,11 +82,11 @@ Returns the stored `sheet.json` document. No model call and no trace.
 
 `isin` is the row key. The cell keys are `product`, `sri`, `holding_period`, `ongoing_charge`, `entry_cost`, and `exit_cost`.
 
-`stated` has `quote` and `citation`. The citation `quote` is the same string as the cell `quote`. The numeric columns are `sri`, `holding_period`, `ongoing_charge`, `entry_cost`, and `exit_cost`. A stated numeric cell also has `number`, the parsed figure with a dot decimal. `product` has no `number`. A numeric column is `stated` only when one printed figure matches `number`. A `stated` cell may include `passage`, the collapsed chunk text. The quote stays the short printed token, such as `0,30 %`, `määritetty 2`, or `Suositeltu sijoitusaika: 3 kuukautta`. The model saying the field is absent stores `not_stated`. A claimed value that fails the quote or figure check stores `not_extracted`. Those two states are `{ "state": "…" }` and nothing else.
+`stated` has `quote` and `citation`. The citation `quote` is the same string as the cell `quote`. The numeric columns are `sri`, `holding_period`, `ongoing_charge`, `entry_cost`, and `exit_cost`. A stated numeric cell also has `number`, the parsed figure with a dot decimal. `product` has no `number`. A numeric column is `stated` only when one printed figure matches `number`. A `stated` cell may include `passage`, the collapsed chunk text. The quote stays the short printed token, such as `0,30 %`, `määritetty 2`, or `Suositeltu sijoitusaika: 3 kuukautta`. An absence claim needs explicit evidence to store `not_stated`. Missing or unverified evidence stores `not_extracted`. Those two states are `{ "state": "…" }` and nothing else.
 
 ### `GET /compare`
 
-Demo route. Query parameters are `isin_a` and `isin_b`, two ISINs from the public shelf. The access log may store them. Another app does not call this route. That app loads `GET /sheet` and compares on its own server, so a user's pair never arrives here.
+Demo route. Query parameters are `isin_a` and `isin_b`, two ISINs from the public shelf. The access log may store them.
 
 The compared column is the ongoing-cost column. No model call and no trace.
 
@@ -113,7 +101,7 @@ The compared column is the ongoing-cost column. No model call and no trace.
 }
 ```
 
-`field` is the ongoing-cost column key. `cell_a` and `cell_b` are sheet cells. The empty objects in the example stand in for those cells. A difference is filled only when both cells are `stated` and both have `number`. Otherwise the sentence names the cell that is `not_stated` or `not_extracted` and does not invent a difference.
+`field` is the ongoing-cost column key. `cell_a` and `cell_b` are sheet cells. The empty objects in the example stand in for those cells. A cost difference requires two stated percentage values. Otherwise the sentence names the cell that is `not_stated` or `not_extracted` and does not invent a difference.
 
 A missing parameter, a value that is not an ISIN, or the same ISIN twice is HTTP 400 with `{ "error": "invalid_instrument_id" }`. An ISIN that is not a row is HTTP 200. That cell is `null`, and the sentence says the fund is not on the sheet.
 
@@ -139,11 +127,11 @@ Every HTTP 200 uses one object. A refusal or abstention is HTTP 200, and `answer
 
 A sheet hit cites the stored cell. A comparison cites the two stored cells. Both leave `chunk_ids` and `documents_searched` empty.
 
-`trace` is the root span and its child spans. The root holds `request_id`, `caller`, latency in milliseconds, total tokens, cost in USD from the prices in `03-architecture.md`, the pre-grade chunk ids under `chunk_ids`, and `reason`. It holds `instrument_ids` only for `caller: demo`. Each child holds `name` (`embed`, `router`, `grade`, or `answer`), `prompt_id`, deployment name, model version, latency, and token counts. The question is not in the trace. A sheet hit has only the router child.
+`trace` is the root span and its child spans. The root holds `request_id`, `caller`, latency in milliseconds, total tokens, estimated cost in USD from [trace.py](../src/fin_docs_rag/trace.py), the pre-grade chunk ids under `chunk_ids`, and `reason`. It holds `instrument_ids` only for `caller: demo`. Each child holds `name` (`embed`, `router`, `grade`, or `answer`), `prompt_id`, deployment name, model version, latency, and token counts. The question is not in the trace. A sheet hit has only the router child.
 
 ### Errors
 
-A failed `/ask` check returns a different object, so a client cannot treat it as an abstention. HTTP 400, 401, 404, and 429 are `{ "error": "<code>" }` and nothing else. HTTP 503 is `{ "error": "unavailable", "request_id": "…" }`. The 503 trace stays in the log. It is not returned.
+A failed `/ask` check returns a different object, so a client cannot treat it as an abstention. HTTP 400, 401, 404, and 429 are `{ "error": "<code>" }` and nothing else. For an accepted request, HTTP 503 is `{ "error": "unavailable", "request_id": "…" }`. The 503 trace stays in the log. It is not returned.
 
 Checks run in this order and stop at the first failure. A failure here is not traced, the body is not stored, and the call does not count toward the rate limit. The server assigns `request_id` only after every check has passed.
 
@@ -160,28 +148,30 @@ Checks run in this order and stop at the first failure. A failure here is not tr
 | `scope` is `document` and that document is not one the signed-in subject owns | `not_found` | 404 |
 | This process has already accepted 20 `/ask` requests in the last 10 minutes | `rate_limited` | 429 |
 
-Missing `caller` becomes `demo`. Missing `instrument_ids` becomes `[]`. Until a second caller is registered there is no secret header and no Key Vault lookup. Any other `caller` is 401.
+Missing `caller` becomes `demo`. Missing `instrument_ids` becomes `[]`. Only `demo` is accepted.
 
-Search down, a model timeout, and a chat JSON schema that still fails after one retry are `unavailable` at HTTP 503. No answer prose. Search down and a timeout are not tried again. A schema failure records both attempts on the log span.
+Pipeline dependency failures return HTTP 503. See [retry behavior](06-ai-architecture.md#failure-modes).
 
-`POST /ask` allows 20 accepted requests per 10 minutes in the container process. The next accepted request is HTTP 429, the model is not called, and nothing is traced. The counter resets when the app scales to zero and is not shared across replicas. It is not the spend cap. The tokens-per-minute quota, the budget alert, and taking the app down are.
+`POST /ask` allows 20 accepted requests per 10 minutes in the container process. The next request within that window is HTTP 429, the model is not called, and nothing is traced. The counter resets when the app scales to zero and is not shared across replicas.
 
-### `POST /documents/{id}/chat`
+### Report chat
 
-A signed-in owner asks about one finished upload. The body requires `question` and the positive integer `report_version` from the board or document response. Optional `history` holds at most six `{question, answer}` pairs, with 1,000 characters per question and 2,000 per answer. A stale version returns HTTP 409 with `error: "report_updated"`, the current `report_version`, and the current `report`. The report page clears its conversation and shows the updated report. A stale request uses no model call or chat quota.
-
-Another user's document, a shelf id, a deleted document, or a document with no readable stored report is HTTP 404. Dependency outages during sign-in, ownership checks, report reads, or the shelf read are HTTP 503. Chat has its own in-process cap of 20 accepted calls per 10 minutes.
-
-A clear lookup about the open report can answer from one stated cell. Chat checks the latest message and its rewrite for advice and other known funds or documents. It uses the PDF for other questions that need an answer, including ambiguous field requests. The phrase `"suitable for me"` searches this PDF before returning `advice_refused` when the question is in scope. HTTP 200 is the `/ask` answer object plus `source` set to `report` or `document` when there is an answer.
+See [the report chat contract](report-questions.md#request-and-answer-rules) for `POST /documents/{document_id}/chat`, history limits, stale versions and error recovery.
 
 ## Request envelope
 
-Every `POST /ask` body is an envelope. The slot is there so a later app can call the same route. v1 does not accept personal data through it.
+Send a JSON object to `POST /ask`. A minimal public request looks like this.
 
-| Field | v1 rule |
+```json
+{"question": "What is the risk indicator for FI0008804729?"}
+```
+
+[The handler](../src/fin_docs_rag/http/ask.py) accepts the fields below.
+
+| Field | Rule |
 | --- | --- |
 | `request_id` | Optional UUID string. The server assigns one only after the error checks pass, returns it, and writes it on the trace. |
-| `caller` | Optional string. Missing becomes `demo`. `demo` is the same-origin page. Any other value is 401 until a second app is registered, and then needs the server secret from `03-architecture.md`. |
+| `caller` | Optional string. Missing becomes `demo`. `demo` is the same-origin page. Any other value returns HTTP 401. |
 | `instrument_ids` | Optional list of ISINs, at most 20, with no duplicates. Missing becomes an empty list. When the list is present, those ISINs are the subject of the call. The question text is not scanned for a second set of ids. |
 | `question` | Required string. Empty after the surrounding whitespace is removed, or longer than 1,000 characters after that, is HTTP 400 and does not call the model. |
 | `scope` | Optional. Missing means the public shelf, with no account. `document`, `owned`, and `owned_and_public` require the signed-in subject. `document` is one document that subject owns. `owned` is every document that subject owns. `owned_and_public` is those documents plus the public shelf. |
@@ -193,13 +183,11 @@ A missing `scope` keeps the shelf path: a sheet hit, hybrid search, grade, a cit
 
 The trace records `request_id` and `caller`. For `caller: demo` it also records `instrument_ids`. For any other caller it does not. Those ids stay in the calling app's log. The trace does not record the question. The model sees the question and, when the list is non-empty, the instrument ids. It does not see `caller`.
 
-A later caller may send `caller` set to another app the human owns, and ISINs from that app's screen. The call comes from that app's server, with a Key Vault secret in a header. The secret is not an envelope field. That app's browser does not call `/ask` and does not see the secret. Until that registration, the only caller is `demo`. Putting a holding or an amount in the envelope is a new decision: a named field, a retention rule, and a model deployment that stays in the EU. Global Standard does not qualify. The other app keeps its ledger. This API does not read it.
-
 ## Demo surface
 
 The product is an HTTP API. The demo is one page on the same service, so a reviewer opens one URL.
 
-The page opens on the public document board. A card lists the fields the sheet provides: the product sentence, the ISIN, and ongoing cost, risk indicator, and holding period when that cell is stated. A later field shows when the sheet or the file has it. Search matches the product sentence and the ISIN. Choosing two funds shows the comparison sentence and the two product sentences. The question box stays. Its examples are a passage in the longer report, a fact the corpus does not state, and "should I buy this?". An `/ask` response shows the answer, the citations, the refusal state, and a trace panel (chunks, model, tokens, estimated cost, latency). The sheet has no live trace, because that request did not call the model.
+The page opens on the public document board. A card lists the fields the sheet provides: the product sentence, the ISIN, and ongoing cost, risk indicator, and holding period when that cell is stated. Search matches the product sentence and the ISIN. Choosing two funds shows the comparison sentence and the two product sentences. The question box stays. Its examples are a passage in the longer report, a fact the corpus does not state, and "should I buy this?". An `/ask` response shows the answer, the citations, the refusal state, and a trace panel (chunks, model, tokens, estimated cost, latency). The sheet has no live trace, because that request did not call the model.
 
 ### Processing board
 

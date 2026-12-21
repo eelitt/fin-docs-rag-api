@@ -235,7 +235,13 @@ def _answering(item: dict, answer: Answer, sheet: dict) -> list[str]:
     return errors
 
 
-_QUOTE_DROPS = ("quote longer than 400", "quote not in the chunk", "figure not in the quote")
+_QUOTE_DROPS = {
+    "quote longer than 400", "quote not in the chunk", "figure not in the quote",
+    "field or unit not established", "period not established", "fund not established",
+    "document date not established", "currency not established", "conflicting values",
+    "multiple fields require separately verified evidence", "excerpt context not established",
+    "excerpt exceeds evidence limits",
+}
 
 
 def _quote_drop(answer: Answer) -> str:

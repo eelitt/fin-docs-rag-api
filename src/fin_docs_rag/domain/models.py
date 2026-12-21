@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+GROUNDING_VERSION = 1
+
 COLUMNS = (
     "product",
     "sri",

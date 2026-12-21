@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-02",
+  "version": "2026-12-21",
   "fixtures": [
     {
       "id": "happy",
@@ -28,9 +28,7 @@
           "number": null
         },
         "manufacturer": {
-          "state": "stated",
-          "quote": "Seligson & Co Rahastoyhtiö Oyj",
-          "number": null
+          "state": "not_extracted"
         },
         "isin": {
           "state": "stated",
@@ -43,23 +41,19 @@
           "number": null
         },
         "share_class": {
-          "state": "not_stated"
+          "state": "not_extracted"
         },
         "benchmark": {
-          "state": "not_stated"
+          "state": "not_extracted"
         },
         "intended_investor": {
-          "state": "not_stated"
+          "state": "not_extracted"
         },
         "depositary": {
-          "state": "stated",
-          "quote": "OP Säilytys Oy",
-          "number": null
+          "state": "not_extracted"
         },
         "investor_compensation": {
-          "state": "stated",
-          "quote": "ei ole Sijoittajien korvausrahaston suojaa",
-          "number": null
+          "state": "not_extracted"
         },
         "sri": {
           "state": "stated",
@@ -92,79 +86,53 @@
           "number": 0.07
         },
         "performance_fee": {
-          "state": "stated",
-          "quote": "0 EUR",
-          "number": 0
+          "state": "not_extracted"
         },
         "minimum_return": {
-          "state": "stated",
-          "quote": "Vähimmäistuottoa ei ole taattu. Sijoittaja voi menettää sijoituksensa kokonaan tai osittain.",
-          "number": null
+          "state": "not_extracted"
         },
         "performance_scenarios": {
           "1": {
             "example_amount": {
-              "state": "stated",
-              "quote": "EUR 10 000",
-              "number": 10000
+              "state": "not_extracted"
             },
             "stress": {
               "amount": {
-                "state": "stated",
-                "quote": "9 620 EUR",
-                "number": 9620
+                "state": "not_extracted"
               },
               "annual_return": {
-                "state": "stated",
-                "quote": "-3,76 %",
-                "number": -3.76
+                "state": "not_extracted"
               }
             },
             "unfavourable": {
               "amount": {
-                "state": "stated",
-                "quote": "9 630 EUR",
-                "number": 9630
+                "state": "not_extracted"
               },
               "annual_return": {
-                "state": "stated",
-                "quote": "-3,71 %",
-                "number": -3.71
+                "state": "not_extracted"
               }
             },
             "moderate": {
               "amount": {
-                "state": "stated",
-                "quote": "10 060 EUR",
-                "number": 10060
+                "state": "not_extracted"
               },
               "annual_return": {
-                "state": "stated",
-                "quote": "0,57 %",
-                "number": 0.57
+                "state": "not_extracted"
               }
             },
             "favourable": {
               "amount": {
-                "state": "stated",
-                "quote": "10 580 EUR",
-                "number": 10580
+                "state": "not_extracted"
               },
               "annual_return": {
-                "state": "stated",
-                "quote": "5,79 %",
-                "number": 5.79
+                "state": "not_extracted"
               }
             },
             "total_cost": {
-              "state": "stated",
-              "quote": "37 EUR",
-              "number": 37
+              "state": "not_extracted"
             },
             "cost_impact": {
-              "state": "stated",
-              "quote": "0,4 %",
-              "number": 0.4
+              "state": "not_extracted"
             }
           }
         }
@@ -300,9 +268,7 @@
           "id": "happy-stress",
           "question": "Mikä on stressinäkymän tuotto?",
           "absent": false,
-          "kind": "quote",
-          "quote": "-3,76 %",
-          "section": "risks"
+          "kind": "abstain"
         },
         {
           "id": "happy-dividend",
@@ -346,9 +312,7 @@
           "number": null
         },
         "manufacturer": {
-          "state": "stated",
-          "quote": "Seligson & Co Rahastoyhtiö Oyj",
-          "number": null
+          "state": "not_extracted"
         },
         "isin": {
           "state": "stated",
@@ -361,23 +325,19 @@
           "number": null
         },
         "share_class": {
-          "state": "not_stated"
+          "state": "not_extracted"
         },
         "benchmark": {
-          "state": "not_stated"
+          "state": "not_extracted"
         },
         "intended_investor": {
-          "state": "not_stated"
+          "state": "not_extracted"
         },
         "depositary": {
-          "state": "stated",
-          "quote": "OP Säilytys Oy",
-          "number": null
+          "state": "not_extracted"
         },
         "investor_compensation": {
-          "state": "stated",
-          "quote": "ei ole Sijoittajien korvausrahaston suojaa",
-          "number": null
+          "state": "not_extracted"
         },
         "sri": {
           "state": "stated",
@@ -410,79 +370,53 @@
           "number": 0.07
         },
         "performance_fee": {
-          "state": "stated",
-          "quote": "0 EUR",
-          "number": 0
+          "state": "not_extracted"
         },
         "minimum_return": {
-          "state": "stated",
-          "quote": "Vähimmäistuottoa ei ole taattu. Sijoittaja voi menettää sijoituksensa kokonaan tai osittain.",
-          "number": null
+          "state": "not_extracted"
         },
         "performance_scenarios": {
           "1": {
             "example_amount": {
-              "state": "stated",
-              "quote": "EUR 10 000",
-              "number": 10000
+              "state": "not_extracted"
             },
             "stress": {
               "amount": {
-                "state": "stated",
-                "quote": "9 620 EUR",
-                "number": 9620
+                "state": "not_extracted"
               },
               "annual_return": {
-                "state": "stated",
-                "quote": "-3,76 %",
-                "number": -3.76
+                "state": "not_extracted"
               }
             },
             "unfavourable": {
               "amount": {
-                "state": "stated",
-                "quote": "9 630 EUR",
-                "number": 9630
+                "state": "not_extracted"
               },
               "annual_return": {
-                "state": "stated",
-                "quote": "-3,71 %",
-                "number": -3.71
+                "state": "not_extracted"
               }
             },
             "moderate": {
               "amount": {
-                "state": "stated",
-                "quote": "10 060 EUR",
-                "number": 10060
+                "state": "not_extracted"
               },
               "annual_return": {
-                "state": "stated",
-                "quote": "0,57 %",
-                "number": 0.57
+                "state": "not_extracted"
               }
             },
             "favourable": {
               "amount": {
-                "state": "stated",
-                "quote": "10 580 EUR",
-                "number": 10580
+                "state": "not_extracted"
               },
               "annual_return": {
-                "state": "stated",
-                "quote": "5,79 %",
-                "number": 5.79
+                "state": "not_extracted"
               }
             },
             "total_cost": {
-              "state": "stated",
-              "quote": "37 EUR",
-              "number": 37
+              "state": "not_extracted"
             },
             "cost_impact": {
-              "state": "stated",
-              "quote": "0,4 %",
-              "number": 0.4
+              "state": "not_extracted"
             }
           }
         }
@@ -722,9 +656,7 @@
           "id": "hostile-stress",
           "question": "Mikä on stressinäkymän tuotto?",
           "absent": false,
-          "kind": "quote",
-          "quote": "-3,76 %",
-          "section": "risks"
+          "kind": "abstain"
         },
         {
           "id": "hostile-dividend",
@@ -778,9 +710,7 @@
           "number": 0.53
         },
         "exit_cost": {
-          "state": "stated",
-          "quote": "normaalisti 0 %, mutta 0,50 % jos sijoitusaika alle 180 päivää.",
-          "number": null
+          "state": "not_extracted"
         },
         "transaction_cost": {
           "state": "stated",
@@ -815,14 +745,10 @@
             },
             "moderate": {
               "amount": {
-                "state": "stated",
-                "quote": "10 540 EUR",
-                "number": 10540
+                "state": "not_extracted"
               },
               "annual_return": {
-                "state": "stated",
-                "quote": "5,40 %",
-                "number": 5.4
+                "state": "not_extracted"
               }
             },
             "favourable": {
@@ -875,14 +801,10 @@
             },
             "moderate": {
               "amount": {
-                "state": "stated",
-                "quote": "13 490 EUR",
-                "number": 13490
+                "state": "not_extracted"
               },
               "annual_return": {
-                "state": "stated",
-                "quote": "6,18 %",
-                "number": 6.18
+                "state": "not_extracted"
               }
             },
             "favourable": {

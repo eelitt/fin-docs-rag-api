@@ -26,6 +26,7 @@ def _row(isin: str, charge: float, quote: str, years: str, year_number: float, e
 
 
 SHEET = {
+    "grounding_version": 1,
     "funds": [
         _row("FI0008804729", 0.3, "0,30 %", "5 vuotta", 5, "not_extracted"),
         _row("FI0008804687", 0.9, "0,9 prosenttia", "3 vuotta", 3, "not_stated"),
@@ -152,7 +153,7 @@ def test_absence_names_the_documents_and_does_not_answer():
     assert result.chunk_ids == ()
     assert result.documents_searched == ("Quarterly review",)
     assert result.trace["chunk_ids"] == [chunk.id]
-    assert "answer_v2" not in chat.ids
+    assert "answer_v3" not in chat.ids
     assert "extract_v1" not in chat.ids
 
 
@@ -202,13 +203,13 @@ def test_long_document_answer_cites_only_a_kept_chunk():
         }
 
     result, chat, _embedder, _search = _ask(
-        FakeChat({"router_v1": _route("lookup"), "grade_v2": grade, "answer_v2": answer}),
+        FakeChat({"router_v1": _route("lookup"), "grade_v2": grade, "answer_v3": answer}),
         "What was turnover in the quarterly review?",
         FakeSearch([kept, other]),
     )
     assert result.reason is None
-    assert result.answer == "Turnover was 12.5 percent."
-    assert result.citations[0].quote == "12,5 percent"
+    assert "12,5 percent" in result.answer
+    assert "12,5 percent" in result.citations[0].quote
     assert result.citations[0].source_id == "report-2026-q3"
     assert result.chunk_ids == (kept.id,)
     assert result.trace["chunk_ids"] == [kept.id, other.id]
@@ -228,7 +229,7 @@ def test_a_bad_quote_is_ungrounded_and_the_draft_is_dropped():
             {
                 "router_v1": _route("lookup"),
                 "grade_v2": grade,
-                "answer_v2": {
+                "answer_v3": {
                     "can_answer": True,
                     "answer": "The figure is 4.",
                     "citations": [{"chunk_id": chunk.id, "quote": "not in the chunk"}],
@@ -252,7 +253,7 @@ def test_instrument_ids_are_the_only_filter_when_present():
         FakeSearch(),
         instrument_ids=("FI0008804729",),
     )
-    assert search.filters == [["FI0008804729"]]
+    assert search.filters == [["FI0008804729"]] * 2
 
 
 def test_a_fund_name_prefers_matching_chunks():
@@ -270,7 +271,7 @@ def test_a_fund_name_prefers_matching_chunks():
         return {"can_answer": True, "answer": "Noted.", "citations": [{"chunk_id": chunk_id, "quote": quote}], "reason": ""}
 
     _ask(
-        FakeChat({"router_v1": _route("lookup", funds=["Eurooppa"]), "grade_v2": grade, "answer_v2": answer}),
+        FakeChat({"router_v1": _route("lookup", funds=["Eurooppa"]), "grade_v2": grade, "answer_v3": answer}),
         "What does the review say?",
         FakeSearch([other, named]),
     )
@@ -279,7 +280,7 @@ def test_a_fund_name_prefers_matching_chunks():
 
 def test_a_title_keeps_the_cost_chunk_when_the_text_omits_the_name():
     product = Chunk("FI0008801907:product:1:0", "FI0008801907", "product", 1, 0, "Pharos fund.", title="Pharos")
-    costs = Chunk("FI0008801907:costs:3:0", "FI0008801907", "costs", 3, 0, "0,53 %", title="Pharos")
+    costs = Chunk("FI0008801907:costs:3:0", "FI0008801907", "costs", 3, 0, "Ongoing charge 0,53 %", title="Pharos")
     other = Chunk("FI0008805486:costs:3:0", "FI0008805486", "costs", 3, 0, "0,95 %", title="Phoebus")
     seen = []
 
@@ -296,12 +297,12 @@ def test_a_title_keeps_the_cost_chunk_when_the_text_omits_the_name():
         }
 
     result, _chat, _embedder, _search = _ask(
-        FakeChat({"router_v1": _route("lookup", funds=["Pharos"]), "grade_v2": grade, "answer_v2": answer}),
+        FakeChat({"router_v1": _route("lookup", funds=["Pharos"]), "grade_v2": grade, "answer_v3": answer}),
         "What is the ongoing cost of Pharos, not Phoebus?",
         FakeSearch([product, costs, other]),
     )
     assert seen == [[(product.id, "Pharos"), (costs.id, "Pharos")]]
-    assert result.citations[0].quote == "0,53 %"
+    assert "0,53 %" in result.citations[0].quote
 
 
 def test_a_risk_indicator_question_reads_the_sheet_when_the_router_omits_the_column():
@@ -345,7 +346,7 @@ def test_suitability_searches_once_and_refuses():
             {
                 "router_v1": _route("lookup", "ongoing_charge"),
                 "grade_v2": grade,
-                "answer_v2": {
+                "answer_v3": {
                     "can_answer": True,
                     "answer": "The ongoing cost is 0.3 percent.",
                     "citations": [{"chunk_id": chunk.id, "quote": "0,30 %"}],
@@ -401,7 +402,7 @@ def test_a_long_report_cost_question_searches():
             {
                 "router_v1": _route("lookup", "ongoing_charge"),
                 "grade_v2": grade,
-                "answer_v2": {
+                "answer_v3": {
                     "can_answer": True,
                     "answer": "The cost is 9.99 percent.",
                     "citations": [{"chunk_id": chunk.id, "quote": "9,99 %"}],
@@ -444,3 +445,30 @@ def test_a_search_failure_calls_search_once():
     with pytest.raises(DependencyFailure):
         _ask(FakeChat({"router_v1": _route("lookup")}), "where is that in the long report", search)
     assert search.calls == 1
+
+
+def test_a_genuine_exit_fee_quote_cannot_answer_an_entry_fee_question():
+    chunk = Chunk("d:costs:1:0", "d", "costs", 1, 0, "Entry cost 1 %. Exit cost 2 %.")
+    answer = {"can_answer": True, "citations": [{"chunk_id": chunk.id, "quote": "2 %", "field": "exit_cost"}]}
+    chat = FakeChat({
+        "router_v1": _route("lookup", "exit_cost"),
+        "grade_v2": {"chunks": [{"id": chunk.id, "relevant": True}]},
+        "answer_v3": answer,
+    })
+    result, *_ = _ask(chat, "What is the entry cost?", FakeSearch([chunk]))
+    assert result.reason == "ungrounded"
+    assert result.citations == ()
+    assert result.trace["draft"]["drop"] == "field or unit not established"
+
+
+def test_pdf_answer_uses_the_cited_excerpt_without_synthesized_prose():
+    chunk = Chunk("d:report:1:0", "d", "report", 1, 0, "The fund invests in European bonds.")
+    answer = {"can_answer": True, "answer": "The fund invests in US equities.",
+              "citations": [{"chunk_id": chunk.id, "quote": "European bonds", "field": ""}]}
+    chat = FakeChat({
+        "router_v1": _route("lookup"),
+        "grade_v2": {"chunks": [{"id": chunk.id, "relevant": True}]},
+        "answer_v3": answer,
+    })
+    result, *_ = _ask(chat, "What does this document say about investments?", FakeSearch([chunk]))
+    assert result.answer == chunk.text

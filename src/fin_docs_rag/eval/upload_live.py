@@ -187,7 +187,8 @@ def run_case(case: dict, chat, embedder, search, index, now: datetime) -> dict:
     jobs.add(replace(jobs.get(job_id), status="queued", owner=""))
     run_document(job_id, deps)
     pages = parse_pdf(blobs.get(f"{doc_id}.pdf"))
-    analysis = jobs.analyses(doc_id)[-1].structured_result
+    analysis = dict(jobs.analyses(doc_id)[-1].structured_result)
+    analysis.pop("_grounding_version", None)
     stored = json.loads(blobs.files[f"reports/{doc_id}/1.json"])
     children = [
         child

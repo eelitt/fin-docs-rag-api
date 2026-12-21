@@ -22,6 +22,7 @@ dependencies = [
 [project.scripts]
 ingest = "fin_docs_rag.ingest.run:main"
 eval-run = "fin_docs_rag.eval.run:main"
+eval-report-chat = "fin_docs_rag.eval.report_chat_live:main"
 eval-upload = "fin_docs_rag.eval.upload_live:main"
 
 [dependency-groups]

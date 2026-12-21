@@ -49,7 +49,8 @@ def _metrics(jobs, kept):
     for ask in kept:
         for child in (ask.get("trace") or {}).get("children") or []:
             role = child.get("name") or child.get("role") or "unknown"
-            bucket = asks.setdefault(role, dict(role=role, calls=0, inputs=0, outputs=0, tokens=0, cost=0, missing=0))
+            surface = ask["trace"].get("surface", "ask")
+            bucket = asks.setdefault((surface, role), dict(surface=surface, role=role, calls=0, inputs=0, outputs=0, tokens=0, cost=0, missing=0))
             inputs, outputs = child.get("input_tokens") or 0, child.get("output_tokens") or 0
             bucket["calls"] += 1
             bucket["inputs"] += inputs
@@ -392,6 +393,14 @@ def _ask_view(row: dict, users: UserStore | None) -> dict:
     return {
         "id": row["id"],
         "time": _stamp(row["time"]),
+        "surface": trace.get("surface", "ask"),
+        "http_status": trace.get("http_status"),
+        "source": trace.get("source"),
+        "retrieved_count": trace.get("retrieved_count"),
+        "kept_count": trace.get("kept_count"),
+        "retrieval_attempts": trace.get("retrieval_attempts"),
+        "retrieval_ms": trace.get("retrieval_ms"),
+        "rewritten": trace.get("rewritten"),
         "actor": _who(trace.get("actor") or "", users),
         "request_id": trace.get("request_id") or "",
         "reason": trace.get("reason"),

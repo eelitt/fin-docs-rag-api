@@ -20,7 +20,7 @@ _CHUNK = Chunk(
     text=(
         "Rahasto sijoittaa korkoihin. "
         "Hallinnolliset maksut ja muut hallinto- tai toimintakulut 0,30 %. "
-        "määritetty 2. 5 vuotta."
+        "Riskiluokka 2. Suositeltu sijoitusaika: 5 vuotta."
     ),
     title="Kid",
 )
@@ -52,7 +52,7 @@ def test_a_quote_cannot_slice_a_printed_figure():
     assert not quote_in_text("348", "4 348 euroa")
     assert not quote_in_text("3,76", "-3,76 %")
     assert quote_in_text("1,20 %", "kulu 1,20 %")
-    assert quote_in_text("2", "määritetty 2. 5 vuotta.")
+    assert quote_in_text("2", "Riskiluokka 2. Suositeltu sijoitusaika: 5 vuotta.")
     assert quote_in_text("4 348 euroa", "Stressi 4 348 euroa")
     assert quote_in_text("20", "20 euroa ja 1,20 %")
     assert quote_in_text("\u20103,76 %", "tuotto \u20103,76 %")
@@ -90,7 +90,7 @@ def test_one_row_has_each_cell_state():
     assert stated["citation"]["quote"] == "0,30 %"
     assert stated["citation"]["source_id"] == "FI0008804729"
     assert "number" not in cells["product"].to_dict()
-    assert cells["entry_cost"].to_dict() == {"state": "not_stated"}
+    assert cells["entry_cost"].to_dict() == {"state": "not_extracted"}
     assert cells["exit_cost"].to_dict() == {"state": "not_extracted"}
     assert cells["sri"].to_dict()["number"] == 2
     assert set(cells) == set(COLUMNS)
@@ -138,7 +138,7 @@ def test_a_hurdle_fee_and_the_wrong_cost_row_are_not_stored():
     text = (
         "Hallinnointipalkkio ja muut hallinto- tai toimintakulut 0,9 prosenttia "
         "Kaupankäyntikulut 0,1 prosenttia. "
-        "Rahastolla on 15,0 prosenttia ja 3,5 prosentin palkkio."
+        "Tulospalkkio: 15,0 prosenttia ja 3,5 prosentin palkkio."
     )
     chunk = Chunk("d:costs:1:0", "d", "costs", 1, 0, text, title="Kid")
     chunks = {chunk.id: chunk}
@@ -186,16 +186,16 @@ def test_a_stress_amount_can_sit_on_the_lines_under_the_heading():
     chunk = Chunk("d:risks:2:0", "d", "risks", 2, 0, text, title="Kid")
     chunks = {chunk.id: chunk}
     kept = _stress(chunks, chunk.id, "Mahdollinen tuotto sijoittajalle kulujen jälkeen 4 348 euroa", 4348)
-    assert kept.state == "stated" and kept.number == 4348
+    assert kept.state == "not_extracted"
     bare = _stress(chunks, chunk.id, "3 346 euroa", 3346)
-    assert bare.state == "stated" and bare.number == 3346
+    assert bare.state == "not_extracted"
     glued = _stress(chunks, chunk.id, "Mahdollinen tuotto sijoittajalle kulujen jälkeen 3 346 euroa", 3346)
     assert glued.state == "not_extracted"
     planted = _stress(chunks, chunk.id, "1 EUR", 1)
     assert planted.state == "not_extracted"
     line = Chunk("d:risks:1:0", "d", "risks", 1, 0, "Stressi 9 620 EUR -3,76 %\nEpäsuotuisa 9 630 EUR", title="Kid")
     same = _stress({line.id: line}, line.id, "9 620 EUR", 9620)
-    assert same.state == "stated" and same.number == 9620
+    assert same.state == "not_extracted"
     horizons = (
         "1 vuosi\n"
         "Stressi 5 770 EUR -42,33 %\n"
@@ -205,7 +205,7 @@ def test_a_stress_amount_can_sit_on_the_lines_under_the_heading():
         "Epäsuotuisa 10 850 EUR"
     )
     later = Chunk("d:risks:1:1", "d", "risks", 1, 1, horizons, title="Kid")
-    second = _stress({later.id: later}, later.id, "5 890 EUR", 5890)
+    second = _cell(_present("performance_scenarios.5.stress.amount", later.id, "5 890 EUR", 5890), {later.id: later}, strict_row=True)
     assert second.state == "stated" and second.number == 5890
 
 
@@ -304,3 +304,31 @@ def test_a_repeated_column_is_rejected():
         assert "each column" in str(error)
     else:
         raise AssertionError("expected ValueError")
+
+
+def test_a_real_fee_quote_cannot_be_assigned_to_the_wrong_field():
+    chunk = Chunk("d:costs:1:0", "d", "costs", 1, 0, "Entry cost 1 %.\nExit cost 2 %.")
+    wrong = _claim("entry_cost", "present", "2 %", 2) | {"chunk_id": chunk.id}
+    assert _cell(wrong, {chunk.id: chunk}, strict_row=True).state == "not_extracted"
+    assert _cell(wrong | {"quote": "1 %", "number": 1}, {chunk.id: chunk}, strict_row=True).state == "stated"
+
+
+def test_an_absent_claim_requires_explicit_evidence():
+    assert _cell(_claim("entry_cost", "absent"), {}).state == "not_extracted"
+
+
+def test_report_scenario_evidence_binds_the_requested_horizon():
+    chunk = Chunk("d:risks:1:0", "d", "risks", 1, 0,
+                  "1 year\nStress 2 EUR -20 %\n5 years\nStress 8 EUR -5 %")
+    wrong = _present("performance_scenarios.1.stress.amount", chunk.id, "8 EUR", 8)
+    assert _cell(wrong, {chunk.id: chunk}, strict_row=True).state == "not_extracted"
+    right = wrong | {"field": "performance_scenarios.5.stress.amount"}
+    assert _cell(right, {chunk.id: chunk}, strict_row=True).state == "stated"
+    assert not quote_in_text("0,5 %", "The amount increased +0,5 %.")
+
+
+def test_a_single_selected_quote_does_not_hide_conflicting_values():
+    first = Chunk("d:costs:1:0", "d", "costs", 1, 0, "Entry cost 1 %")
+    second = Chunk("d:costs:2:0", "d", "costs", 2, 0, "Entry cost 2 %")
+    claim = _present("entry_cost", first.id, "1 %", 1)
+    assert _cell(claim, {first.id: first, second.id: second}, strict_row=True).state == "not_extracted"

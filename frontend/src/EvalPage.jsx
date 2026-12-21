@@ -533,8 +533,8 @@ function RoleTable({ rows = [] }) {
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.role}>
-              <td>{r.role}</td>
+            <tr key={`${r.surface || "jobs"}-${r.role}`}>
+              <td>{r.surface === "report_chat" ? `Report chat · ${r.role}` : r.role}</td>
               <td>{num(r.calls)}</td>
               <td>{num(r.failed)}</td>
               <td>{num(r.calls === r.missing ? null : r.inputs)}</td>
@@ -835,12 +835,24 @@ function RunDetail({ run }) {
 }
 
 function AskLog({ overview }) {
+  const [surface, setSurface] = useState("all");
+  const asks = overview.asks.filter((row) => surface === "all" || (row.surface || "ask") === surface);
   return (
     <div className="ev-scroll">
-      {overview.asks.length ? (
+      <label>
+        Surface{" "}
+        <select value={surface} onChange={(event) => setSurface(event.target.value)}>
+          <option value="all">All requests</option>
+          <option value="ask">Ask</option>
+          <option value="report_chat">Report chat</option>
+        </select>
+      </label>
+      <p className="intro">Showing the latest {overview.asks.length} stored requests before filtering.</p>
+      {asks.length ? (
         <table>
           <thead>
             <tr>
+              <th>Surface</th>
               <th>Who</th>
               <th>When</th>
               <th>Request</th>
@@ -855,18 +867,19 @@ function AskLog({ overview }) {
             </tr>
           </thead>
           <tbody>
-            {overview.asks.map((row) => (
+            {asks.map((row) => (
               <tr key={row.id}>
+                <td>{row.surface === "report_chat" ? "Report chat" : "Ask"}</td>
                 <td>{row.actor}</td>
                 <td>{row.time}</td>
                 <td>{row.request_id}</td>
-                <td>{row.reason || "answered"}</td>
+                <td>{[row.http_status, row.reason || "answered", row.source].filter(Boolean).join(" · ")}</td>
                 <td>{row.latency_ms} ms</td>
                 <td>{row.total_tokens}</td>
                 <td>{row.cost_usd}</td>
-                <td>{routeText(row.route)}</td>
-                <td>{(row.chunk_ids || []).join(", ") || "none"}</td>
-                <td>{(row.kept || []).join(", ") || "none"}</td>
+                <td>{row.rewritten ? "Rewritten" : routeText(row.route)}</td>
+                <td>{row.retrieved_count ?? ((row.chunk_ids || []).join(", ") || "none")}</td>
+                <td>{row.kept_count ?? ((row.kept || []).join(", ") || "none")}</td>
                 <td>{row.draft?.drop || ""}</td>
               </tr>
             ))}
@@ -875,7 +888,7 @@ function AskLog({ overview }) {
       ) : (
         <p className="intro">No ask traces stored.</p>
       )}
-      {overview.asks.some((row) => (row.children || []).length) ? <AskChildren asks={overview.asks} /> : null}
+      {asks.some((row) => (row.children || []).length) ? <AskChildren asks={asks} /> : null}
     </div>
   );
 }

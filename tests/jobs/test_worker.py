@@ -841,11 +841,12 @@ def test_a_report_keeps_a_stated_field_and_drops_a_bad_sentence():
     assert analysis["ongoing_charge"]["state"] == "stated"
     assert analysis["ongoing_charge"]["number"] == 0.3
     assert analysis["ongoing_charge"]["quote"] == _QUOTE
-    assert analysis["sri"] == {"state": "not_stated"}
+    assert analysis["sri"] == {"state": "not_extracted"}
     assert analysis["holding_period"] == {"state": "not_extracted"}
     assert _BAD not in json.dumps(analysis)
     stored = json.loads(world.blobs.files[f"reports/{document_id}/1.json"])
-    assert stored["fields"] == analysis
+    assert stored["grounding_version"] == analysis["_grounding_version"] == 1
+    assert stored["fields"] == {key: value for key, value in analysis.items() if key != "_grounding_version"}
     assert stored["summary"] == [_QUOTE]
     scorer = world.jobs.scorer(world.queue.sent[0])
     assert scorer["dropped"][0]["quote"] == _BAD
@@ -859,7 +860,7 @@ def test_a_report_keeps_a_stated_field_and_drops_a_bad_sentence():
     assert roles["intake"].prompt_version == "" and roles["intake"].tokens == 0
     assert roles["extraction_assist"].prompt_version == "" and roles["extraction_assist"].tokens == 0
     assert chat.ids[0] == "grade_v2"
-    assert "answer_v2" not in chat.ids and "router_v1" not in chat.ids
+    assert "answer_v3" not in chat.ids and "router_v1" not in chat.ids
     assert world.search.doc_ids == [[document_id]]
 
 

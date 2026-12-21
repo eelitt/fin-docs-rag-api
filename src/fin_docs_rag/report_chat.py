@@ -1,7 +1,7 @@
 import time
 from dataclasses import dataclass
 
-from fin_docs_rag.domain.models import Answer, RequestEnvelope
+from fin_docs_rag.domain.models import GROUNDING_VERSION, Answer, RequestEnvelope
 from fin_docs_rag.domain.report_chat import (
     contextual_lookup,
     map_report_field,
@@ -21,6 +21,7 @@ OUT_OF_CONTEXT = "out_of_context"
 class ChatRejected(Exception):
     def __init__(self, code: str) -> None:
         self.code = code
+        self.trace: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -66,7 +67,13 @@ def answer_report_chat(ask: ChatAsk, deps: AskDeps) -> ChatResult:
         if path is None and contextual_lookup(ask.question):
             path = map_report_field(question, ask.known)
         fields = ask.report.get("fields") or {}
-        cell = stated_cell(fields, path) if path else None
+        cell = stated_cell(fields, path) if path and ask.report.get("grounding_version") == GROUNDING_VERSION else None
+        if cell:
+            citation = cell.get("citation")
+            if not isinstance(citation, dict) or (
+                citation.get("source_id") != ask.document_id or citation.get("quote") != cell.get("quote")
+            ):
+                cell = None
         if "suitable for me" in ask.question.casefold():
             question = ask.question
         elif cell is not None and "suitable for me" not in question.casefold():
@@ -89,7 +96,8 @@ def answer_report_chat(ask: ChatAsk, deps: AskDeps) -> ChatResult:
             ),
             deps,
         )
-    except ChatRejected:
+    except ChatRejected as error:
+        error.trace = _span(ask, children, [], error.code, started)
         raise
     except DependencyFailure as error:
         if ask.history and not children and deps.chat.last_call is not None:

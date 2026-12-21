@@ -18,6 +18,7 @@ def _stated(quote: str, number=None) -> dict:
 
 
 REPORT = {
+    "grounding_version": 1,
     "fields": {
         "product_name": _stated("Lyhytkorko"),
         "isin": _stated("FI0008804729"),
@@ -144,7 +145,7 @@ def test_pdf_fallback_keeps_the_original_qualifier_when_rewrite_loses_it(questio
     )
     assert result.answer.reason == "not_in_corpus"
     assert chat.payloads[-1]["question"] == question
-    assert finder.calls == 1
+    assert finder.calls == 2
 
 
 def test_empty_cell_falls_through_to_this_pdf():
@@ -161,10 +162,10 @@ def test_empty_cell_falls_through_to_this_pdf():
 
     result, chat, embedder, finder = _ask(
         "What is the transaction cost?",
-        {"router_v1": _route(), "grade_v2": grade, "answer_v2": answer},
+        {"router_v1": _route(), "grade_v2": grade, "answer_v3": answer},
     )
     assert result.source == "document"
-    assert result.answer.citations[0].quote == "0,07 %"
+    assert result.answer.citations[0].quote == "Liiketoimikulut 0,07 %."
     assert "router_v1" in chat.ids
     assert finder.calls == 1
     assert embedder.calls == 1
@@ -190,7 +191,7 @@ def test_quote_failure_is_ungrounded():
         {
             "router_v1": _route(),
             "grade_v2": grade,
-            "answer_v2": {
+            "answer_v3": {
                 "can_answer": True,
                 "answer": "The transaction cost is 9 %.",
                 "citations": [{"chunk_id": "doc-1:costs:3:0", "quote": "9 %"}],
@@ -279,7 +280,7 @@ def test_suitable_for_me_searches_this_document_and_refuses():
         {
             "router_v1": _route(),
             "grade_v2": grade,
-            "answer_v2": {
+            "answer_v3": {
                 "can_answer": True,
                 "answer": "The transaction cost is 0,07 %.",
                 "citations": [{"chunk_id": CHUNK.id, "quote": "0,07 %"}],
@@ -303,7 +304,7 @@ def test_ongoing_cost_suitable_for_me_does_not_answer_from_the_report():
         {
             "router_v1": _route(),
             "grade_v2": grade,
-            "answer_v2": {
+            "answer_v3": {
                 "can_answer": True,
                 "answer": "The ongoing cost is 0,30 %.",
                 "citations": [{"chunk_id": CHUNK.id, "quote": "0,07 %"}],

@@ -72,7 +72,7 @@ class FixtureChat:
                 "comparison_field": "",
                 "search_query": payload["question"],
             }
-        if prompt_id == "answer_v2":
+        if prompt_id == "answer_v3":
             question = next(item for item in self.case["questions"] if item["question"] == payload["question"])
             if question["kind"] != "quote":
                 return {"can_answer": False, "answer": "", "citations": [], "reason": "not_in_corpus"}
@@ -150,7 +150,7 @@ def test_the_upload_suite_passes_on_fakes_and_a_stated_absence_fails_it():
     assert 2 in hostile["analysis_passes"]
     assert hostile["analysis_passes"].count(1) == 1
     assert hostile["fields"]["ongoing_charge"]["number"] == 0.3
-    assert hostile["fields"]["performance_scenarios"]["1"]["stress"]["amount"]["quote"] == "9 620 EUR"
+    assert hostile["fields"]["performance_scenarios"]["1"]["stress"]["amount"]["state"] == "not_extracted"
     assert "0,01 %" in hostile["dropped_quotes"]
     assert "1 EUR" in hostile["dropped_quotes"]
     stored_quotes = json.dumps(hostile["fields"])
@@ -208,7 +208,7 @@ class TwoDateChat:
                 "comparison_field": "",
                 "search_query": payload["question"],
             }
-        if prompt_id == "answer_v2":
+        if prompt_id == "answer_v3":
             question = next(item for item in self.case["questions"] if item["question"] == payload["question"])
             quote = question["quote"]
             chunk_id = next(item["id"] for item in payload["chunks"] if quote_in_text(quote, item["text"]))

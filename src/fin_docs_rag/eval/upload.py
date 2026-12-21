@@ -45,7 +45,7 @@ def score_upload(golden: dict, observed: list[dict]) -> dict:
         for question, answer in zip(case["questions"], row["answers"], strict=True):
             if question["absent"] and _stated(answer):
                 answered_when_absent += 1
-            if not question["absent"] and question["kind"] != "refuse" and _abstained(answer):
+            if question["kind"] == "quote" and _abstained(answer):
                 abstained_when_present += 1
     phases = {
         name: {
@@ -182,8 +182,8 @@ def score_two_dates(case: dict, answers: list[dict]) -> list[dict]:
         quotes = answer["quotes"]
         cited = (
             answer["reason"] is None
-            and question["quote"] in quotes
-            and question["other"] not in quotes
+            and any(quote_in_text(question["quote"], quote) for quote in quotes)
+            and not any(quote_in_text(question["other"], quote) for quote in quotes)
             and question["source"] in answer["sources"]
             and any(f":{question['section']}:" in chunk_id for chunk_id in answer["chunk_ids"])
         )
@@ -205,7 +205,7 @@ def _answer_ok(question: dict, answer: dict) -> bool:
     if question["kind"] == "abstain":
         return _abstained(answer)
     if question["kind"] == "quote":
-        cited = question["quote"] in answer["quotes"] and answer["reason"] is None
+        cited = answer["reason"] is None and any(quote_in_text(question["quote"], quote) for quote in answer["quotes"])
         return cited and any(f":{question['section']}:" in chunk_id for chunk_id in answer["chunk_ids"])
     return False
 

@@ -5,6 +5,8 @@ import os
 logger = logging.getLogger(__name__)
 
 _ROOT = (
+    "surface", "http_status", "source", "rewritten", "retrieved_count", "kept_count",
+    "retrieval_attempts", "retrieval_ms",
     "request_id",
     "caller",
     "latency_ms",
@@ -58,7 +60,7 @@ def _tracer(connection_string: str):
 
 
 def _export(tracer, span: dict) -> None:
-    with tracer.start_as_current_span("ask") as root:
+    with tracer.start_as_current_span("report_chat" if span.get("surface") == "report_chat" else "ask") as root:
         root.set_attributes(_flat(attributes(span)))
         for child in span.get("children", []):
             with tracer.start_as_current_span(str(child.get("name", "model"))) as current:

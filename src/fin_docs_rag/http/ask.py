@@ -179,6 +179,7 @@ def _keep_ask(eval_log: EvalLog | None, trace: dict | None, clock: Callable[[], 
     if eval_log is None or trace is None:
         return
     stored = {key: value for key, value in trace.items() if key != "question"}
+    stored["surface"] = "ask"
     stored["actor"] = envelope.owner_id or "public"
     eval_log.add_ask(stored, clock())
 

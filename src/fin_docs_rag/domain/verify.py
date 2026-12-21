@@ -12,13 +12,46 @@ from fin_docs_rag.domain.models import (
 
 _GROUP = r"(?:[ \u00a0\u2009\u202f]\d{3})+"
 _HYPHEN = r"[-‐‑\u2212]"
-_FIGURE = re.compile(rf"(?<![\d.,])({_HYPHEN}?(?:\d{{1,3}}{_GROUP}|\d+)(?:[.,]\d+)?)")
+_FIGURE = re.compile(rf"(?<![\d.,])((?:{_HYPHEN}|\+)?(?:\d{{1,3}}{_GROUP}|\d+)(?:[.,]\d+)?)")
 _QUOTE_CAP = 400
 _ONGOING_LABEL = re.compile(
     rf"Hallinnolliset maksut ja muut hallinto{_HYPHEN}?\s*tai toimin{_HYPHEN}?\s*ta{_HYPHEN}?\s*(?:kulut|maksut)"
     rf"|Hallinnointipalkkio ja muut hallinto{_HYPHEN}?\s*tai toimintakulut"
 )
-_ONGOING_STOP = re.compile(r"Liiketoimikulut|Kaupankäyntikulut")
+_FIELD_LABELS = {
+    "ongoing_charge": _ONGOING_LABEL.pattern + r"|hallinnolliset maksut|ongoing (?:costs?|charges?)|annual management fee",
+    "entry_cost": r"osallistumiskulu\w*|osallistumismaksu\w*|merkintäpalkkio\w*|merkintä|entry (?:costs?|fees?)",
+    "exit_cost": r"irtautumiskulu\w*|irtautumismaksu\w*|lunastuspalkkio\w*|lunastus|exit (?:costs?|fees?)",
+    "transaction_cost": r"liiketoimikulu\w*|kaupankäyntikulu\w*|transaction costs?",
+    "performance_fee": r"tulospalkkio\w*|tulosperusteis\w* palkkio\w*|palkkio|performance fees?",
+    "holding_period": r"suositeltu sijoitusaika|recommended holding period|holding period",
+    "sri": r"riski[- ]indikaattori\w*|riski[- ]?luok\w*|risk (?:indicator|class)",
+    "product_name": r"tuotteen nimi|product name|(?:sijoitus)?rahasto",
+    "manufacturer": r"valmistaja|kehittäjä|manufacturer",
+    "share_class": r"osuuslaji|share class",
+    "benchmark": r"vertailuindeksi|benchmark",
+    "intended_investor": r"tarkoitet\w+ sijoittaja\w*|sijoittajatyyppi|intended investor",
+    "depositary": r"säilytysyhteisö|depositary",
+    "investor_compensation": r"korvausrahasto|investor compensation",
+    "minimum_return": r"vähimmäistuotto\w*|minimum return",
+    "example_amount": r"esimerkkisijoitus|example (?:investment|amount)",
+    "total_cost": r"kokonaiskulut|total costs?",
+    "cost_impact": r"kulujen vaikutus|cost impact",
+}
+_ROW_LABEL = re.compile(
+    r"(?<!\w)(?:" + "|".join(f"(?P<{field}>{label})" for field, label in _FIELD_LABELS.items()) + r")(?!\w)",
+    re.IGNORECASE,
+)
+_EXPLICIT_ABSENCE = re.compile(r"\b(?:not applicable|no (?:entry|exit|transaction|performance) (?:fee|cost)s?|"
+                               r"ei sovellu|ei peritä|emme veloita)\b", re.IGNORECASE)
+_SCENARIO = re.compile(
+    r"^\s*(?P<stress>stressi|stressinäkymä|stress)\b|^\s*(?P<unfavourable>epäsuotuis\w*|unfavou?rable)|"
+    r"^\s*(?P<moderate>kohtuullis\w*|moderate)|^\s*(?P<favourable>suotuis\w*|favou?rable)",
+    re.IGNORECASE,
+)
+_HORIZON = re.compile(r"\b([15])\s+(?:vuosi|vuotta|year|years)\b", re.IGNORECASE)
+_AMOUNT_UNIT = re.compile(r"\b(?:eur|euroa?|usd|gbp|sek)\b|[€$£]", re.IGNORECASE)
+_PERCENT = re.compile(r"%|\b(?:prosent\w*|percent)\b", re.IGNORECASE)
 _SCENARIO_NUMERIC = {"example_amount", "amount", "annual_return", "total_cost", "cost_impact"}
 _HORIZON_LEAVES = (
     ("example_amount",),
@@ -220,30 +253,40 @@ def cells_from_claims(claims: list[dict], chunks: list[Chunk]) -> dict[str, Shee
     if set(by_field) != set(COLUMNS):
         raise ValueError("extract did not return each column once")
     by_id = {chunk.id: chunk for chunk in chunks}
-    return {field: _cell(by_field[field], by_id) for field in COLUMNS}
+    return {field: _cell(by_field[field], by_id, strict_row=True) for field in COLUMNS}
 
 
 def _cell(claim: dict, chunks: dict[str, Chunk], strict_row: bool = False) -> SheetCell:
-    if claim.get("status") == "absent":
-        return SheetCell(state="not_stated")
-    if claim.get("status") != "present":
-        return SheetCell(state="not_extracted")
+    status = claim.get("status")
     chunk = chunks.get(claim.get("chunk_id", ""))
     quote = claim.get("quote", "")
-    if not isinstance(quote, str) or chunk is None or not quote_in_text(quote, chunk.text):
-        return SheetCell(state="not_extracted")
     field = claim["field"]
+    if status not in {"present", "absent"} or not isinstance(quote, str) or chunk is None:
+        return SheetCell(state="not_extracted")
+    if not quote_in_text(quote, chunk.text):
+        return SheetCell(state="not_extracted")
+    if strict_row and (
+        not evidence_row(field, chunk, quote)
+        or (not _text_field(field) and conflicting_field_values(field, list(chunks.values())))
+    ):
+        return SheetCell(state="not_extracted")
+    if status == "absent":
+        state = "not_stated" if _EXPLICIT_ABSENCE.search(quote) else "not_extracted"
+        return SheetCell(state=state)
     citation = citation_for(chunk, quote)
     if _text_field(field):
         return SheetCell(state="stated", quote=citation.quote, citation=citation)
     number = claim.get("number")
     if number is None:
+        if strict_row and (field in {"sri", "holding_period"} or not quote_has_unit(field, quote)):
+            return SheetCell(state="not_extracted")
         return SheetCell(state="stated", quote=citation.quote, citation=citation)
     if isinstance(number, bool) or not isinstance(number, (int, float)):
         return SheetCell(state="not_extracted")
     if not one_figure_matches(quote, float(number)):
         return SheetCell(state="not_extracted")
-    if strict_row and not _on_row(field, chunk.text, citation.quote):
+    if strict_row and (not quote_has_unit(field, citation.quote)
+                       or (field == "sri" and number not in range(1, 8))):
         return SheetCell(state="not_extracted")
     return SheetCell(state="stated", quote=citation.quote, number=float(number), citation=citation)
 
@@ -253,9 +296,6 @@ def _text_field(field: str) -> bool:
     if name in _SCENARIO_NUMERIC:
         return False
     return field not in NUMERIC_COLUMNS and field not in NUMERIC_REPORT_FIELDS
-
-
-_NEXT_SCENARIO = ("epäsuotuisa", "kohtuullinen", "suotuisa")
 
 
 def _drop_reason(claim: dict, chunk: Chunk | None) -> str:
@@ -276,41 +316,107 @@ def _rejected(claim: dict, chunk: Chunk | None) -> dict:
     return {**claim, "reason": _drop_reason(claim, chunk)}
 
 
-def _on_row(field: str, text: str, quote: str) -> bool:
-    if field == "ongoing_charge":
-        window = _ongoing_window(text)
-        return window is not None and collapse(quote).casefold() in window.casefold()
-    if field.endswith("stress.amount"):
-        return any(quote_in_text(quote, block) for block in _stress_blocks(text))
+def financial_fields(text: str) -> set[str]:
+    fields = {hit.lastgroup for hit in _ROW_LABEL.finditer(text)}
+    if re.search(r"\bjuokseva(?:t)? kulu(?:t)?\b", text, re.I):
+        fields.add("ongoing_charge")
+    return fields
+
+
+def financial_field(text: str) -> str:
+    fields = financial_fields(text)
+    return next(iter(fields)) if len(fields) == 1 else ""
+
+
+def quote_has_unit(field: str, quote: str) -> bool:
+    if field == "holding_period":
+        return bool(re.search(r"\b(?:kuukautta|kuukausi|months?|vuotta|vuosi|years?)\b", quote, re.I))
+    if field.endswith(("amount", "total_cost")):
+        return bool(_AMOUNT_UNIT.search(quote))
+    if field in {"ongoing_charge", "entry_cost", "exit_cost", "transaction_cost", "performance_fee"}:
+        return bool(_PERCENT.search(quote) or _AMOUNT_UNIT.search(quote))
+    if field.endswith(("annual_return", "cost_impact")):
+        return bool(_PERCENT.search(quote))
     return True
 
 
-def _stress_blocks(text: str) -> list[str]:
-    lines = text.splitlines()
-    blocks = []
-    index = 0
-    while index < len(lines):
-        if not collapse(lines[index]).casefold().startswith("stressi"):
-            index += 1
+def evidence_row(field: str, chunk: Chunk, quote: str) -> str | None:
+    if field == "isin":
+        from fin_docs_rag.domain.isin import is_isin
+
+        return quote if is_isin(quote) else None
+    if field == "product":
+        return quote if chunk.section in {"product", "what"} and re.search(
+            r"\b(?:sijoittaa|invests|investment objective|seeks to)\b", quote, re.I
+        ) else None
+    if field == "kid_date":
+        return quote if chunk.section in {"purpose", "product", "what"} and re.fullmatch(r"\d{1,2}\.\d{1,2}\.\d{4}", quote) else None
+    if field.startswith("performance_scenarios."):
+        return _scenario_row(field, chunk.text, quote)
+    matches = [row for row in _labelled_rows(field, chunk.text) if quote_in_text(quote, row)]
+    if field == "sri" and not matches and chunk.section == "risks":
+        matches = [line for line in chunk.text.splitlines()
+                   if re.search(r"\bmääritetty\s+[1-7]\b", line, re.I) and quote_in_text(quote, line)]
+    if len(set(matches)) == 1:
+        return matches[0]
+    return None
+
+
+def _labelled_rows(field: str, text: str):
+    for line in re.split(r"\n|(?<=[.!?])\s+", text):
+        labels = list(_ROW_LABEL.finditer(line))
+        for index, label in enumerate(labels):
+            if label.lastgroup == field:
+                end = labels[index + 1].start() if index + 1 < len(labels) else len(line)
+                yield line[label.start():end].strip()
+
+
+def citation_unit(currency: str) -> str:
+    unit = currency.casefold()
+    return {"€": "eur", "euro": "eur", "euroa": "eur", "$": "usd", "£": "gbp"}.get(unit, unit)
+
+
+def conflicting_field_values(field: str, chunks: list[Chunk]) -> bool:
+    values = set()
+    for chunk in chunks:
+        for row in _labelled_rows(field, chunk.text):
+            figures = figures_in(row)
+            if len(figures) == 1 and quote_has_unit(field, row):
+                if field == "holding_period":
+                    scale = 12 if re.search(r"\b(?:years?|vuosi|vuotta)\b", row, re.I) else 1
+                    values.add((figures[0] * scale, "duration"))
+                else:
+                    currency = _AMOUNT_UNIT.search(row)
+                    unit = "%" if _PERCENT.search(row) else citation_unit(currency.group()) if currency else ""
+                    values.add((figures[0], unit))
+    return len(values) > 1
+
+
+def _scenario_row(field: str, text: str, quote: str) -> str | None:
+    _, expected_year, *path = field.split(".")
+    year = ""
+    scenario = ""
+    matches = []
+    for line in text.splitlines():
+        horizons = _HORIZON.findall(line)
+        if len(horizons) > 1:
+            year = scenario = ""
             continue
-        end = index + 1
-        while end < len(lines):
-            folded = collapse(lines[end]).casefold()
-            if folded.startswith("stressi") or any(folded.startswith(name) for name in _NEXT_SCENARIO):
-                break
-            end += 1
-        blocks.append("\n".join(lines[index:end]))
-        index = end
-    return blocks
-
-
-def _ongoing_window(text: str) -> str | None:
-    folded = collapse(text)
-    label = _ONGOING_LABEL.search(folded)
-    if label is None:
-        return None
-    window = folded[label.start() :]
-    stop = _ONGOING_STOP.search(window)
-    if stop is not None:
-        window = window[: stop.start()]
-    return window
+        if horizons:
+            year, scenario = horizons[0], ""
+        label = _SCENARIO.search(line)
+        if label:
+            scenario = label.lastgroup or ""
+        if year != expected_year or not quote_has_unit(field, quote):
+            continue
+        if len(path) == 2:
+            metric_label = r"^\s*(?:mahdollinen tuotto|amount after costs)" if path[1] == "amount" else (
+                r"^\s*(?:keskimääräinen tuotto vuosittain|average annual return)"
+            )
+            if scenario != path[0] or (not label and not re.search(metric_label, line, re.I)):
+                continue
+        elif financial_field(line) != path[0]:
+            continue
+        if quote_in_text(quote, line):
+            matches.append(line.strip())
+    return matches[0] if len(set(matches)) == 1 else None

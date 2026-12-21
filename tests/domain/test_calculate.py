@@ -106,3 +106,25 @@ def test_ongoing_comparison_document_uses_the_column_key():
     assert body["cell_b"] is None
     assert "FI0008801774 is not on the sheet." in body["sentence"]
     assert body["cell_a"]["state"] == "stated"
+
+
+def test_holding_period_normalizes_months_and_years():
+    short = _cell(3, "3 kuukautta")
+    long = _cell(1, "1 vuosi")
+    sentence = compare_sentence("A", short, "B", long, "holding_period", short, long)
+    assert "A minus B, is -9 months" in sentence
+
+
+def test_holding_period_skips_delta_for_unknown_unit():
+    short = _cell(3, "3")
+    long = _cell(1, "1 year")
+    sentence = compare_sentence("A", short, "B", long, "holding_period", short, long)
+    assert "difference" not in sentence
+
+
+def test_a_currency_cost_is_not_subtracted_from_a_percentage():
+    left = _cell(3, "3 EUR")
+    right = _cell(1, "1 %")
+    sentence = compare_sentence("A", left, "B", right, "entry_cost", None, None)
+    assert "3 EUR" in sentence and "1 %" in sentence
+    assert "difference" not in sentence

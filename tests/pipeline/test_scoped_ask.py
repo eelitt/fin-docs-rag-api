@@ -10,6 +10,7 @@ from fin_docs_rag.pipeline import AskDeps, answer_question
 from fin_docs_rag.ports import ModelCall
 
 SHEET = {
+    "grounding_version": 1,
     "funds": [
         {
             "isin": "FI0008804729",
@@ -119,7 +120,7 @@ def test_each_scope_returns_only_its_chunks_and_never_another_owners():
         result, _embedder = _ask(search, "What was the auditor's middle name?", replies, **fields)
         assert result.trace["chunk_ids"] == _visible(scope)
         assert all(not chunk_id.startswith("b-1:") for chunk_id in result.trace["chunk_ids"])
-        assert search.scopes == [None if scope.kind == "shelf" else scope]
+        assert search.scopes == [None if scope.kind == "shelf" else scope] * 2
 
 
 def test_a_shelf_question_abstains_when_the_evidence_is_missing():
@@ -129,7 +130,7 @@ def test_a_shelf_question_abstains_when_the_evidence_is_missing():
     assert result.answer is None
     assert result.citations == ()
     assert result.trace["chunk_ids"] == []
-    assert embedder.calls == 1
+    assert embedder.calls == 2
 
 
 def test_an_owned_question_does_not_answer_from_the_public_sheet():
@@ -141,7 +142,7 @@ def test_an_owned_question_does_not_answer_from_the_public_sheet():
         scope_kind="owned",
         owner_id="user-a",
     )
-    assert embedder.calls == 1
+    assert embedder.calls == 2
     assert result.reason == "not_in_corpus"
     assert result.answer is None
 
@@ -171,7 +172,7 @@ def test_a_document_question_keeps_a_quote_and_drops_one_that_is_not_in_the_chun
     kept, _embedder = _ask(
         FilteringSearch(),
         "What does the note say?",
-        {"router_v1": _route(), "grade_v2": grade, "answer_v2": answer},
+        {"router_v1": _route(), "grade_v2": grade, "answer_v3": answer},
         scope_kind="document",
         owner_id="user-a",
         scope_document_id="a-1",
@@ -187,7 +188,7 @@ def test_a_document_question_keeps_a_quote_and_drops_one_that_is_not_in_the_chun
         {
             "router_v1": _route(),
             "grade_v2": grade,
-            "answer_v2": {
+            "answer_v3": {
                 "can_answer": True,
                 "answer": "Beta fact.",
                 "citations": [{"chunk_id": "a-1:s:1:0", "quote": "Beta fact."}],

@@ -603,7 +603,7 @@
             "page": 9,
             "window": 0,
             "title": "Neljännesvuosikatsaus 3/2026",
-            "text": "Rahaston koko (milj. euroa) 178,9"
+            "text": "Pharos — Rahaston koko (milj. euroa) 178,9"
           }
         ],
         "relevant": [
@@ -663,7 +663,7 @@
           "citations": [
             {
               "chunk_id": "report-2026-q3:pharos:10:2",
-              "quote": "0,5 %"
+              "quote": "+0,5 %"
             }
           ],
           "reason": ""
@@ -744,8 +744,8 @@
             "section": "costs",
             "page": 3,
             "window": 0,
-            "title": "KID",
-            "text": "0,53 % vuodessa (vuonna 2025)."
+            "title": "Pharos",
+            "text": "Ongoing charge 0,53 % vuodessa (vuonna 2025)."
           },
           {
             "id": "FI0008805486:costs:3:0",
@@ -753,8 +753,8 @@
             "section": "costs",
             "page": 3,
             "window": 0,
-            "title": "KID",
-            "text": "0,95 % vuodessa (vuonna 2025)."
+            "title": "Phoebus",
+            "text": "Ongoing charge 0,95 % vuodessa (vuonna 2025)."
           }
         ],
         "relevant": [
@@ -803,8 +803,8 @@
             "section": "costs",
             "page": 3,
             "window": 0,
-            "title": "KID",
-            "text": "0,44 % vuodessa (vuonna 2025)."
+            "title": "Eurooppa Indeksirahasto",
+            "text": "Ongoing charge 0,44 % vuodessa (vuonna 2025)."
           },
           {
             "id": "FI0008804760:costs:3:0",
@@ -812,8 +812,8 @@
             "section": "costs",
             "page": 3,
             "window": 0,
-            "title": "KID",
-            "text": "1,52 % vuodessa (vuonna 2025)."
+            "title": "Eurooppa Keskisuuret",
+            "text": "Ongoing charge 1,52 % vuodessa (vuonna 2025)."
           }
         ],
         "relevant": [
@@ -863,7 +863,7 @@
             "page": 3,
             "window": 0,
             "title": "KID",
-            "text": "0,30 % vuodessa."
+            "text": "Ongoing charge 0,30 % vuodessa."
           }
         ],
         "relevant": [

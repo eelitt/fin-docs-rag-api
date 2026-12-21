@@ -43,7 +43,7 @@ def test_one_kid_extract_builds_a_row_for_each_isin():
     assert [row["isin"] for row in document["funds"]] == ["FI0008804729", "FI0008804687"]
     row = document["funds"][0]
     assert row["ongoing_charge"]["state"] == "stated"
-    assert row["entry_cost"] == {"state": "not_stated"}
+    assert row["entry_cost"] == {"state": "not_extracted"}
     assert row["exit_cost"] == {"state": "not_extracted"}
     assert document["funds"][1]["ongoing_charge"] == row["ongoing_charge"]
 

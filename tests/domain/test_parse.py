@@ -52,7 +52,7 @@ def test_a_table_row_repeats_its_label_on_each_figure():
             chunks,
             strict_row=True,
         )
-        assert cell.state == "stated" and cell.number == number
+        assert cell.state == "not_extracted"
 
 
 def test_a_return_row_and_a_cost_row_repeat_the_label():

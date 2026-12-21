@@ -9,7 +9,7 @@ _SRI = "A risk indicator sets comparison_field to sri."
 
 def test_prompt_files_load_by_id():
     prompts = FilePrompts(_ROOT)
-    for prompt_id in ("router_v1", "grade_v2", "answer_v2", "extract_v1"):
+    for prompt_id in ("router_v1", "grade_v2", "answer_v3", "extract_v1"):
         text = prompts.load(prompt_id)
         assert "ongoing_charge" in text or prompt_id != "router_v1"
         assert text.strip()

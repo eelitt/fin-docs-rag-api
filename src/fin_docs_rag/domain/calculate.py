@@ -1,3 +1,5 @@
+import re
+
 from fin_docs_rag.domain.models import (
     COST_COLUMNS,
     NUMERIC_COLUMNS,
@@ -5,6 +7,7 @@ from fin_docs_rag.domain.models import (
     SheetCell,
     cell_from_dict,
 )
+from fin_docs_rag.domain.verify import figures_in, same_number
 
 _LABEL = {
     "ongoing_charge": "ongoing cost",
@@ -18,7 +21,7 @@ _UNIT = {
     "entry_cost": "percentage points",
     "exit_cost": "percentage points",
     "sri": "risk-indicator steps",
-    "holding_period": "years",
+    "holding_period": "months",
 }
 
 
@@ -70,18 +73,35 @@ def compare_sentence(
         elif cell_b is not None and cell_b.state == "stated" and cell_b.number is not None:
             parts.append(f"{isin_b} states {format_number(cell_b.number)} ({cell_b.quote}).")
         return " ".join(parts)
-    return " ".join(
-        (
-            f"{isin_a} states {format_number(cell_a.number)} ({cell_a.quote}).",
-            f"{isin_b} states {format_number(cell_b.number)} ({cell_b.quote}).",
-            _period(isin_a, holding_a),
-            _period(isin_b, holding_b),
-            (
-                f"The difference, {isin_a} minus {isin_b}, is "
-                f"{format_number(cell_a.number - cell_b.number)} {_UNIT[field]}."
-            ),
-        )
+    parts = [
+        f"{isin_a} states {format_number(cell_a.number)} ({cell_a.quote}).",
+        f"{isin_b} states {format_number(cell_b.number)} ({cell_b.quote}).",
+    ]
+    if field == "holding_period":
+        left, right = holding_months(cell_a), holding_months(cell_b)
+        if left is None or right is None:
+            return " ".join(parts)
+    else:
+        left, right = cell_a.number, cell_b.number
+        parts.extend((_period(isin_a, holding_a), _period(isin_b, holding_b)))
+        if field in COST_COLUMNS and not all(
+            re.search(r"%|\b(?:prosent\w*|percent)\b", cell.quote or "", re.I)
+            for cell in (cell_a, cell_b)
+        ):
+            return " ".join(parts)
+    parts.append(
+        f"The difference, {isin_a} minus {isin_b}, is {format_number(left - right)} {_UNIT[field]}."
     )
+    return " ".join(parts)
+
+
+def holding_months(cell: SheetCell) -> float | None:
+    quote = cell.quote or ""
+    figures = figures_in(quote)
+    units = re.findall(r"\b(months?|kuukautta|kuukausi|years?|vuotta|vuosi)\b", quote.casefold())
+    if len(figures) != 1 or len(units) != 1 or cell.number is None or not same_number(figures[0], cell.number):
+        return None
+    return figures[0] * (12 if units[0] in {"year", "years", "vuotta", "vuosi"} else 1)
 
 
 def ongoing_comparison(sheet: dict, isin_a: str, isin_b: str) -> dict:

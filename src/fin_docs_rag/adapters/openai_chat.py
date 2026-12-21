@@ -57,6 +57,17 @@ class AnswerOut(BaseModel):
     reason: Literal["", "not_in_corpus", "ungrounded", "advice_refused"]
 
 
+class EvidenceCitation(AnswerCitation):
+    field: str
+
+
+class EvidenceOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    can_answer: bool
+    citations: list[EvidenceCitation]
+    reason: Literal["", "not_in_corpus", "ungrounded", "advice_refused"]
+
+
 class ExtractItem(BaseModel):
     model_config = ConfigDict(extra="forbid")
     field: Literal["product", "sri", "holding_period", "ongoing_charge", "entry_cost", "exit_cost"]
@@ -131,6 +142,7 @@ _MODELS = {
     "router_v1": RouterOut,
     "grade_v2": GradeOut,
     "answer_v2": AnswerOut,
+    "answer_v3": EvidenceOut,
     "extract_v1": ExtractOut,
     "analysis_v1": AnalysisOut,
     "check_v1": CheckOut,
@@ -223,6 +235,18 @@ _SCHEMAS = {
             },
         },
         ["can_answer", "answer", "citations", "reason"],
+    ),
+    "answer_v3": _schema(
+        {
+            "can_answer": {"type": "boolean"},
+            "citations": {
+                "type": "array",
+                "items": _schema({"chunk_id": _STRING, "quote": _STRING, "field": _STRING},
+                                 ["chunk_id", "quote", "field"]),
+            },
+            "reason": {"type": "string", "enum": ["", "not_in_corpus", "ungrounded", "advice_refused"]},
+        },
+        ["can_answer", "citations", "reason"],
     ),
     "extract_v1": _schema(
         {

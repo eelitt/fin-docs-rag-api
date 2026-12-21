@@ -2,7 +2,7 @@ import copy
 import json
 
 from fin_docs_rag.domain.kid_cost import holding_from_chunks, ongoing_charge_from_chunks, sri_from_chunks
-from fin_docs_rag.domain.models import Chunk, SheetCell, row_dict
+from fin_docs_rag.domain.models import GROUNDING_VERSION, Chunk, SheetCell, row_dict
 from fin_docs_rag.domain.verify import cells_from_claims, same_number
 from fin_docs_rag.ports import BlobStore, Chat, DependencyFailure
 from fin_docs_rag.steps.extract import extract_kid
@@ -31,7 +31,7 @@ def build_sheet(kids: list[tuple[str, list[str], list[Chunk]]], chat: Chat) -> d
         _overlay(cells, chunks)
         for isin in isins:
             funds.append(row_dict(isin, cells))
-    return {"funds": funds}
+    return {"grounding_version": GROUNDING_VERSION, "funds": funds}
 
 
 def apply_grammar_sheet(current: dict, kids: list[tuple[str, list[str], list[Chunk]]]) -> dict:

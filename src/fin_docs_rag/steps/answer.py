@@ -16,7 +16,7 @@ def draft_answer(
     }
     if instrument_ids:
         payload["instrument_ids"] = list(instrument_ids)
-    data = chat.complete("answer_v2", payload)
+    data = chat.complete("answer_v3", payload)
     call = chat.last_call
     if call is None:
         raise DependencyFailure("answer")
