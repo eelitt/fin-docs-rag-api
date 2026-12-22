@@ -33,6 +33,7 @@
 .portfolio select, .portfolio input { padding:12px; border:1px solid #b2c4cd; border-radius:7px; background:white; color:var(--ink); max-width:100%; }
 .portfolio select { width:100%; margin-top:6px; }
 .pickers label { min-width:0; font-weight:600; }
+.charge { display:block; font-size:26px; color:var(--teal); margin-top:10px; }
 .filter { margin:28px 0 16px; justify-content:space-between; }
 .filter input { width:420px; }
 .choices { margin-top:20px; }
@@ -43,6 +44,7 @@
 .portfolio footer { margin-top:48px; font-size:14px; }
 .portfolio .report-tabs { width:100%; min-height:0; gap:0; }
 .portfolio .report-tabs button { padding:8px; margin:0; }
+.portfolio .report-page .report-tabs button[aria-pressed=true] { color:white; }
 .portfolio .report-page { overflow-x:auto; }
 @media(max-width:900px) { .cards { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:759px) {

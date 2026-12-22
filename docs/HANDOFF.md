@@ -7,11 +7,19 @@ Follow [retirement and portfolio](08-retirement-and-portfolio.md). December 22, 
 - Completed — disabled GitHub deployment, live evaluation and image workflows. Tagged source b9a6e7f locally. Saved the public sheet from revision 0000026, 462 verified comparisons, ten selected public recordings, aggregate evaluation data and [desktop](azure-board-1440.png) and [mobile](azure-board-390.png) screenshots.
 - Completed — confirmed zero active and dead-letter messages, stopped both apps, ran cleanup for 28 document rows including old tombstones. Observed zero active upload blobs, private chunks on either Search service, analyses, reports and scorer copies. No private archive. PostgreSQL backups and blob soft deletion were configured for seven days. Provider-managed copies may remain.
 - Completed — verified staging group removal, both GitHub deployment registrations removed, repository and production Azure secrets cleared. Enabled GitHub Pages.
-- In progress — production deletion and publication. Recheck resource inventory, custom deployment role and delayed billing.
+- Published — [GitHub Pages](https://eelitt.github.io/fin-docs-rag-api/) passed [deployment checks](https://github.com/eelitt/fin-docs-rag-api/actions/runs/51056266303). The original backend is tagged `azure-source-2026-12-22`. Verified the deployed tour, keyboard selection, report tabs, replay, mobile widths and hash refresh in Edge with no API calls.
+- Demo data — three cited recordings, four failed verification examples, two missing-evidence cases and one advice refusal. The holding-period recording repeats a sentence. The synthetic report uses the original report component. The separate November 29 MLflow figures describe an older evaluation, not the ten recordings.
+- Follow up December 24 — check daily Actual Cost by resource group for usage after December 22 in Azure Cost Management. The December 22 query still included earlier usage. If trial access has expired, record the limitation. Leave the spending limit on and preserve the External ID directory and its billing link pending separate review. Check provider retention before making any permanent-erasure claim.
+
+### Azure inventory on December 22
+
+The staging group is gone. Production has only `findocsrag` (preserved External ID) and `cae-fin-docs-rag` (empty environment, deletion accepted at 12:21 UTC). Azure reported `ScheduledForDelete` without deployment errors or a custom VNet. Check `az resource list -g rg-fin-docs-rag --query "[].name" -o tsv` until only the directory remains. Never delete this group as a shortcut.
+
+The project-scoped Foundry grant and custom deployment role were removed. Subscription-wide Owner and Foundry User permissions were left unchanged. Both log workspaces had 30-day default retention before deletion.
 
 ## Historical recovery notes
 
-Use the [fix and rollout plan for `65257f0`](../fix_plan.md) for the production recovery decision, sign-in repair, staging prerequisites, and verification checks.
+The [fix and rollout plan for `65257f0`](../fix_plan.md) describes the previous recovery decision. The following notes describe the former environment. Do not resume its rollout.
 
 Staging verification is pending. Configure the GitHub environments and staging-only evaluation credentials, provision the VNet-integrated staging environment, and complete the acceptance checks before production cutover. [Staging evaluation](03-architecture.md#staging-evaluation) · [Private-stack rollout](03-architecture.md#private-stack-rollout) · [Staging acceptance checks](03-architecture.md#staging-acceptance-checks)
 
@@ -40,7 +48,7 @@ Live app: `https://ca-fin-docs-rag.thankfulflower-24c321f8.swedencentral.azureco
 - Both apps share `cae-fin-docs-rag`, which has no VNet subnet. PostgreSQL public network access is enabled with two Azure-wide firewall rules. Its backup retention is already seven days.
 - The web app has the SPA client ID and authority settings. The API audience and scope settings need rollout with the new image.
 
-## Staging evaluation preflight
+## Historical staging evaluation preflight
 
 On 22 December 2026, the base staging deployment in `rg-fin-docs-rag-staging` succeeded with separate Search, model deployments, storage and telemetry. The end-to-end web, worker and sign-in acceptance checks are pending. [Staging acceptance checks](03-architecture.md#staging-acceptance-checks)
 

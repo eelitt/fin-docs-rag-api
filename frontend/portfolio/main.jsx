@@ -50,9 +50,13 @@ function Funds() {
   const [b, second] = useState(funds[1].isin);
   const visible = funds.filter(f => (name(f) + " " + f.isin).toLowerCase().includes(query.trim().toLowerCase()));
   function picker(label, value, change) {
+    const fund = funds.find(f => f.isin === value);
     return <label>{label}<select value={value} onChange={e => change(e.target.value)}>
       {funds.map(f => <option key={f.isin} value={f.isin}>{name(f)} · {f.isin}</option>)}
-    </select></label>;
+    </select>
+      <strong className="charge">{fund.ongoing_charge.quote}</strong>
+      <small lang="fi">{fund.holding_period.quote || "—"}</small>
+    </label>;
   }
   return <>
     <h1>Finnish fund explorer</h1>
@@ -167,7 +171,7 @@ function Engineering() {
       <p>Retrieval measures whether a relevant passage appeared among the top eight results on retrieval cases. A hit does not establish a correct answer. This run predates the December recordings.</p>
     </section>
     <section className="paper"><h2>Retiring the cloud deployment</h2>
-      <p>When the Azure trial ended, preserving the public evidence and precomputing comparisons removed the need for always-on search and database services. GitHub Pages serves the snapshot. The original backend remains available for review.</p>
+      <p>Before the Azure trial expired, we saved the public evidence and precomputed comparisons to remove the need for hosted search and database services. GitHub Pages serves the snapshot. The original backend remains available for review.</p>
       <a href={repo + "/blob/main/docs/03-architecture.md"}>Architecture and operations ↗</a>
     </section>
   </>;
