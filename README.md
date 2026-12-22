@@ -14,7 +14,7 @@ Beyond the RAG implementation, the project focuses on engineering reliable AI ap
 
 **[Explore the interactive portfolio](https://eelitt.github.io/fin-docs-rag-api/)** · [Recorded answers](https://eelitt.github.io/fin-docs-rag-api/#answers/0) · [Engineering walkthrough](https://eelitt.github.io/fin-docs-rag-api/#engineering)
 
-The Azure deployment closed in December 2026. The demo uses a December 22 snapshot of 22 share classes, 462 ordered comparisons, ten recorded questions and a synthetic upload walkthrough. Sign-in, uploads and live inference belong to the original application described below.
+The Azure deployment closed in December 2026. The demo opens on the original processing board. Try **Upload sample PDF**, retry a failed analysis, or [open the sample report](https://eelitt.github.io/fin-docs-rag-api/#report/sample-north-lake). The [public documents](https://eelitt.github.io/fin-docs-rag-api/#funds) use a December 22 snapshot of 22 share classes and 462 ordered comparisons. Uploads and report chat are simulated locally. The original service described below supported sign-in, real uploads and live inference.
 
 Build the standalone site with `npm ci --prefix frontend` and `npm run build:portfolio --prefix frontend`. Serve `frontend/portfolio/dist` at `/fin-docs-rag-api/`. See the [retirement plan](docs/08-retirement-and-portfolio.md) and original [desktop](docs/azure-board-1440.png) and [mobile](docs/azure-board-390.png) views.
 

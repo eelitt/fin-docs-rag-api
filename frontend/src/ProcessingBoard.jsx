@@ -34,6 +34,7 @@ export function ProcessingBoard({
   selected,
   onSelect,
   onUpload,
+  onSampleUpload,
   uploadError,
   uploadingName,
   onRetry,
@@ -91,6 +92,12 @@ export function ProcessingBoard({
   }, [cardMenu]);
 
   function openPicker() {
+    if (onSampleUpload) {
+      clearFilters();
+      setDropError("");
+      onSampleUpload();
+      return;
+    }
     if (uploadingName) return;
     fileRef.current?.click();
   }
@@ -204,6 +211,7 @@ export function ProcessingBoard({
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes("Files")) return;
         event.preventDefault();
+        if (onSampleUpload) return;
         setDragging(true);
       }}
       onDragLeave={(event) => {
@@ -212,6 +220,7 @@ export function ProcessingBoard({
       onDrop={(event) => {
         event.preventDefault();
         setDragging(false);
+        if (onSampleUpload) return setDropError("Choose Upload sample PDF to try the demo. Personal files are not accepted.");
         upload(event.dataTransfer.files);
       }}
     >
@@ -219,14 +228,14 @@ export function ProcessingBoard({
         <div className="page-heading">
           <h1>Processing board</h1>
           <div className="upload-slot">
-            <input ref={fileRef} hidden type="file" accept="application/pdf,.pdf" onChange={(event) => {
+            {!onSampleUpload && <input ref={fileRef} hidden type="file" accept="application/pdf,.pdf" onChange={(event) => {
               upload(event.target.files);
               event.target.value = "";
-            }} />
+            }} />}
             <button type="button" className="upload-button" onClick={openPicker} disabled={Boolean(uploadingName)}>
-              {uploadingName ? "Uploading…" : "+ Upload PDF"}
+              {onSampleUpload ? "+ Upload sample PDF" : uploadingName ? "Uploading…" : "+ Upload PDF"}
             </button>
-            <p className="upload-note">Public or synthetic PDFs only · Up to 15 MB</p>
+            <p className="upload-note">{onSampleUpload ? "Simulated processing · No files sent" : "Public or synthetic PDFs only · Up to 15 MB"}</p>
           </div>
         </div>
         {uploadingName && <p role="status" className="board-message">Checking and storing {uploadingName}…</p>}
@@ -326,6 +335,8 @@ export function ProcessingBoard({
         </div>
         {!refresh.last ? (
           !refresh.failed && <p role="status">Loading documents…</p>
+        ) : !documents.length && onSampleUpload ? (
+          <div className="board-empty">Upload a sample PDF or reset the demo.</div>
         ) : !documents.length ? (
           <div className="board-empty"><h2>Drop your first PDF here</h2>
             <p>Or choose Upload PDF. Use a public or synthetic document up to 15 MB.</p></div>
@@ -356,8 +367,8 @@ export function ProcessingBoard({
           </div>
         )}
         <div className="board-footer">
-          <span role="status">{refresh.failed ? "Reconnecting…" : refresh.last ? "Connected" : "Connecting…"}</span>
-          <span>{refresh.last && `Last refreshed ${new Date(refresh.last).toLocaleTimeString()}`} <button onClick={onRefresh}>Refresh</button></span>
+          <span role="status">{onSampleUpload ? "Interactive demo" : refresh.failed ? "Reconnecting…" : refresh.last ? "Connected" : "Connecting…"}</span>
+          <span>{!onSampleUpload && refresh.last && `Last refreshed ${new Date(refresh.last).toLocaleTimeString()}`} <button onClick={onRefresh}>{onSampleUpload ? "Reset demo" : "Refresh"}</button></span>
         </div>
       </div>
       {selected ? (

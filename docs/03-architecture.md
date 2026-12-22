@@ -6,6 +6,8 @@
 
 The [retirement plan](08-retirement-and-portfolio.md) supersedes the earlier public-only migration. GitHub Pages serves a separate [React entry](../frontend/portfolio/main.jsx) from the [Pages workflow](../.github/workflows/pages.yml). Run `npm run build:portfolio --prefix frontend` after installing frontend dependencies. Only the portfolio dist directory is published. Hash routes support direct links under the repository path.
 
+The [sample board](../frontend/portfolio/SampleBoard.jsx) reuses the original board, details drawer and report reader. The default route and `#report` open the board. `#report/sample-north-lake` opens the synthetic report, and `#funds` opens the public shelf. Upload, retry and deletion change only in-memory samples. Sample chat reads saved answers and field evidence. Reloading restores the initial documents.
+
 The [snapshot](../frontend/src/snapshot/) contains public evidence excerpts, precomputed comparison sentences, selected recordings, aggregate evaluation results and synthetic report examples. Keep private data and credentials out of these files. Test changes with `node --test frontend/portfolio.test.js` and `uv run pytest tests/domain/test_portfolio.py`. The remaining guide describes the original full service.
 
 ## Running locally

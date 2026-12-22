@@ -25,6 +25,8 @@ export function PublicBoard({
   asking,
   answer,
   askError,
+  questionPanel,
+  evidence,
 }) {
   return (
     <main className="public-page">
@@ -59,9 +61,9 @@ export function PublicBoard({
             <PublicCard key={fund.isin} fund={fund} onOpen={() => onSelect(fund.isin)} />
           ))}
         </div>
-        {selected ? <PublicDrawer fund={selected} onClose={onClose} /> : null}
+        {selected ? <PublicDrawer fund={selected} onClose={onClose}>{evidence}</PublicDrawer> : null}
       </div>
-      <section className="panel">
+      <section className="panel" id="compare">
         <h2>Comparison</h2>
         <div className="pair">
           <FundSelect label="First fund" value={isinA} funds={allFunds} onChange={onIsinA} />
@@ -73,16 +75,18 @@ export function PublicBoard({
           <div className="pair">
             <article className="plain-card">
               <h3>{isinA}</h3>
+              {comparison?.firstCost && <strong>{comparison.firstCost}</strong>}
               <p>{productSentence(allFunds.find((fund) => fund.isin === isinA))}</p>
             </article>
             <article className="plain-card">
               <h3>{isinB}</h3>
+              {comparison?.secondCost && <strong>{comparison.secondCost}</strong>}
               <p>{productSentence(allFunds.find((fund) => fund.isin === isinB))}</p>
             </article>
           </div>
         ) : null}
       </section>
-      <section className="panel">
+      {questionPanel || <section className="panel">
         <h2>Question</h2>
         <div className="examples">
           {EXAMPLES.map((example) => (
@@ -100,7 +104,7 @@ export function PublicBoard({
         </form>
         {askError ? <p className="error">{askError}</p> : null}
         {answer ? <AnswerView answer={answer} /> : null}
-      </section>
+      </section>}
     </main>
   );
 }
@@ -121,7 +125,7 @@ function PublicCard({ fund, onOpen }) {
   );
 }
 
-function PublicDrawer({ fund, onClose }) {
+function PublicDrawer({ fund, onClose, children }) {
   const fields = publicFields(fund);
   const title = fields.find((field) => field.label === "Product")?.value || fund.isin;
   return (
@@ -133,6 +137,7 @@ function PublicDrawer({ fund, onClose }) {
         </button>
       </div>
       <FieldList fields={fields} />
+      {children}
     </aside>
   );
 }

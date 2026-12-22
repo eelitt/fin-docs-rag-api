@@ -1,6 +1,28 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { advance, initialSamples, sampleDocument } from "./portfolio/samples.js";
+import { COLUMNS, failureGuide } from "./src/labels.js";
+
+test("the restored board starts with three reports and one retryable analysis", () => {
+  const samples = initialSamples();
+  assert.equal(samples.filter(d => d.status === "completed").length, 3);
+  const failed = samples.find(d => d.status === "failed");
+  assert.ok(failureGuide(failed).retry);
+  assert.deepEqual(advance(samples), samples);
+  const retry = sampleDocument(failed.id, 3, Date.now());
+  assert.equal(advance(advance([retry]))[0].status, "completed");
+});
+
+test("a sample upload visits every column before it becomes ready", () => {
+  let doc = sampleDocument("sample", 0, Date.now());
+  for (const [column] of COLUMNS) {
+    assert.equal(doc.column, column);
+    assert.equal(doc.status === "completed", column === "Completed");
+    [doc] = advance([doc]);
+  }
+  assert.equal(doc.progress, 1);
+});
 
 function read(name) {
   return JSON.parse(readFileSync(new URL("./src/snapshot/" + name + ".json", import.meta.url)));

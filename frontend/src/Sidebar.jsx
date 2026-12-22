@@ -1,4 +1,4 @@
-export function Sidebar({ user, view, documentCount, onView }) {
+export function Sidebar({ user, view, documentCount, onView, children }) {
   const onBoard = Boolean(user) && view === "home";
   return (
     <aside className="sidebar">
@@ -19,6 +19,7 @@ export function Sidebar({ user, view, documentCount, onView }) {
           <span className="nav-icon">▧</span>
           Public documents
         </button>
+        {children}
       </nav>
     </aside>
   );

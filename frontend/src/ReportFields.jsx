@@ -58,7 +58,7 @@ function Evidence({ label, cell, onAsk }) {
       : cell?.state === "not_extracted" ? "This information could not be extracted reliably."
       : "This value is unavailable in the saved data."}</p>}
     <div className="field-actions">
-      {onAsk && <button onClick={() => onAsk(`What is the ${label.toLowerCase()}?`)}>Ask about this</button>}
+      {onAsk && <button onClick={() => onAsk(`What is the ${label.toLowerCase()}?`, cell)}>Ask about this</button>}
       {value && <button onClick={copy}>Copy value</button>}
       <span role="status">{feedback}</span>
     </div>

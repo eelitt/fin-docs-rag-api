@@ -24,7 +24,7 @@ const CHAT_ERRORS = {
   not_found: "This report is no longer available.",
 };
 
-export function ReportPage({ document, onBack, onReportUpdate, user, refresh, onRefresh }) {
+export function ReportPage({ document, onBack, onReportUpdate, user, refresh, onRefresh, Chat = ReportChat }) {
   const [compact, setCompact] = useState(() => window.innerWidth < 960);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileChat, setMobileChat] = useState(false);
@@ -47,10 +47,10 @@ export function ReportPage({ document, onBack, onReportUpdate, user, refresh, on
     return () => window.removeEventListener("resize", resize);
   }, []);
 
-  function ask(text) {
+  function ask(text, cell) {
     setCollapsed(false);
     setMobileChat(true);
-    setPrompt({ text, version });
+    setPrompt({ text, version, cell });
   }
 
   return (
@@ -77,7 +77,7 @@ export function ReportPage({ document, onBack, onReportUpdate, user, refresh, on
             <div className="report-paper">
               <div className="report-label">{!report ? "Extracted fields" : document.status === "completed" ? "Document report" : "Previous report"}</div>
               <h1>{statedValue(fields.product_name) || document.name}</h1>
-              <p className="report-meta">{["User-supplied PDF", statedValue(fields.isin), statedValue(fields.product_name) && document.name].filter(Boolean).join(" · ")}</p>
+              <p className="report-meta">{[document.sourceLabel || "User-supplied PDF", statedValue(fields.isin), statedValue(fields.product_name) && document.name].filter(Boolean).join(" · ")}</p>
               {!report && <p>These are extracted fields. Questions are available when the report is ready.</p>}
               {report && document.status !== "completed" && <p className="report-warning">
                 {document.status === "failed" ? "The latest analysis failed." : "Processing is still underway."} You are viewing the previous report.
@@ -85,7 +85,7 @@ export function ReportPage({ document, onBack, onReportUpdate, user, refresh, on
               <ReportFields key={version} fields={fields} summary={report?.summary || []} onAsk={canChat ? ask : null} />
             </div>
           </article>
-          {canChat && <ReportChat key={version} document={document} version={version} user={user}
+          {canChat && <Chat key={version} document={document} version={version} user={user}
             visible={showChat} prompt={prompt?.version === version ? prompt : null}
             updated={Boolean(initialVersion.current && initialVersion.current !== version)}
             onBack={onBack} onReportUpdate={onReportUpdate} />}

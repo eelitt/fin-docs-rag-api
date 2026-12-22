@@ -13,9 +13,13 @@ Follow [retirement and portfolio](08-retirement-and-portfolio.md). December 22, 
 
 ### Azure inventory on December 22
 
-The staging group is gone. Production has only `findocsrag` (preserved External ID) and `cae-fin-docs-rag` (empty environment, deletion accepted at 12:21 UTC). Azure reported `ScheduledForDelete` without deployment errors or a custom VNet. Check `az resource list -g rg-fin-docs-rag --query "[].name" -o tsv` until only the directory remains. Never delete this group as a shortcut.
+The staging group is gone. Deletion of the Container Apps environment completed on December 22. The final production inventory returned only `findocsrag` (preserved External ID). Keep its resource group and subscription linkage intact. The remaining retirement check is delayed billing.
 
 The project-scoped Foundry grant and custom deployment role were removed. Subscription-wide Owner and Foundry User permissions were left unchanged. Both log workspaces had 30-day default retention before deletion.
+
+### Portfolio workspace
+
+The demo now opens on the original processing board. The sidebar, public document cards, document panel and full report reuse the Azure application's React components. Sample actions are local and reset on reload. Use [the synthetic report](https://eelitt.github.io/fin-docs-rag-api/#report/sample-north-lake) for performance scenarios and follow-ups. See [static portfolio](03-architecture.md#static-portfolio) for the routes and checks. Keep account screenshots out of public artifacts.
 
 ## Historical recovery notes
 
