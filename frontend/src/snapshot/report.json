@@ -1,0 +1,182 @@
+{
+  "title": "North Lake sample bond fund",
+  "fields": {
+    "product_name": {
+      "state": "stated",
+      "quote": "North Lake sample bond fund",
+      "citation": {
+        "source_id": "sample",
+        "title": "North Lake",
+        "page": 1,
+        "quote": "North Lake sample bond fund"
+      }
+    },
+    "sri": {
+      "state": "stated",
+      "quote": "2",
+      "citation": {
+        "source_id": "sample",
+        "title": "North Lake",
+        "page": 2,
+        "quote": "2"
+      },
+      "number": 2
+    },
+    "ongoing_charge": {
+      "state": "stated",
+      "quote": "0.30%",
+      "citation": {
+        "source_id": "sample",
+        "title": "North Lake",
+        "page": 3,
+        "quote": "0.30%"
+      },
+      "number": 0.3
+    },
+    "holding_period": {
+      "state": "stated",
+      "quote": "1 year",
+      "citation": {
+        "source_id": "sample",
+        "title": "North Lake",
+        "page": 1,
+        "quote": "1 year"
+      },
+      "number": 1
+    },
+    "benchmark": {
+      "state": "not_stated"
+    },
+    "minimum_return": {
+      "state": "stated",
+      "quote": "Capital is at risk. No minimum return is guaranteed.",
+      "citation": {
+        "source_id": "sample",
+        "title": "North Lake",
+        "page": 2,
+        "quote": "Capital is at risk. No minimum return is guaranteed."
+      }
+    },
+    "entry_cost": {
+      "state": "not_stated"
+    },
+    "exit_cost": {
+      "state": "not_stated"
+    },
+    "transaction_cost": {
+      "state": "not_stated"
+    },
+    "performance_fee": {
+      "state": "not_stated"
+    },
+    "performance_scenarios": {
+      "1": {
+        "example_amount": {
+          "state": "stated",
+          "quote": "EUR 10,000",
+          "citation": {
+            "source_id": "sample",
+            "title": "North Lake",
+            "page": 2,
+            "quote": "EUR 10,000"
+          }
+        },
+        "stress": {
+          "amount": {
+            "state": "stated",
+            "quote": "EUR 8,900",
+            "citation": {
+              "source_id": "sample",
+              "title": "North Lake",
+              "page": 2,
+              "quote": "EUR 8,900"
+            }
+          },
+          "annual_return": {
+            "state": "stated",
+            "quote": "-11%",
+            "citation": {
+              "source_id": "sample",
+              "title": "North Lake",
+              "page": 2,
+              "quote": "-11%"
+            },
+            "number": -11.0
+          }
+        },
+        "unfavourable": {
+          "amount": {
+            "state": "stated",
+            "quote": "EUR 9,640",
+            "citation": {
+              "source_id": "sample",
+              "title": "North Lake",
+              "page": 2,
+              "quote": "EUR 9,640"
+            }
+          },
+          "annual_return": {
+            "state": "stated",
+            "quote": "-3.6%",
+            "citation": {
+              "source_id": "sample",
+              "title": "North Lake",
+              "page": 2,
+              "quote": "-3.6%"
+            },
+            "number": -3.6
+          }
+        },
+        "moderate": {
+          "amount": {
+            "state": "stated",
+            "quote": "EUR 10,120",
+            "citation": {
+              "source_id": "sample",
+              "title": "North Lake",
+              "page": 2,
+              "quote": "EUR 10,120"
+            }
+          },
+          "annual_return": {
+            "state": "stated",
+            "quote": "1.2%",
+            "citation": {
+              "source_id": "sample",
+              "title": "North Lake",
+              "page": 2,
+              "quote": "1.2%"
+            },
+            "number": 1.2
+          }
+        },
+        "favourable": {
+          "amount": {
+            "state": "stated",
+            "quote": "EUR 10,400",
+            "citation": {
+              "source_id": "sample",
+              "title": "North Lake",
+              "page": 2,
+              "quote": "EUR 10,400"
+            }
+          },
+          "annual_return": {
+            "state": "stated",
+            "quote": "4%",
+            "citation": {
+              "source_id": "sample",
+              "title": "North Lake",
+              "page": 2,
+              "quote": "4%"
+            },
+            "number": 4.0
+          }
+        }
+      }
+    }
+  },
+  "summary": [
+    "Capital is at risk. No minimum return is guaranteed."
+  ]
+}

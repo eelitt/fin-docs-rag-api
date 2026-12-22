@@ -12,7 +12,11 @@ The public fund board is accessible without an account. Signed-in users can uplo
 
 Beyond the RAG implementation, the project focuses on engineering reliable AI applications: automated evaluation, citation verification, experiment tracking, observability, CI/CD and secure cloud deployment.
 
-**Live demo:** [Try the application](https://ca-fin-docs-rag.thankfulflower-24c321f8.swedencentral.azurecontainerapps.io/)
+**[Explore the interactive portfolio](https://eelitt.github.io/fin-docs-rag-api/)** · [Recorded answers](https://eelitt.github.io/fin-docs-rag-api/#answers/0) · [Engineering walkthrough](https://eelitt.github.io/fin-docs-rag-api/#engineering)
+
+The Azure deployment closed in December 2026. The demo uses a December 22 snapshot of 22 share classes, 462 ordered comparisons, ten recorded questions and a synthetic upload walkthrough. Sign-in, uploads and live inference belong to the original application described below.
+
+Build the standalone site with `npm ci --prefix frontend` and `npm run build:portfolio --prefix frontend`. Serve `frontend/portfolio/dist` at `/fin-docs-rag-api/`. See the [retirement plan](docs/08-retirement-and-portfolio.md) and original [desktop](docs/azure-board-1440.png) and [mobile](docs/azure-board-390.png) views.
 
 **Disclaimer:** This is an independent engineering project using public financial documents. It is not investment advice or affiliated with any financial institution.
 
@@ -241,7 +245,7 @@ The evaluation dataset currently contains 29 questions across structured fact re
 
 4. Cloud engineering and deployment
 
-The application is deployed to Azure Container Apps.
+The original application ran on Azure Container Apps.
 
 The deployment workflow includes:
 

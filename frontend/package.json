@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build"
+    "build": "vite build",
+    "build:portfolio": "vite build portfolio --config vite.config.js --base=/fin-docs-rag-api/"
   },
   "dependencies": {
     "@azure/msal-browser": "^5.31.0",

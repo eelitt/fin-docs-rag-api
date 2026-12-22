@@ -1,0 +1,1371 @@
+{
+  "funds": [
+    {
+      "isin": "FI0008804729",
+      "product": {
+        "state": "not_extracted"
+      },
+      "sri": {
+        "state": "stated",
+        "number": 2,
+        "quote": "määritetty 2",
+        "citation": {
+          "source_id": "FI0008804729",
+          "title": "Sijoitusrahasto LähiTapiola Lyhytkorko (A)",
+          "quote": "määritetty 2",
+          "page": 2,
+          "section": "risks"
+        }
+      },
+      "holding_period": {
+        "state": "stated",
+        "number": 1,
+        "quote": "Suositeltu sijoitusaika: 1 vuosi",
+        "citation": {
+          "source_id": "FI0008804729",
+          "title": "Sijoitusrahasto LähiTapiola Lyhytkorko (A)",
+          "quote": "Suositeltu sijoitusaika: 1 vuosi",
+          "page": 3,
+          "section": "holding"
+        }
+      },
+      "ongoing_charge": {
+        "state": "stated",
+        "number": 0.3,
+        "quote": "0,30 %",
+        "citation": {
+          "source_id": "FI0008804729",
+          "title": "Sijoitusrahasto LähiTapiola Lyhytkorko (A)",
+          "quote": "0,30 %",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "entry_cost": {
+        "state": "stated",
+        "number": 0,
+        "quote": "Kertaluonteiset kulut osallistumisen tai irtautumisen yhteydessä Jos sijoittaja irtautuu vuoden kuluttua Osallistumiskulut Rahastolla ei ole osallistumiskuluja. 0 EUR",
+        "citation": {
+          "source_id": "FI0008804729",
+          "title": "Sijoitusrahasto LähiTapiola Lyhytkorko (A)",
+          "quote": "Kertaluonteiset kulut osallistumisen tai irtautumisen yhteydessä Jos sijoittaja irtautuu vuoden kuluttua Osallistumiskulut Rahastolla ei ole osallistumiskuluja. 0 EUR",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "exit_cost": {
+        "state": "not_extracted"
+      }
+    },
+    {
+      "isin": "FI0008801774",
+      "product": {
+        "state": "stated",
+        "quote": "Tuotteen nimi: Sijoitusrahasto Seligson & Co Eurooppa Indeksirahasto (A) || Sijoitusrahasto Seligson & Co Eurooppa Indeksirahasto (B)",
+        "citation": {
+          "source_id": "FI0008801774",
+          "title": "Sijoitusrahasto Seligson & Co Eurooppa Indeksirahasto (A)",
+          "quote": "Tuotteen nimi: Sijoitusrahasto Seligson & Co Eurooppa Indeksirahasto (A) || Sijoitusrahasto Seligson & Co Eurooppa Indeksirahasto (B)",
+          "page": 1,
+          "section": "product"
+        }
+      },
+      "sri": {
+        "state": "stated",
+        "number": 4,
+        "quote": "määritetty 4",
+        "citation": {
+          "source_id": "FI0008801774",
+          "title": "Sijoitusrahasto Seligson & Co Eurooppa Indeksirahasto (A)",
+          "quote": "määritetty 4",
+          "page": 2,
+          "section": "risks"
+        }
+      },
+      "holding_period": {
+        "state": "stated",
+        "number": 7,
+        "quote": "Suositeltu sijoitusaika: 7 vuotta",
+        "citation": {
+          "source_id": "FI0008801774",
+          "title": "Sijoitusrahasto Seligson & Co Eurooppa Indeksirahasto (A)",
+          "quote": "Suositeltu sijoitusaika: 7 vuotta",
+          "page": 3,
+          "section": "holding"
+        }
+      },
+      "ongoing_charge": {
+        "state": "stated",
+        "number": 0.44,
+        "quote": "0,44 %",
+        "citation": {
+          "source_id": "FI0008801774",
+          "title": "Sijoitusrahasto Seligson & Co Eurooppa Indeksirahasto (A)",
+          "quote": "0,44 %",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "entry_cost": {
+        "state": "not_extracted"
+      },
+      "exit_cost": {
+        "state": "not_extracted"
+      }
+    },
+    {
+      "isin": "FI0008801782",
+      "product": {
+        "state": "stated",
+        "quote": "Tuotteen nimi: Sijoitusrahasto Seligson & Co Eurooppa Indeksirahasto (A) || Sijoitusrahasto Seligson & Co Eurooppa Indeksirahasto (B)",
+        "citation": {
+          "source_id": "FI0008801774",
+          "title": "Sijoitusrahasto Seligson & Co Eurooppa Indeksirahasto (A)",
+          "quote": "Tuotteen nimi: Sijoitusrahasto Seligson & Co Eurooppa Indeksirahasto (A) || Sijoitusrahasto Seligson & Co Eurooppa Indeksirahasto (B)",
+          "page": 1,
+          "section": "product"
+        }
+      },
+      "sri": {
+        "state": "stated",
+        "number": 4,
+        "quote": "määritetty 4",
+        "citation": {
+          "source_id": "FI0008801774",
+          "title": "Sijoitusrahasto Seligson & Co Eurooppa Indeksirahasto (A)",
+          "quote": "määritetty 4",
+          "page": 2,
+          "section": "risks"
+        }
+      },
+      "holding_period": {
+        "state": "stated",
+        "number": 7,
+        "quote": "Suositeltu sijoitusaika: 7 vuotta",
+        "citation": {
+          "source_id": "FI0008801774",
+          "title": "Sijoitusrahasto Seligson & Co Eurooppa Indeksirahasto (A)",
+          "quote": "Suositeltu sijoitusaika: 7 vuotta",
+          "page": 3,
+          "section": "holding"
+        }
+      },
+      "ongoing_charge": {
+        "state": "stated",
+        "number": 0.44,
+        "quote": "0,44 %",
+        "citation": {
+          "source_id": "FI0008801774",
+          "title": "Sijoitusrahasto Seligson & Co Eurooppa Indeksirahasto (A)",
+          "quote": "0,44 %",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "entry_cost": {
+        "state": "not_extracted"
+      },
+      "exit_cost": {
+        "state": "not_extracted"
+      }
+    },
+    {
+      "isin": "FI0008801758",
+      "product": {
+        "state": "not_extracted"
+      },
+      "sri": {
+        "state": "stated",
+        "number": 4,
+        "quote": "määritetty 4",
+        "citation": {
+          "source_id": "FI0008801758",
+          "title": "Sijoitusrahasto Seligson & Co Suomi Indeksirahasto (A)",
+          "quote": "määritetty 4",
+          "page": 2,
+          "section": "risks"
+        }
+      },
+      "holding_period": {
+        "state": "stated",
+        "number": 7,
+        "quote": "Suositeltu sijoitusaika: 7 vuotta",
+        "citation": {
+          "source_id": "FI0008801758",
+          "title": "Sijoitusrahasto Seligson & Co Suomi Indeksirahasto (A)",
+          "quote": "Suositeltu sijoitusaika: 7 vuotta",
+          "page": 3,
+          "section": "holding"
+        }
+      },
+      "ongoing_charge": {
+        "state": "stated",
+        "number": 0.46,
+        "quote": "0,46 %",
+        "citation": {
+          "source_id": "FI0008801758",
+          "title": "Sijoitusrahasto Seligson & Co Suomi Indeksirahasto (A)",
+          "quote": "0,46 %",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "entry_cost": {
+        "state": "not_extracted"
+      },
+      "exit_cost": {
+        "state": "not_extracted"
+      }
+    },
+    {
+      "isin": "FI0008801766",
+      "product": {
+        "state": "not_extracted"
+      },
+      "sri": {
+        "state": "stated",
+        "number": 4,
+        "quote": "määritetty 4",
+        "citation": {
+          "source_id": "FI0008801758",
+          "title": "Sijoitusrahasto Seligson & Co Suomi Indeksirahasto (A)",
+          "quote": "määritetty 4",
+          "page": 2,
+          "section": "risks"
+        }
+      },
+      "holding_period": {
+        "state": "stated",
+        "number": 7,
+        "quote": "Suositeltu sijoitusaika: 7 vuotta",
+        "citation": {
+          "source_id": "FI0008801758",
+          "title": "Sijoitusrahasto Seligson & Co Suomi Indeksirahasto (A)",
+          "quote": "Suositeltu sijoitusaika: 7 vuotta",
+          "page": 3,
+          "section": "holding"
+        }
+      },
+      "ongoing_charge": {
+        "state": "stated",
+        "number": 0.46,
+        "quote": "0,46 %",
+        "citation": {
+          "source_id": "FI0008801758",
+          "title": "Sijoitusrahasto Seligson & Co Suomi Indeksirahasto (A)",
+          "quote": "0,46 %",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "entry_cost": {
+        "state": "not_extracted"
+      },
+      "exit_cost": {
+        "state": "not_extracted"
+      }
+    },
+    {
+      "isin": "FI0008801964",
+      "product": {
+        "state": "stated",
+        "quote": "Tuotteen nimi: Sijoitusrahasto Seligson & Co Aasia Indeksirahasto (A) || Sijoitusrahasto Seligson & Co Aasia Indeksirahasto (B)",
+        "citation": {
+          "source_id": "FI0008801964",
+          "title": "Sijoitusrahasto Seligson & Co Aasia Indeksirahasto (A)",
+          "quote": "Tuotteen nimi: Sijoitusrahasto Seligson & Co Aasia Indeksirahasto (A) || Sijoitusrahasto Seligson & Co Aasia Indeksirahasto (B)",
+          "page": 1,
+          "section": "product"
+        }
+      },
+      "sri": {
+        "state": "stated",
+        "number": 4,
+        "quote": "määritetty 4",
+        "citation": {
+          "source_id": "FI0008801964",
+          "title": "Sijoitusrahasto Seligson & Co Aasia Indeksirahasto (A)",
+          "quote": "määritetty 4",
+          "page": 2,
+          "section": "risks"
+        }
+      },
+      "holding_period": {
+        "state": "stated",
+        "number": 7,
+        "quote": "Suositeltu sijoitusaika: 7 vuotta",
+        "citation": {
+          "source_id": "FI0008801964",
+          "title": "Sijoitusrahasto Seligson & Co Aasia Indeksirahasto (A)",
+          "quote": "Suositeltu sijoitusaika: 7 vuotta",
+          "page": 3,
+          "section": "holding"
+        }
+      },
+      "ongoing_charge": {
+        "state": "stated",
+        "number": 0.45,
+        "quote": "0,45 %",
+        "citation": {
+          "source_id": "FI0008801964",
+          "title": "Sijoitusrahasto Seligson & Co Aasia Indeksirahasto (A)",
+          "quote": "0,45 %",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "entry_cost": {
+        "state": "stated",
+        "number": 0.1,
+        "quote": "Kaupankäyntikorvaus rahastolle rahasto-osuuksia merkittäessä 0,10 % rahaston tilille maksetusta merkintäsummasta.",
+        "citation": {
+          "source_id": "FI0008801964",
+          "title": "Sijoitusrahasto Seligson & Co Aasia Indeksirahasto (A)",
+          "quote": "Kaupankäyntikorvaus rahastolle rahasto-osuuksia merkittäessä 0,10 % rahaston tilille maksetusta merkintäsummasta.",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "exit_cost": {
+        "state": "not_extracted"
+      }
+    },
+    {
+      "isin": "FI0008801972",
+      "product": {
+        "state": "stated",
+        "quote": "Tuotteen nimi: Sijoitusrahasto Seligson & Co Aasia Indeksirahasto (A) || Sijoitusrahasto Seligson & Co Aasia Indeksirahasto (B)",
+        "citation": {
+          "source_id": "FI0008801964",
+          "title": "Sijoitusrahasto Seligson & Co Aasia Indeksirahasto (A)",
+          "quote": "Tuotteen nimi: Sijoitusrahasto Seligson & Co Aasia Indeksirahasto (A) || Sijoitusrahasto Seligson & Co Aasia Indeksirahasto (B)",
+          "page": 1,
+          "section": "product"
+        }
+      },
+      "sri": {
+        "state": "stated",
+        "number": 4,
+        "quote": "määritetty 4",
+        "citation": {
+          "source_id": "FI0008801964",
+          "title": "Sijoitusrahasto Seligson & Co Aasia Indeksirahasto (A)",
+          "quote": "määritetty 4",
+          "page": 2,
+          "section": "risks"
+        }
+      },
+      "holding_period": {
+        "state": "stated",
+        "number": 7,
+        "quote": "Suositeltu sijoitusaika: 7 vuotta",
+        "citation": {
+          "source_id": "FI0008801964",
+          "title": "Sijoitusrahasto Seligson & Co Aasia Indeksirahasto (A)",
+          "quote": "Suositeltu sijoitusaika: 7 vuotta",
+          "page": 3,
+          "section": "holding"
+        }
+      },
+      "ongoing_charge": {
+        "state": "stated",
+        "number": 0.45,
+        "quote": "0,45 %",
+        "citation": {
+          "source_id": "FI0008801964",
+          "title": "Sijoitusrahasto Seligson & Co Aasia Indeksirahasto (A)",
+          "quote": "0,45 %",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "entry_cost": {
+        "state": "stated",
+        "number": 0.1,
+        "quote": "Kaupankäyntikorvaus rahastolle rahasto-osuuksia merkittäessä 0,10 % rahaston tilille maksetusta merkintäsummasta.",
+        "citation": {
+          "source_id": "FI0008801964",
+          "title": "Sijoitusrahasto Seligson & Co Aasia Indeksirahasto (A)",
+          "quote": "Kaupankäyntikorvaus rahastolle rahasto-osuuksia merkittäessä 0,10 % rahaston tilille maksetusta merkintäsummasta.",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "exit_cost": {
+        "state": "not_extracted"
+      }
+    },
+    {
+      "isin": "FI0008801907",
+      "product": {
+        "state": "not_extracted"
+      },
+      "sri": {
+        "state": "stated",
+        "number": 3,
+        "quote": "määritetty 3",
+        "citation": {
+          "source_id": "FI0008801907",
+          "title": "Sijoitusrahasto Seligson & Co Pharos (A)",
+          "quote": "määritetty 3",
+          "page": 1,
+          "section": "risks"
+        }
+      },
+      "holding_period": {
+        "state": "stated",
+        "number": 5,
+        "quote": "Suositeltu sijoitusaika: 5 vuotta",
+        "citation": {
+          "source_id": "FI0008801907",
+          "title": "Sijoitusrahasto Seligson & Co Pharos (A)",
+          "quote": "Suositeltu sijoitusaika: 5 vuotta",
+          "page": 3,
+          "section": "holding"
+        }
+      },
+      "ongoing_charge": {
+        "state": "stated",
+        "number": 0.53,
+        "quote": "0,53 %",
+        "citation": {
+          "source_id": "FI0008801907",
+          "title": "Sijoitusrahasto Seligson & Co Pharos (A)",
+          "quote": "0,53 %",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "entry_cost": {
+        "state": "stated",
+        "number": 0,
+        "quote": "Kulujen rakenne Kertaluonteiset kulut osallistumisen tai irtautumisen yhteydessä Jos sijoittaja irtautuu vuoden kuluttua Osallistumiskulut Rahastolla ei ole osallistumiskuluja. 0 EUR",
+        "citation": {
+          "source_id": "FI0008801907",
+          "title": "Sijoitusrahasto Seligson & Co Pharos (A)",
+          "quote": "Kulujen rakenne Kertaluonteiset kulut osallistumisen tai irtautumisen yhteydessä Jos sijoittaja irtautuu vuoden kuluttua Osallistumiskulut Rahastolla ei ole osallistumiskuluja. 0 EUR",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "exit_cost": {
+        "state": "not_extracted"
+      }
+    },
+    {
+      "isin": "FI0008801915",
+      "product": {
+        "state": "not_extracted"
+      },
+      "sri": {
+        "state": "stated",
+        "number": 3,
+        "quote": "määritetty 3",
+        "citation": {
+          "source_id": "FI0008801907",
+          "title": "Sijoitusrahasto Seligson & Co Pharos (A)",
+          "quote": "määritetty 3",
+          "page": 1,
+          "section": "risks"
+        }
+      },
+      "holding_period": {
+        "state": "stated",
+        "number": 5,
+        "quote": "Suositeltu sijoitusaika: 5 vuotta",
+        "citation": {
+          "source_id": "FI0008801907",
+          "title": "Sijoitusrahasto Seligson & Co Pharos (A)",
+          "quote": "Suositeltu sijoitusaika: 5 vuotta",
+          "page": 3,
+          "section": "holding"
+        }
+      },
+      "ongoing_charge": {
+        "state": "stated",
+        "number": 0.53,
+        "quote": "0,53 %",
+        "citation": {
+          "source_id": "FI0008801907",
+          "title": "Sijoitusrahasto Seligson & Co Pharos (A)",
+          "quote": "0,53 %",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "entry_cost": {
+        "state": "stated",
+        "number": 0,
+        "quote": "Kulujen rakenne Kertaluonteiset kulut osallistumisen tai irtautumisen yhteydessä Jos sijoittaja irtautuu vuoden kuluttua Osallistumiskulut Rahastolla ei ole osallistumiskuluja. 0 EUR",
+        "citation": {
+          "source_id": "FI0008801907",
+          "title": "Sijoitusrahasto Seligson & Co Pharos (A)",
+          "quote": "Kulujen rakenne Kertaluonteiset kulut osallistumisen tai irtautumisen yhteydessä Jos sijoittaja irtautuu vuoden kuluttua Osallistumiskulut Rahastolla ei ole osallistumiskuluja. 0 EUR",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "exit_cost": {
+        "state": "not_extracted"
+      }
+    },
+    {
+      "isin": "FI0008801733",
+      "product": {
+        "state": "stated",
+        "quote": "Tuotteen nimi: Sijoitusrahasto Seligson & Co Rahamarkkinarahasto (A) || Sijoitusrahasto Seligson & Co Rahamarkkinarahasto (B)",
+        "citation": {
+          "source_id": "FI0008801733",
+          "title": "Sijoitusrahasto Seligson & Co Rahamarkkinarahasto (A)",
+          "quote": "Tuotteen nimi: Sijoitusrahasto Seligson & Co Rahamarkkinarahasto (A) || Sijoitusrahasto Seligson & Co Rahamarkkinarahasto (B)",
+          "page": 1,
+          "section": "product"
+        }
+      },
+      "sri": {
+        "state": "stated",
+        "number": 1,
+        "quote": "määritetty 1",
+        "citation": {
+          "source_id": "FI0008801733",
+          "title": "Sijoitusrahasto Seligson & Co Rahamarkkinarahasto (A)",
+          "quote": "määritetty 1",
+          "page": 1,
+          "section": "risks"
+        }
+      },
+      "holding_period": {
+        "state": "stated",
+        "number": 3,
+        "quote": "Suositeltu sijoitusaika: 3 kuukautta",
+        "citation": {
+          "source_id": "FI0008801733",
+          "title": "Sijoitusrahasto Seligson & Co Rahamarkkinarahasto (A)",
+          "quote": "Suositeltu sijoitusaika: 3 kuukautta",
+          "page": 3,
+          "section": "holding"
+        }
+      },
+      "ongoing_charge": {
+        "state": "stated",
+        "number": 0.19,
+        "quote": "0,19 %",
+        "citation": {
+          "source_id": "FI0008801733",
+          "title": "Sijoitusrahasto Seligson & Co Rahamarkkinarahasto (A)",
+          "quote": "0,19 %",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "entry_cost": {
+        "state": "stated",
+        "number": 0,
+        "quote": "Osallistumiskulut Rahastolla ei ole osallistumiskuluja. 0 EUR",
+        "citation": {
+          "source_id": "FI0008801733",
+          "title": "Sijoitusrahasto Seligson & Co Rahamarkkinarahasto (A)",
+          "quote": "Osallistumiskulut Rahastolla ei ole osallistumiskuluja. 0 EUR",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "exit_cost": {
+        "state": "stated",
+        "number": 0,
+        "quote": "Irtautumiskulut Rahastolla ei ole irtaantumiskuluja. 0 EUR",
+        "citation": {
+          "source_id": "FI0008801733",
+          "title": "Sijoitusrahasto Seligson & Co Rahamarkkinarahasto (A)",
+          "quote": "Irtautumiskulut Rahastolla ei ole irtaantumiskuluja. 0 EUR",
+          "page": 3,
+          "section": "costs"
+        }
+      }
+    },
+    {
+      "isin": "FI0008801741",
+      "product": {
+        "state": "stated",
+        "quote": "Tuotteen nimi: Sijoitusrahasto Seligson & Co Rahamarkkinarahasto (A) || Sijoitusrahasto Seligson & Co Rahamarkkinarahasto (B)",
+        "citation": {
+          "source_id": "FI0008801733",
+          "title": "Sijoitusrahasto Seligson & Co Rahamarkkinarahasto (A)",
+          "quote": "Tuotteen nimi: Sijoitusrahasto Seligson & Co Rahamarkkinarahasto (A) || Sijoitusrahasto Seligson & Co Rahamarkkinarahasto (B)",
+          "page": 1,
+          "section": "product"
+        }
+      },
+      "sri": {
+        "state": "stated",
+        "number": 1,
+        "quote": "määritetty 1",
+        "citation": {
+          "source_id": "FI0008801733",
+          "title": "Sijoitusrahasto Seligson & Co Rahamarkkinarahasto (A)",
+          "quote": "määritetty 1",
+          "page": 1,
+          "section": "risks"
+        }
+      },
+      "holding_period": {
+        "state": "stated",
+        "number": 3,
+        "quote": "Suositeltu sijoitusaika: 3 kuukautta",
+        "citation": {
+          "source_id": "FI0008801733",
+          "title": "Sijoitusrahasto Seligson & Co Rahamarkkinarahasto (A)",
+          "quote": "Suositeltu sijoitusaika: 3 kuukautta",
+          "page": 3,
+          "section": "holding"
+        }
+      },
+      "ongoing_charge": {
+        "state": "stated",
+        "number": 0.19,
+        "quote": "0,19 %",
+        "citation": {
+          "source_id": "FI0008801733",
+          "title": "Sijoitusrahasto Seligson & Co Rahamarkkinarahasto (A)",
+          "quote": "0,19 %",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "entry_cost": {
+        "state": "stated",
+        "number": 0,
+        "quote": "Osallistumiskulut Rahastolla ei ole osallistumiskuluja. 0 EUR",
+        "citation": {
+          "source_id": "FI0008801733",
+          "title": "Sijoitusrahasto Seligson & Co Rahamarkkinarahasto (A)",
+          "quote": "Osallistumiskulut Rahastolla ei ole osallistumiskuluja. 0 EUR",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "exit_cost": {
+        "state": "stated",
+        "number": 0,
+        "quote": "Irtautumiskulut Rahastolla ei ole irtaantumiskuluja. 0 EUR",
+        "citation": {
+          "source_id": "FI0008801733",
+          "title": "Sijoitusrahasto Seligson & Co Rahamarkkinarahasto (A)",
+          "quote": "Irtautumiskulut Rahastolla ei ole irtaantumiskuluja. 0 EUR",
+          "page": 3,
+          "section": "costs"
+        }
+      }
+    },
+    {
+      "isin": "FI0008805486",
+      "product": {
+        "state": "not_extracted"
+      },
+      "sri": {
+        "state": "stated",
+        "number": 3,
+        "quote": "määritetty 3",
+        "citation": {
+          "source_id": "FI0008805486",
+          "title": "Sijoitusrahasto Seligson & Co Phoebus (A)",
+          "quote": "määritetty 3",
+          "page": 1,
+          "section": "risks"
+        }
+      },
+      "holding_period": {
+        "state": "stated",
+        "number": 7,
+        "quote": "Suositeltu sijoitusaika: 7 vuotta",
+        "citation": {
+          "source_id": "FI0008805486",
+          "title": "Sijoitusrahasto Seligson & Co Phoebus (A)",
+          "quote": "Suositeltu sijoitusaika: 7 vuotta",
+          "page": 3,
+          "section": "holding"
+        }
+      },
+      "ongoing_charge": {
+        "state": "stated",
+        "number": 0.95,
+        "quote": "0,95 %",
+        "citation": {
+          "source_id": "FI0008805486",
+          "title": "Sijoitusrahasto Seligson & Co Phoebus (A)",
+          "quote": "0,95 %",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "entry_cost": {
+        "state": "stated",
+        "number": 0,
+        "quote": "Kulujen rakenne Kertaluonteiset kulut osallistumisen tai irtautumisen yhteydessä Jos sijoittaja irtautuu vuoden kuluttua Osallistumiskulut Rahastolla ei ole osallistumiskuluja. 0 EUR",
+        "citation": {
+          "source_id": "FI0008805486",
+          "title": "Sijoitusrahasto Seligson & Co Phoebus (A)",
+          "quote": "Kulujen rakenne Kertaluonteiset kulut osallistumisen tai irtautumisen yhteydessä Jos sijoittaja irtautuu vuoden kuluttua Osallistumiskulut Rahastolla ei ole osallistumiskuluja. 0 EUR",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "exit_cost": {
+        "state": "not_extracted"
+      }
+    },
+    {
+      "isin": "FI0008805494",
+      "product": {
+        "state": "not_extracted"
+      },
+      "sri": {
+        "state": "stated",
+        "number": 3,
+        "quote": "määritetty 3",
+        "citation": {
+          "source_id": "FI0008805486",
+          "title": "Sijoitusrahasto Seligson & Co Phoebus (A)",
+          "quote": "määritetty 3",
+          "page": 1,
+          "section": "risks"
+        }
+      },
+      "holding_period": {
+        "state": "stated",
+        "number": 7,
+        "quote": "Suositeltu sijoitusaika: 7 vuotta",
+        "citation": {
+          "source_id": "FI0008805486",
+          "title": "Sijoitusrahasto Seligson & Co Phoebus (A)",
+          "quote": "Suositeltu sijoitusaika: 7 vuotta",
+          "page": 3,
+          "section": "holding"
+        }
+      },
+      "ongoing_charge": {
+        "state": "stated",
+        "number": 0.95,
+        "quote": "0,95 %",
+        "citation": {
+          "source_id": "FI0008805486",
+          "title": "Sijoitusrahasto Seligson & Co Phoebus (A)",
+          "quote": "0,95 %",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "entry_cost": {
+        "state": "stated",
+        "number": 0,
+        "quote": "Kulujen rakenne Kertaluonteiset kulut osallistumisen tai irtautumisen yhteydessä Jos sijoittaja irtautuu vuoden kuluttua Osallistumiskulut Rahastolla ei ole osallistumiskuluja. 0 EUR",
+        "citation": {
+          "source_id": "FI0008805486",
+          "title": "Sijoitusrahasto Seligson & Co Phoebus (A)",
+          "quote": "Kulujen rakenne Kertaluonteiset kulut osallistumisen tai irtautumisen yhteydessä Jos sijoittaja irtautuu vuoden kuluttua Osallistumiskulut Rahastolla ei ole osallistumiskuluja. 0 EUR",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "exit_cost": {
+        "state": "not_extracted"
+      }
+    },
+    {
+      "isin": "FI0008801790",
+      "product": {
+        "state": "stated",
+        "quote": "Tuotteen nimi: Sijoitusrahasto Seligson & Co Global Top 25 Brands (A) || Sijoitusrahasto Seligson & Co Global Top 25 Brands (B)",
+        "citation": {
+          "source_id": "FI0008801790",
+          "title": "Sijoitusrahasto Seligson & Co Global Top 25 Brands (A)",
+          "quote": "Tuotteen nimi: Sijoitusrahasto Seligson & Co Global Top 25 Brands (A) || Sijoitusrahasto Seligson & Co Global Top 25 Brands (B)",
+          "page": 1,
+          "section": "product"
+        }
+      },
+      "sri": {
+        "state": "stated",
+        "number": 4,
+        "quote": "määritetty 4",
+        "citation": {
+          "source_id": "FI0008801790",
+          "title": "Sijoitusrahasto Seligson & Co Global Top 25 Brands (A)",
+          "quote": "määritetty 4",
+          "page": 2,
+          "section": "risks"
+        }
+      },
+      "holding_period": {
+        "state": "stated",
+        "number": 7,
+        "quote": "Suositeltu sijoitusaika: 7 vuotta",
+        "citation": {
+          "source_id": "FI0008801790",
+          "title": "Sijoitusrahasto Seligson & Co Global Top 25 Brands (A)",
+          "quote": "Suositeltu sijoitusaika: 7 vuotta",
+          "page": 3,
+          "section": "holding"
+        }
+      },
+      "ongoing_charge": {
+        "state": "stated",
+        "number": 0.61,
+        "quote": "0,61 %",
+        "citation": {
+          "source_id": "FI0008801790",
+          "title": "Sijoitusrahasto Seligson & Co Global Top 25 Brands (A)",
+          "quote": "0,61 %",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "entry_cost": {
+        "state": "stated",
+        "number": 0,
+        "quote": "Osallistumiskulut Rahastolla ei ole osallistumiskuluja. 0 EUR",
+        "citation": {
+          "source_id": "FI0008801790",
+          "title": "Sijoitusrahasto Seligson & Co Global Top 25 Brands (A)",
+          "quote": "Osallistumiskulut Rahastolla ei ole osallistumiskuluja. 0 EUR",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "exit_cost": {
+        "state": "not_extracted"
+      }
+    },
+    {
+      "isin": "FI0008801808",
+      "product": {
+        "state": "stated",
+        "quote": "Tuotteen nimi: Sijoitusrahasto Seligson & Co Global Top 25 Brands (A) || Sijoitusrahasto Seligson & Co Global Top 25 Brands (B)",
+        "citation": {
+          "source_id": "FI0008801790",
+          "title": "Sijoitusrahasto Seligson & Co Global Top 25 Brands (A)",
+          "quote": "Tuotteen nimi: Sijoitusrahasto Seligson & Co Global Top 25 Brands (A) || Sijoitusrahasto Seligson & Co Global Top 25 Brands (B)",
+          "page": 1,
+          "section": "product"
+        }
+      },
+      "sri": {
+        "state": "stated",
+        "number": 4,
+        "quote": "määritetty 4",
+        "citation": {
+          "source_id": "FI0008801790",
+          "title": "Sijoitusrahasto Seligson & Co Global Top 25 Brands (A)",
+          "quote": "määritetty 4",
+          "page": 2,
+          "section": "risks"
+        }
+      },
+      "holding_period": {
+        "state": "stated",
+        "number": 7,
+        "quote": "Suositeltu sijoitusaika: 7 vuotta",
+        "citation": {
+          "source_id": "FI0008801790",
+          "title": "Sijoitusrahasto Seligson & Co Global Top 25 Brands (A)",
+          "quote": "Suositeltu sijoitusaika: 7 vuotta",
+          "page": 3,
+          "section": "holding"
+        }
+      },
+      "ongoing_charge": {
+        "state": "stated",
+        "number": 0.61,
+        "quote": "0,61 %",
+        "citation": {
+          "source_id": "FI0008801790",
+          "title": "Sijoitusrahasto Seligson & Co Global Top 25 Brands (A)",
+          "quote": "0,61 %",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "entry_cost": {
+        "state": "stated",
+        "number": 0,
+        "quote": "Osallistumiskulut Rahastolla ei ole osallistumiskuluja. 0 EUR",
+        "citation": {
+          "source_id": "FI0008801790",
+          "title": "Sijoitusrahasto Seligson & Co Global Top 25 Brands (A)",
+          "quote": "Osallistumiskulut Rahastolla ei ole osallistumiskuluja. 0 EUR",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "exit_cost": {
+        "state": "not_extracted"
+      }
+    },
+    {
+      "isin": "FI0008804760",
+      "product": {
+        "state": "not_extracted"
+      },
+      "sri": {
+        "state": "stated",
+        "number": 4,
+        "quote": "määritetty 4",
+        "citation": {
+          "source_id": "FI0008804760",
+          "title": "Sijoitusrahasto LähiTapiola Eurooppa Keskisuuret (A)",
+          "quote": "määritetty 4",
+          "page": 2,
+          "section": "risks"
+        }
+      },
+      "holding_period": {
+        "state": "stated",
+        "number": 7,
+        "quote": "Suositeltu sijoitusaika: 7 vuotta",
+        "citation": {
+          "source_id": "FI0008804760",
+          "title": "Sijoitusrahasto LähiTapiola Eurooppa Keskisuuret (A)",
+          "quote": "Suositeltu sijoitusaika: 7 vuotta",
+          "page": 3,
+          "section": "holding"
+        }
+      },
+      "ongoing_charge": {
+        "state": "stated",
+        "number": 1.52,
+        "quote": "1,52 %",
+        "citation": {
+          "source_id": "FI0008804760",
+          "title": "Sijoitusrahasto LähiTapiola Eurooppa Keskisuuret (A)",
+          "quote": "1,52 %",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "entry_cost": {
+        "state": "stated",
+        "number": 0,
+        "quote": "Kertaluonteiset kulut osallistumisen tai irtautumisen yhteydessä Jos sijoittaja irtautuu vuoden kuluttua Osallistumiskulut Rahastolla ei ole osallistumiskuluja. 0 EUR",
+        "citation": {
+          "source_id": "FI0008804760",
+          "title": "Sijoitusrahasto LähiTapiola Eurooppa Keskisuuret (A)",
+          "quote": "Kertaluonteiset kulut osallistumisen tai irtautumisen yhteydessä Jos sijoittaja irtautuu vuoden kuluttua Osallistumiskulut Rahastolla ei ole osallistumiskuluja. 0 EUR",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "exit_cost": {
+        "state": "not_extracted"
+      }
+    },
+    {
+      "isin": "FI4000058987",
+      "product": {
+        "state": "not_extracted"
+      },
+      "sri": {
+        "state": "stated",
+        "number": 4,
+        "quote": "määritetty 4",
+        "citation": {
+          "source_id": "FI0008804760",
+          "title": "Sijoitusrahasto LähiTapiola Eurooppa Keskisuuret (A)",
+          "quote": "määritetty 4",
+          "page": 2,
+          "section": "risks"
+        }
+      },
+      "holding_period": {
+        "state": "stated",
+        "number": 7,
+        "quote": "Suositeltu sijoitusaika: 7 vuotta",
+        "citation": {
+          "source_id": "FI0008804760",
+          "title": "Sijoitusrahasto LähiTapiola Eurooppa Keskisuuret (A)",
+          "quote": "Suositeltu sijoitusaika: 7 vuotta",
+          "page": 3,
+          "section": "holding"
+        }
+      },
+      "ongoing_charge": {
+        "state": "stated",
+        "number": 1.52,
+        "quote": "1,52 %",
+        "citation": {
+          "source_id": "FI0008804760",
+          "title": "Sijoitusrahasto LähiTapiola Eurooppa Keskisuuret (A)",
+          "quote": "1,52 %",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "entry_cost": {
+        "state": "stated",
+        "number": 0,
+        "quote": "Kertaluonteiset kulut osallistumisen tai irtautumisen yhteydessä Jos sijoittaja irtautuu vuoden kuluttua Osallistumiskulut Rahastolla ei ole osallistumiskuluja. 0 EUR",
+        "citation": {
+          "source_id": "FI0008804760",
+          "title": "Sijoitusrahasto LähiTapiola Eurooppa Keskisuuret (A)",
+          "quote": "Kertaluonteiset kulut osallistumisen tai irtautumisen yhteydessä Jos sijoittaja irtautuu vuoden kuluttua Osallistumiskulut Rahastolla ei ole osallistumiskuluja. 0 EUR",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "exit_cost": {
+        "state": "not_extracted"
+      }
+    },
+    {
+      "isin": "FI0008804687",
+      "product": {
+        "state": "stated",
+        "quote": "Tuote Sijoitusrahasto eQ Pohjoismaat Pienyhtiö 2 K",
+        "citation": {
+          "source_id": "FI0008804687",
+          "title": "Sijoitusrahasto eQ Pohjoismaat Pienyhtiö 2 K",
+          "quote": "Tuote Sijoitusrahasto eQ Pohjoismaat Pienyhtiö 2 K",
+          "page": 1,
+          "section": "product"
+        }
+      },
+      "sri": {
+        "state": "stated",
+        "number": 4,
+        "quote": "määritetty 4",
+        "citation": {
+          "source_id": "FI0008804687",
+          "title": "Sijoitusrahasto eQ Pohjoismaat Pienyhtiö 2 K",
+          "quote": "määritetty 4",
+          "page": 2,
+          "section": "risks"
+        }
+      },
+      "holding_period": {
+        "state": "stated",
+        "number": 5,
+        "quote": "Suositeltu sijoitusaika on 5 vuotta.",
+        "citation": {
+          "source_id": "FI0008804687",
+          "title": "Sijoitusrahasto eQ Pohjoismaat Pienyhtiö 2 K",
+          "quote": "Suositeltu sijoitusaika on 5 vuotta.",
+          "page": 3,
+          "section": "holding"
+        }
+      },
+      "ongoing_charge": {
+        "state": "stated",
+        "number": 0.9,
+        "quote": "0,9 prosenttia",
+        "citation": {
+          "source_id": "FI0008804687",
+          "title": "Sijoitusrahasto eQ Pohjoismaat Pienyhtiö 2 K",
+          "quote": "0,9 prosenttia",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "entry_cost": {
+        "state": "stated",
+        "number": 0,
+        "quote": "Kertaluonteiset kulut osallistumisen tai irtautumisen yhteydessä Jos sijoittaja lunastaa vuoden kuluttua Osallistumiskulut (merkintäpalkkio) Emme veloita osallistumismaksua. 0 euroa",
+        "citation": {
+          "source_id": "FI0008804687",
+          "title": "Sijoitusrahasto eQ Pohjoismaat Pienyhtiö 2 K",
+          "quote": "Kertaluonteiset kulut osallistumisen tai irtautumisen yhteydessä Jos sijoittaja lunastaa vuoden kuluttua Osallistumiskulut (merkintäpalkkio) Emme veloita osallistumismaksua. 0 euroa",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "exit_cost": {
+        "state": "stated",
+        "number": 0,
+        "quote": "Irtautumiskulut (lunastuspalkkio) Me emme peri tästä tuotteesta irtautumiskuluja. 0 euroa",
+        "citation": {
+          "source_id": "FI0008804687",
+          "title": "Sijoitusrahasto eQ Pohjoismaat Pienyhtiö 2 K",
+          "quote": "Irtautumiskulut (lunastuspalkkio) Me emme peri tästä tuotteesta irtautumiskuluja. 0 euroa",
+          "page": 3,
+          "section": "costs"
+        }
+      }
+    },
+    {
+      "isin": "FI0008807243",
+      "product": {
+        "state": "stated",
+        "quote": "Tuote Sijoitusrahasto eQ Pohjoismaat Pienyhtiö 2 K",
+        "citation": {
+          "source_id": "FI0008804687",
+          "title": "Sijoitusrahasto eQ Pohjoismaat Pienyhtiö 2 K",
+          "quote": "Tuote Sijoitusrahasto eQ Pohjoismaat Pienyhtiö 2 K",
+          "page": 1,
+          "section": "product"
+        }
+      },
+      "sri": {
+        "state": "stated",
+        "number": 4,
+        "quote": "määritetty 4",
+        "citation": {
+          "source_id": "FI0008804687",
+          "title": "Sijoitusrahasto eQ Pohjoismaat Pienyhtiö 2 K",
+          "quote": "määritetty 4",
+          "page": 2,
+          "section": "risks"
+        }
+      },
+      "holding_period": {
+        "state": "stated",
+        "number": 5,
+        "quote": "Suositeltu sijoitusaika on 5 vuotta.",
+        "citation": {
+          "source_id": "FI0008804687",
+          "title": "Sijoitusrahasto eQ Pohjoismaat Pienyhtiö 2 K",
+          "quote": "Suositeltu sijoitusaika on 5 vuotta.",
+          "page": 3,
+          "section": "holding"
+        }
+      },
+      "ongoing_charge": {
+        "state": "stated",
+        "number": 0.9,
+        "quote": "0,9 prosenttia",
+        "citation": {
+          "source_id": "FI0008804687",
+          "title": "Sijoitusrahasto eQ Pohjoismaat Pienyhtiö 2 K",
+          "quote": "0,9 prosenttia",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "entry_cost": {
+        "state": "stated",
+        "number": 0,
+        "quote": "Kertaluonteiset kulut osallistumisen tai irtautumisen yhteydessä Jos sijoittaja lunastaa vuoden kuluttua Osallistumiskulut (merkintäpalkkio) Emme veloita osallistumismaksua. 0 euroa",
+        "citation": {
+          "source_id": "FI0008804687",
+          "title": "Sijoitusrahasto eQ Pohjoismaat Pienyhtiö 2 K",
+          "quote": "Kertaluonteiset kulut osallistumisen tai irtautumisen yhteydessä Jos sijoittaja lunastaa vuoden kuluttua Osallistumiskulut (merkintäpalkkio) Emme veloita osallistumismaksua. 0 euroa",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "exit_cost": {
+        "state": "stated",
+        "number": 0,
+        "quote": "Irtautumiskulut (lunastuspalkkio) Me emme peri tästä tuotteesta irtautumiskuluja. 0 euroa",
+        "citation": {
+          "source_id": "FI0008804687",
+          "title": "Sijoitusrahasto eQ Pohjoismaat Pienyhtiö 2 K",
+          "quote": "Irtautumiskulut (lunastuspalkkio) Me emme peri tästä tuotteesta irtautumiskuluja. 0 euroa",
+          "page": 3,
+          "section": "costs"
+        }
+      }
+    },
+    {
+      "isin": "FI0008810866",
+      "product": {
+        "state": "stated",
+        "quote": "Tuote Erikoissijoitusrahasto eQ Kehittyvät Markkinat Indeksi",
+        "citation": {
+          "source_id": "FI0008810866",
+          "title": "Erikoissijoitusrahasto eQ Kehittyvät Markkinat Indeksi",
+          "quote": "Tuote Erikoissijoitusrahasto eQ Kehittyvät Markkinat Indeksi",
+          "page": 1,
+          "section": "product"
+        }
+      },
+      "sri": {
+        "state": "stated",
+        "number": 4,
+        "quote": "määritetty 4",
+        "citation": {
+          "source_id": "FI0008810866",
+          "title": "Erikoissijoitusrahasto eQ Kehittyvät Markkinat Indeksi",
+          "quote": "määritetty 4",
+          "page": 2,
+          "section": "risks"
+        }
+      },
+      "holding_period": {
+        "state": "stated",
+        "number": 5,
+        "quote": "Suositeltu sijoitusaika on 5 vuotta.",
+        "citation": {
+          "source_id": "FI0008810866",
+          "title": "Erikoissijoitusrahasto eQ Kehittyvät Markkinat Indeksi",
+          "quote": "Suositeltu sijoitusaika on 5 vuotta.",
+          "page": 3,
+          "section": "holding"
+        }
+      },
+      "ongoing_charge": {
+        "state": "stated",
+        "number": 0.7,
+        "quote": "0,7 prosenttia",
+        "citation": {
+          "source_id": "FI0008810866",
+          "title": "Erikoissijoitusrahasto eQ Kehittyvät Markkinat Indeksi",
+          "quote": "0,7 prosenttia",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "entry_cost": {
+        "state": "stated",
+        "number": 0,
+        "quote": "Osallistumiskulut (merkintäpalkkio) Emme veloita osallistumismaksua. 0 euroa",
+        "citation": {
+          "source_id": "FI0008810866",
+          "title": "Erikoissijoitusrahasto eQ Kehittyvät Markkinat Indeksi",
+          "quote": "Osallistumiskulut (merkintäpalkkio) Emme veloita osallistumismaksua. 0 euroa",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "exit_cost": {
+        "state": "stated",
+        "number": 0,
+        "quote": "Irtautumiskulut (lunastuspalkkio) Me emme peri tästä tuotteesta irtautumiskuluja. 0 euroa",
+        "citation": {
+          "source_id": "FI0008810866",
+          "title": "Erikoissijoitusrahasto eQ Kehittyvät Markkinat Indeksi",
+          "quote": "Irtautumiskulut (lunastuspalkkio) Me emme peri tästä tuotteesta irtautumiskuluja. 0 euroa",
+          "page": 3,
+          "section": "costs"
+        }
+      }
+    },
+    {
+      "isin": "FI0008810858",
+      "product": {
+        "state": "stated",
+        "quote": "Tuote Erikoissijoitusrahasto eQ Kehittyvät Markkinat Indeksi",
+        "citation": {
+          "source_id": "FI0008810866",
+          "title": "Erikoissijoitusrahasto eQ Kehittyvät Markkinat Indeksi",
+          "quote": "Tuote Erikoissijoitusrahasto eQ Kehittyvät Markkinat Indeksi",
+          "page": 1,
+          "section": "product"
+        }
+      },
+      "sri": {
+        "state": "stated",
+        "number": 4,
+        "quote": "määritetty 4",
+        "citation": {
+          "source_id": "FI0008810866",
+          "title": "Erikoissijoitusrahasto eQ Kehittyvät Markkinat Indeksi",
+          "quote": "määritetty 4",
+          "page": 2,
+          "section": "risks"
+        }
+      },
+      "holding_period": {
+        "state": "stated",
+        "number": 5,
+        "quote": "Suositeltu sijoitusaika on 5 vuotta.",
+        "citation": {
+          "source_id": "FI0008810866",
+          "title": "Erikoissijoitusrahasto eQ Kehittyvät Markkinat Indeksi",
+          "quote": "Suositeltu sijoitusaika on 5 vuotta.",
+          "page": 3,
+          "section": "holding"
+        }
+      },
+      "ongoing_charge": {
+        "state": "stated",
+        "number": 0.7,
+        "quote": "0,7 prosenttia",
+        "citation": {
+          "source_id": "FI0008810866",
+          "title": "Erikoissijoitusrahasto eQ Kehittyvät Markkinat Indeksi",
+          "quote": "0,7 prosenttia",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "entry_cost": {
+        "state": "stated",
+        "number": 0,
+        "quote": "Osallistumiskulut (merkintäpalkkio) Emme veloita osallistumismaksua. 0 euroa",
+        "citation": {
+          "source_id": "FI0008810866",
+          "title": "Erikoissijoitusrahasto eQ Kehittyvät Markkinat Indeksi",
+          "quote": "Osallistumiskulut (merkintäpalkkio) Emme veloita osallistumismaksua. 0 euroa",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "exit_cost": {
+        "state": "stated",
+        "number": 0,
+        "quote": "Irtautumiskulut (lunastuspalkkio) Me emme peri tästä tuotteesta irtautumiskuluja. 0 euroa",
+        "citation": {
+          "source_id": "FI0008810866",
+          "title": "Erikoissijoitusrahasto eQ Kehittyvät Markkinat Indeksi",
+          "quote": "Irtautumiskulut (lunastuspalkkio) Me emme peri tästä tuotteesta irtautumiskuluja. 0 euroa",
+          "page": 3,
+          "section": "costs"
+        }
+      }
+    },
+    {
+      "isin": "FI4000020656",
+      "product": {
+        "state": "stated",
+        "quote": "Tuote ISIN-koodi FI4000020656",
+        "citation": {
+          "source_id": "FI4000020656",
+          "title": "Sijoitusrahasto Alexandria Tuottohakuinen",
+          "quote": "Tuote ISIN-koodi FI4000020656",
+          "page": 1,
+          "section": "product"
+        }
+      },
+      "sri": {
+        "state": "stated",
+        "number": 3,
+        "quote": "määritetty 3",
+        "citation": {
+          "source_id": "FI4000020656",
+          "title": "Sijoitusrahasto Alexandria Tuottohakuinen",
+          "quote": "määritetty 3",
+          "page": 2,
+          "section": "risks"
+        }
+      },
+      "holding_period": {
+        "state": "stated",
+        "number": 5,
+        "quote": "Suositeltu sijoitusaika: 5 vuotta",
+        "citation": {
+          "source_id": "FI4000020656",
+          "title": "Sijoitusrahasto Alexandria Tuottohakuinen",
+          "quote": "Suositeltu sijoitusaika: 5 vuotta",
+          "page": 3,
+          "section": "holding"
+        }
+      },
+      "ongoing_charge": {
+        "state": "stated",
+        "number": 1.9,
+        "quote": "1,9 prosenttia",
+        "citation": {
+          "source_id": "FI4000020656",
+          "title": "Sijoitusrahasto Alexandria Tuottohakuinen",
+          "quote": "1,9 prosenttia",
+          "page": 3,
+          "section": "costs"
+        }
+      },
+      "entry_cost": {
+        "state": "not_extracted"
+      },
+      "exit_cost": {
+        "state": "not_extracted"
+      }
+    }
+  ]
+}

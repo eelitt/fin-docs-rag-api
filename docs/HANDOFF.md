@@ -2,15 +2,24 @@
 
 ## Current work
 
+Follow [retirement and portfolio](08-retirement-and-portfolio.md). December 22, 2026. Retirement supersedes the recovery rollout and earlier keep-running decision. Preserve the External ID directory and production group. No private archive.
+
+- Completed — disabled GitHub deployment, live evaluation and image workflows. Tagged source b9a6e7f locally. Saved the public sheet from revision 0000026, 462 verified comparisons, ten selected public recordings, aggregate evaluation data and [desktop](azure-board-1440.png) and [mobile](azure-board-390.png) screenshots.
+- Completed — confirmed zero active and dead-letter messages, stopped both apps, ran cleanup for 28 document rows including old tombstones. Observed zero active upload blobs, private chunks on either Search service, analyses, reports and scorer copies. No private archive. PostgreSQL backups and blob soft deletion were configured for seven days. Provider-managed copies may remain.
+- Completed — verified staging group removal, both GitHub deployment registrations removed, repository and production Azure secrets cleared. Enabled GitHub Pages.
+- In progress — production deletion and publication. Recheck resource inventory, custom deployment role and delayed billing.
+
+## Historical recovery notes
+
 Use the [fix and rollout plan for `65257f0`](../fix_plan.md) for the production recovery decision, sign-in repair, staging prerequisites, and verification checks.
 
 Staging verification is pending. Configure the GitHub environments and staging-only evaluation credentials, provision the VNet-integrated staging environment, and complete the acceptance checks before production cutover. [Staging evaluation](03-architecture.md#staging-evaluation) · [Private-stack rollout](03-architecture.md#private-stack-rollout) · [Staging acceptance checks](03-architecture.md#staging-acceptance-checks)
 
-## Private-stack decision
+## Historical private-stack decision (superseded)
 
 Keep the private-upload stack in service and prepare a later retirement. The earlier December 24 retirement date is superseded. The approved retention is up to 30 days for operational diagnostics and seven days for database backups, with analysis content removed on document deletion. The historical cleanup and retirement both need a planned rollout. [Private diagnostic retention](03-architecture.md#private-diagnostic-retention) · [Retirement procedure](03-architecture.md#private-stack-retirement)
 
-## Now
+## Before shutdown
 
 On 22 December 2026, the public hostname still served web revision `ca-fin-docs-rag--0000026`. Inside candidate `ca-fin-docs-rag--0000028`, `/ready/public` returned 200 and `/ready` returned 503. A PostgreSQL read failed certificate verification with the current configuration and succeeded with the packaged CA bundle under `verify-full`. Azure listed worker revision `ca-fin-docs-rag-worker--0000014` as ready on the report-schema image with the packaged CA configured. [Recovery plan](../fix_plan.md#1-restore-postgresql-connectivity-and-processing)
 

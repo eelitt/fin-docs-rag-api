@@ -1,0 +1,97 @@
+{
+  "date": "2026-12-22",
+  "revision": "ca-fin-docs-rag--0000026",
+  "sources": {
+    "FI0008804729": {
+      "publisher": "Seligson & Co Rahastoyhtiö Oyj",
+      "retrieved": "2026-11-25",
+      "url": "https://www.seligson.fi/resource/priips/kid/KID_LahiTapiola_Lyhytkorko_A_FI.pdf",
+      "sha256": "28dd29fcdf4224480d81f11342c3e15e15098e3125ef12be38d672d25b7bd6dc",
+      "title": "Sijoitusrahasto LähiTapiola Lyhytkorko (A)"
+    },
+    "FI0008801774": {
+      "publisher": "Seligson & Co Rahastoyhtiö Oyj",
+      "retrieved": "2026-11-25",
+      "url": "https://www.seligson.fi/resource/priips/kid/KID_SeligsonCo_EurooppaIndeksirahasto_A_B_FI.pdf",
+      "sha256": "5ed963e03ca8e817714e2a7eecd39eabd729ca5fb18a523b3c156695e4b0f8df",
+      "title": "Sijoitusrahasto Seligson & Co Eurooppa Indeksirahasto (A)"
+    },
+    "FI0008801758": {
+      "publisher": "Seligson & Co Rahastoyhtiö Oyj",
+      "retrieved": "2026-11-25",
+      "url": "https://www.seligson.fi/resource/priips/kid/KID_SeligsonCo_SuomiIndeksirahasto_A_B_FI.pdf",
+      "sha256": "c81e2c41fd4ceba6419afbf34ea5b3616f50ba9b4fc93762a920282460f1dced",
+      "title": "Sijoitusrahasto Seligson & Co Suomi Indeksirahasto (A)"
+    },
+    "FI0008801964": {
+      "publisher": "Seligson & Co Rahastoyhtiö Oyj",
+      "retrieved": "2026-11-25",
+      "url": "https://www.seligson.fi/resource/priips/kid/KID_SeligsonCo_AasiaIndeksirahasto_A_B_FI.pdf",
+      "sha256": "5c61401e72bbb744866f5485c09a7fb3694184d0dde1c8ee83df052370d91ad5",
+      "title": "Sijoitusrahasto Seligson & Co Aasia Indeksirahasto (A)"
+    },
+    "FI0008801907": {
+      "publisher": "Seligson & Co Rahastoyhtiö Oyj",
+      "retrieved": "2026-11-25",
+      "url": "https://www.seligson.fi/resource/priips/kid/KID_SeligsonCo_Pharos_A_B_FI.pdf",
+      "sha256": "748f410cfa48aaed613200f7d748671242dd991d99810888377e363eb5e2d7cc",
+      "title": "Sijoitusrahasto Seligson & Co Pharos (A)"
+    },
+    "FI0008801733": {
+      "publisher": "Seligson & Co Rahastoyhtiö Oyj",
+      "retrieved": "2026-11-25",
+      "url": "https://www.seligson.fi/resource/priips/kid/KID_SeligsonCo_Rahamarkkinarahasto_A_B_FI.pdf",
+      "sha256": "fcc40218305c942f579fea52c5f391f5edf6e9ac45da7ebbce650e01fad01dcb",
+      "title": "Sijoitusrahasto Seligson & Co Rahamarkkinarahasto (A)"
+    },
+    "FI0008805486": {
+      "publisher": "Seligson & Co Rahastoyhtiö Oyj",
+      "retrieved": "2026-11-25",
+      "url": "https://www.seligson.fi/resource/priips/kid/KID_SeligsonCo_Phoebus_A_B_FI.pdf",
+      "sha256": "a8121c79466f89efbf5ec29cb55bd8f7485b7257b63b9c7cdde3a1acc294f7fe",
+      "title": "Sijoitusrahasto Seligson & Co Phoebus (A)"
+    },
+    "FI0008801790": {
+      "publisher": "Seligson & Co Rahastoyhtiö Oyj",
+      "retrieved": "2026-11-25",
+      "url": "https://www.seligson.fi/resource/priips/kid/KID_SeligsonCo_GlobalTop25Brands_A_B_FI.pdf",
+      "sha256": "a7d8611c40d568bcfe39c18e8d38ef1fdaeebd0bb7cf6aa1207266bc5a942061",
+      "title": "Sijoitusrahasto Seligson & Co Global Top 25 Brands (A)"
+    },
+    "FI0008804760": {
+      "publisher": "Seligson & Co Rahastoyhtiö Oyj",
+      "retrieved": "2026-11-25",
+      "url": "https://www.seligson.fi/resource/priips/kid/KID_LahiTapiola_EurooppaKeskisuuret_A_B_FI.pdf",
+      "sha256": "31ace4c808044abaaf1250b77b1df3198642dcfd6823c9b9b358f8258df82334",
+      "title": "Sijoitusrahasto LähiTapiola Eurooppa Keskisuuret (A)"
+    },
+    "FI0008804687": {
+      "publisher": "eQ Rahastoyhtiö Oy",
+      "retrieved": "2026-11-25",
+      "url": "https://www.eq.fi/files/kid_eq_pohjoismaat_pienyhtioe_2_k_20260831_37a3c484b4.pdf",
+      "sha256": "6912d71dd917267b24108eb8fc132539286a1c77c50e11dd6f98d7590ecafcfc",
+      "title": "Sijoitusrahasto eQ Pohjoismaat Pienyhtiö 2 K"
+    },
+    "FI0008810866": {
+      "publisher": "eQ Rahastoyhtiö Oy",
+      "retrieved": "2026-11-25",
+      "url": "https://www.eq.fi/files/kid_eq_kehittyvaet_markkinat_indeksi_20260831_22999b98d8.pdf",
+      "sha256": "0d68148134fa89eae6c542e5baedbfb25602a398ec64aee64ce470716bef6086",
+      "title": "Erikoissijoitusrahasto eQ Kehittyvät Markkinat Indeksi"
+    },
+    "FI4000020656": {
+      "publisher": "Alexandria Rahastoyhtiö Oy",
+      "retrieved": "2026-11-25",
+      "url": "https://assets.ctfassets.net/3gh7jphuo2o7/7kEhaahTPX0ljW8E81gTcs/2846dc9705ef6c390601454ee591a3c8/Alexandria_Tuottohakuinen_4_PRIIPs-avaintietoasiakirja_14092026.pdf",
+      "sha256": "acffb4e8a160ef5514902055afb5bfd8ad77bff3cc74ad29242fc1c4ad618288",
+      "title": "Sijoitusrahasto Alexandria Tuottohakuinen"
+    },
+    "report-2026-q3": {
+      "publisher": "Seligson & Co Rahastoyhtiö Oyj",
+      "retrieved": "2026-11-25",
+      "url": "https://www.seligson.fi/resource/seligson_rahastot_3-2026.pdf",
+      "sha256": "480ea28aa8567fc98b878a58c60abc6c813985e13c5230147f1ec16781e83449",
+      "title": "Neljännesvuosikatsaus 3/2026"
+    }
+  }
+}

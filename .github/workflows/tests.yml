@@ -24,7 +24,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --prefix frontend
-      - run: node --test frontend/board.test.js frontend/report.test.js frontend/session.test.js
+      - run: node --test frontend/board.test.js frontend/report.test.js frontend/session.test.js frontend/portfolio.test.js
       - run: bash tests/deploy_container_apps.test.sh
   scan:
     runs-on: ubuntu-latest
