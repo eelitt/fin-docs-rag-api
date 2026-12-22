@@ -13,6 +13,7 @@ from fin_docs_rag.config import ConfigError, load_env_file, settings_from_env
 from fin_docs_rag.domain.chunking import chunk_document
 from fin_docs_rag.domain.isin import isins_in
 from fin_docs_rag.domain.models import Chunk
+from fin_docs_rag.domain.sources import verify_pdf
 from fin_docs_rag.ingest.parse_pdf import NoTextLayer, parse_pdf
 from fin_docs_rag.ingest.sheet import build_sheet, sheet_bytes, write_grammar_sheet
 
@@ -35,9 +36,10 @@ REQUIRED = (
 
 def upload_search(embedder, search) -> int:
     """Embed the local chunks and upload them. Does not call the chat model or write the sheet."""
+    documents = list(iter_local_documents())
     search.create_index()
     total = 0
-    for document, _data, chunks, document_isins in iter_local_documents():
+    for document, _data, chunks, document_isins in documents:
         doc_id = document["id"]
         kind = document["kind"]
         vectors = embedder.embed_many([chunk.text for chunk in chunks])
@@ -60,11 +62,19 @@ def upload_search(embedder, search) -> int:
 
 
 def index_corpus(blob, embedder, search, chat) -> int:
+    documents = list(iter_local_documents())
+    kids = [
+        (document["id"], document_isins, chunks)
+        for document, _data, chunks, document_isins in documents if document["kind"] == "kid"
+    ]
+    try:
+        replacement = sheet_bytes(build_sheet(kids, chat))
+    except ValueError as error:
+        raise SystemExit(f"sheet extract failed: {error}") from None
     blob.ensure_container()
     search.create_index()
     total = 0
-    kids: list[tuple[str, list[str], list[Chunk]]] = []
-    for document, data, chunks, document_isins in iter_local_documents():
+    for document, data, chunks, document_isins in documents:
         doc_id = document["id"]
         kind = document["kind"]
         blob.put(document["file"], data)
@@ -82,20 +92,15 @@ def index_corpus(blob, embedder, search, chat) -> int:
                 for index, (chunk, vector) in enumerate(zip(chunks, vectors, strict=True))
             ],
         )
-        if kind == "kid":
-            kids.append(_kid(document, document_isins, chunks))
         total += len(chunks)
         print(f"indexed {doc_id} {len(chunks)}", file=sys.stderr)
-    try:
-        blob.put("sheet.json", sheet_bytes(build_sheet(kids, chat)))
-    except ValueError as error:
-        raise SystemExit(f"sheet extract failed: {error}") from None
+    blob.put("sheet.json", replacement)
     return total
 
 
 def rewrite_sheet(blob) -> int:
     kids = [
-        _kid(document, document_isins, chunks)
+        (document["id"], document_isins, chunks)
         for document, _data, chunks, document_isins in iter_local_documents()
         if document["kind"] == "kid"
     ]
@@ -121,23 +126,27 @@ def iter_local_documents():
             raise SystemExit(f"{doc_id} is missing {path}. Run scripts/download_sources.py first.")
         data = path.read_bytes()
         try:
+            verify_pdf(document, data)
             pages = parse_pdf(data)
         except NoTextLayer:
             raise SystemExit(f"{doc_id} has no text layer") from None
-        chunks = chunk_document(doc_id, [(page.number, page.text) for page in pages], kind)
+        except ValueError as error:
+            raise SystemExit(str(error)) from None
+        chunks = [
+            replace(
+                chunk, title=document["title"], source_publisher=document["publisher"],
+                source_retrieved=document["retrieved"], source_version=document["sha256"],
+            )
+            for chunk in chunk_document(doc_id, [(page.number, page.text) for page in pages], kind)
+        ]
         document_isins = isins_in("\n".join(page.text for page in pages))
         if kind == "kid" and not document_isins:
             raise SystemExit(f"{doc_id} has no parseable ISIN")
         yield document, data, chunks, document_isins
 
 
-def _kid(document: dict, document_isins: list[str], chunks: list[Chunk]):
-    titled = [replace(chunk, title=document["title"]) for chunk in chunks]
-    return document["id"], document_isins, titled
-
-
 def _document(chunk: Chunk, vector: list[float], document: dict, isins: list[str], index: int) -> dict:
-    return search_document(
+    row = search_document(
         chunk,
         vector,
         document["title"],
@@ -146,6 +155,12 @@ def _document(chunk: Chunk, vector: list[float], document: dict, isins: list[str
         index,
         PUBLIC_OWNER,
     )
+    row.update(
+        source_publisher=document["publisher"],
+        source_retrieved=document["retrieved"],
+        source_version=document["sha256"],
+    )
+    return row
 
 
 def main() -> None:

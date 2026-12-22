@@ -1,5 +1,9 @@
-from fin_docs_rag.domain.models import Chunk
-from fin_docs_rag.ingest.sheet import apply_grammar_sheet, build_sheet, write_grammar_sheet
+from dataclasses import replace
+
+import pytest
+
+from fin_docs_rag.domain.models import Chunk, cell_from_dict
+from fin_docs_rag.ingest.sheet import apply_grammar_sheet, build_sheet, sheet_bytes, write_grammar_sheet
 from fin_docs_rag.ports import ModelCall
 
 _COSTS = (
@@ -88,14 +92,28 @@ def _stored_sheet():
     }
 
 
+def test_shelf_serialization_rejects_malformed_rows_and_nonfinite_financial_values():
+    sheet = build_sheet([("FI0008804729", ["FI0008804729"], _grammar_chunks())], FakeChat())
+    assert sheet_bytes(sheet)
+    sheet["funds"][0]["ongoing_charge"]["number"] = float("nan")
+    for candidate in ({"funds": ["bad"]}, {"funds": [{"isin": "FI0008804729"}]}, sheet):
+        with pytest.raises(ValueError):
+            sheet_bytes(candidate)
+
+
 def test_stated_grammar_replaces_the_model_ongoing_charge():
-    chunk = _grammar_chunks()[0]
+    chunk = replace(
+        _grammar_chunks()[0], source_publisher="Example", source_retrieved="2026-12-21", source_version="a" * 64
+    )
     chat = FakeChat()
     document = build_sheet([("FI0008804729", ["FI0008804729"], [chunk])], chat)
     cell = document["funds"][0]["ongoing_charge"]
     assert cell["quote"] == "0,30 %"
     assert cell["number"] == 0.3
     assert cell["passage"]
+    assert cell_from_dict(cell).citation.source_version == "a" * 64
+    assert cell["citation"]["source_publisher"] == "Example"
+    assert sheet_bytes(document)
     assert chat.called == 1
 
 

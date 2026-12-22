@@ -321,6 +321,7 @@ def _deps(docs, jobs, blobs, embedder, index, search, chat, traces: list[dict], 
         traces.append,
         search,
         chat,
+        capture_scorer=True,
     )
 
 

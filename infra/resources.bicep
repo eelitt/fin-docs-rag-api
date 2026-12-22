@@ -310,6 +310,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (containerImage != ''
             { name: 'AZURE_STORAGE_CONTAINER', value: containerName }
             { name: 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT', value: 'false' }
             { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', secretRef: 'app-insights' }
+            { name: 'TRUST_AZURE_INGRESS', value: '1' }
           ]
           resources: {
             cpu: json('0.5')

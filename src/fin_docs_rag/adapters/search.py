@@ -26,8 +26,8 @@ from azure.search.documents.models import VectorizedQuery
 
 from fin_docs_rag.domain.isin import is_isin
 from fin_docs_rag.domain.models import Chunk
-from fin_docs_rag.domain.scope import PUBLIC_OWNER, SearchScope, index_row
-from fin_docs_rag.ports import DependencyFailure
+from fin_docs_rag.domain.scope import PUBLIC_OWNER, SearchScope, index_row, scope_allows, shelf_scope
+from fin_docs_rag.ports import DependencyFailure, DocumentStore, Searcher
 
 _TRANSIENT_STATUS = frozenset({408, 429, 500, 502, 503, 504})
 
@@ -84,10 +84,13 @@ class AzureSearch:
         })
 
     def public_snapshot(self) -> list[dict]:
-        fields = ["chunk_key", "id", "doc_id", "content", "source_title", "page", "section", "isin", "language"]
+        fields = [
+            "chunk_key", "id", "doc_id", "content", "source_title", "page", "section", "isin", "language",
+            "source_publisher", "source_retrieved", "source_version",
+        ]
         rows = _call(lambda: [
             {name: hit.get(name) for name in fields}
-            for hit in self._docs.search(search_text="*", filter=f"owner_id eq '{PUBLIC_OWNER}'", select=fields)
+            for hit in self._docs.search(search_text="*", filter=f"owner_id eq '{PUBLIC_OWNER}'")
         ])
         return sorted(rows, key=lambda row: row["chunk_key"])
 
@@ -138,7 +141,6 @@ class AzureSearch:
                     ],
                     filter=_query_filter(isin_filter, doc_ids, scope),
                     top=_TOP,
-                    select=["id", "content", "doc_id", "source_title", "page", "section"],
                 )
             )
         )
@@ -151,6 +153,10 @@ class AzureSearch:
                 window=_window(hit["id"]),
                 text=hit["content"],
                 title=hit.get("source_title") or "",
+                owner_id=hit.get("owner_id"),
+                source_publisher=hit.get("source_publisher"),
+                source_retrieved=hit.get("source_retrieved"),
+                source_version=hit.get("source_version"),
             )
             for hit in hits
         ]
@@ -158,6 +164,26 @@ class AzureSearch:
     def ping(self) -> None:
         # Document query: Search Index Data Reader cannot call get_index.
         _call(lambda: next(iter(self._docs.search(search_text="*", top=1, select=["id"])), None))
+
+
+class AuthorizedSearch:
+    def __init__(self, search: Searcher, documents: DocumentStore | None) -> None:
+        self._search = search
+        self._documents = documents
+
+    def hybrid(self, query, vector, isin_filter, doc_ids=None, scope=None) -> list[Chunk]:
+        hits = self._search.hybrid(query, vector, isin_filter, doc_ids, scope)
+        allowed = scope or shelf_scope()
+        hits = [hit for hit in hits if scope_allows(hit.owner_id, hit.doc_id, allowed)]
+        private_ids = {hit.doc_id for hit in hits if hit.owner_id != PUBLIC_OWNER}
+        active = set()
+        if private_ids and self._documents is not None:
+            try:
+                active = self._documents.active_ids(allowed.caller_id, private_ids)
+            except DependencyFailure:
+                if allowed.kind != "owned_and_public":
+                    raise
+        return [hit for hit in hits if hit.owner_id == PUBLIC_OWNER or hit.doc_id in active]
 
 
 def search_document(
@@ -257,6 +283,9 @@ def _index(name: str) -> SearchIndex:
             ),
             SimpleField(name="language", type=SearchFieldDataType.String, filterable=True),
             SimpleField(name="owner_id", type=SearchFieldDataType.String, filterable=True),
+            SimpleField(name="source_publisher", type=SearchFieldDataType.String),
+            SimpleField(name="source_retrieved", type=SearchFieldDataType.String),
+            SimpleField(name="source_version", type=SearchFieldDataType.String),
         ],
         vector_search=VectorSearch(
             algorithms=[

@@ -11,17 +11,22 @@ _key_clients: dict[str, PyJWKClient] = {}
 
 def entra_sign_in(
     headers: Mapping[str, str],
-    client_id: str,
+    audience: str,
     authority: str,
+    api_scope: str,
 ) -> tuple[str, str] | None:
-    if not client_id or not authority:
+    scope = api_scope.rpartition("/")[2]
+    if not audience or not authority or not scope:
         return None
     token = _bearer(headers)
     if token is None:
         return None
     try:
-        claims = _decode(token, client_id, authority)
+        claims = _decode(token, audience, authority)
     except Exception:
+        return None
+    delegated = claims.get("scp")
+    if not isinstance(delegated, str) or scope not in delegated.split():
         return None
     return _identity(claims)
 
@@ -46,12 +51,8 @@ def _identity(claims: Mapping[str, object]) -> tuple[str, str] | None:
     email = _address(claims.get("email")) or _address(claims.get("emails"))
     if email.casefold() == "user.mail":
         named = _address(claims.get("preferred_username"))
-        if "@" in named:
-            return subject, named
-        return None
-    if email:
-        return subject, email
-    return None
+        email = named if "@" in named else ""
+    return subject, email
 
 
 def _address(value: object) -> str:
@@ -64,15 +65,15 @@ def _address(value: object) -> str:
     return ""
 
 
-def _decode(token: str, client_id: str, authority: str) -> dict:
+def _decode(token: str, audience: str, authority: str) -> dict:
     issuer, jwks_uri = _metadata(authority)
     return jwt.decode(
         token,
         _key(jwks_uri, token),
         algorithms=["RS256"],
-        audience=client_id,
+        audience=audience,
         issuer=issuer,
-        options={"require": ["exp", "iss", "aud"]},
+        options={"require": ["exp", "iss", "aud"], "strict_aud": True},
     )
 
 

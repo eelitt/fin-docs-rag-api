@@ -109,6 +109,18 @@ def test_sheet_fact_does_not_call_extract_or_search():
     assert result.trace["cost_usd"] == 10 * (0.40 / 1_000_000) + 5 * (1.60 / 1_000_000)
 
 
+def test_sheet_field_comes_from_the_question_and_qualified_requests_require_evidence():
+    wrong_field = FakeChat({"router_v1": _route("lookup", "sri")})
+    result, _, _, _ = _ask(wrong_field, "What is the ongoing cost of FI0008804729?")
+    assert "0,30 %" in result.answer
+    result, _, embedder, _ = _ask(
+        FakeChat({"router_v1": _route("lookup", "ongoing_charge")}),
+        "What is the ongoing cost of FI0008804729 in USD?",
+    )
+    assert embedder.calls > 0
+    assert result.reason == "not_in_corpus"
+
+
 def test_sheet_row_serves_each_cell_state():
     chat = FakeChat({"router_v1": _route("lookup", "entry_cost")})
     missing, _, _, _ = _ask(chat, "Entry cost of FI0008804729?")

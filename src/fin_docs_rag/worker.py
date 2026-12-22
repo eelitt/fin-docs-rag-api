@@ -21,6 +21,7 @@ from fin_docs_rag.domain.records import Document, Job, Stage
 from fin_docs_rag.domain.records import RoleCall
 from fin_docs_rag.domain.scope import index_row
 from fin_docs_rag.ingest.parse_pdf import NoTextLayer, parse_pdf
+from fin_docs_rag.ingest.upload_pdf import MAX_UPLOAD_CHUNKS
 from fin_docs_rag.ports import (
     BlobStore,
     Chat,
@@ -78,6 +79,8 @@ class WorkerDeps:
     search: Searcher
     chat: Chat
     history: History | None = None
+    parse: Callable = parse_pdf
+    capture_scorer: bool = False
 
 
 def enqueue_upload(
@@ -207,6 +210,10 @@ def handle(delivery: Delivery, deps: WorkerDeps, worker_id: str = "worker") -> N
     job = deps.jobs.get(delivery.job_id)
     if job is None:
         return
+    if job.type == "delete":
+        if job.status != "completed":
+            _cleanup_document(job, deps)
+        return
     if _release_deleted(job, deps):
         return
     if delivery.dead or delivery.delivery_count >= _NINTH_DELIVERY:
@@ -214,6 +221,19 @@ def handle(delivery: Delivery, deps: WorkerDeps, worker_id: str = "worker") -> N
             _dead_letter(job, deps)
         return
     run_document(delivery.job_id, deps, worker_id, delivery.delivery_count > 0)
+
+
+def _cleanup_document(job: Job, deps: WorkerDeps) -> None:
+    row = deps.documents.load(job.document_id)
+    if row is None or row.status != "deleted":
+        return
+    _delete_blob(deps.blobs, row.blob_location)
+    deps.index.replace_document(row.id, [])
+    locations = {report.blob_location for report in deps.jobs.reports(row.id)}
+    locations.update(f"reports/{row.id}/{analysis.version}.json" for analysis in deps.jobs.analyses(row.id))
+    for location in sorted(locations):
+        _delete_blob(deps.blobs, location)
+    deps.jobs.finish_cleanup(job, deps.clock())
 
 
 def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redelivered: bool = False) -> None:
@@ -316,8 +336,10 @@ def run_document(job_id: str, deps: WorkerDeps, worker_id: str = "worker", redel
             def on_page(read: int, total: int) -> None:
                 mark("parse", read / total)
 
-            pages = parse_pdf(deps.blobs.get(row.blob_location), on_page if report else None)
+            pages = deps.parse(deps.blobs.get(row.blob_location), on_page if report else None)
             chunks = chunk_document(row.id, [(page.number, page.text) for page in pages], "kid")
+            if len(chunks) > MAX_UPLOAD_CHUNKS:
+                raise ValueError("The PDF produces too many searchable sections.")
         return chunks
 
     def run(name: str, status: str, work: Callable[[], None]) -> bool:
@@ -493,7 +515,7 @@ def _stage_progress(deps: WorkerDeps, document_id: str, name: str) -> float | No
 def settle_dead_letters(source, deps: WorkerDeps) -> None:
     for job_id in source.dead_letters():
         job = deps.jobs.get(job_id)
-        if job is not None and job.status not in ("completed", "stopped"):
+        if job is not None and job.type != "delete" and job.status not in ("completed", "stopped"):
             _dead_letter(job, deps)
         source.complete_dead(job_id)
 

@@ -373,6 +373,8 @@ def test_a_scoped_ask_records_the_subject_and_the_page_shows_the_email():
     assert asked.status_code == 200
     assert "actor" not in asked.json()["trace"]
     assert log.rows[0]["actor"] == "person"
+    assert not {"route", "draft", "kept", "chunk_ids", "instrument_ids"} & log.rows[0].keys()
+    assert overview.json()["asks"][0]["chunk_ids"] == []
     assert "question" not in log.rows[0]
     assert overview.json()["asks"][0]["actor"] == "person@example.com"
 
@@ -409,7 +411,7 @@ def test_checked_fields_belong_to_the_job_that_wrote_them():
     with client:
         detail = client.get("/eval/jobs/job-1", headers=ADMIN)
     assert detail.json()["fields"] == [
-        {"path": "isin", "state": "stated", "quote": "FI", "number": None}
+        {"path": "isin", "state": "stated"}
     ]
 
 

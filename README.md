@@ -288,7 +288,7 @@ Search for a signed-in person returns that person's documents, or those document
 
 Sign-in uses Microsoft Entra External ID with email and password authentication. The application does not store passwords. The account control sits at the top of the page.
 
-The linked live demo runs that sign-in. `ENTRA_CLIENT_ID` and `ENTRA_AUTHORITY` are set on `ca-fin-docs-rag`. The deployment workflow does not set those two variables.
+Configure sign-in with the SPA client ID, tenant authority, API audience and delegated scope described in [private-stack rollout](docs/03-architecture.md#private-stack-rollout). The deployment workflow only updates app images.
 
 ## Technology stack
 
@@ -394,7 +394,7 @@ uv run uvicorn fin_docs_rag.http.serve:app --host localhost --port 8000
 
 Open `http://localhost:8000`. Questions from the page send `caller: demo`. The public board needs no account.
 
-Sign in locally starts only when `ENTRA_CLIENT_ID` and `ENTRA_AUTHORITY` are in the environment, and the Entra app allows `http://localhost:8000/` as a redirect. Without those, the public board still opens and Sign in does nothing. The live demo runs this sign-in. There is one hosted site.
+Local sign-in requires `ENTRA_CLIENT_ID`, `ENTRA_AUTHORITY`, `ENTRA_API_AUDIENCE` and `ENTRA_API_SCOPE`, with `http://localhost:8000/` registered as a SPA redirect. The public board is available without Entra configuration.
 
 `uv run python scripts/download_sources.py` downloads the PDFs. `uv run ingest search` embeds and uploads chunks. `uv run ingest sheet` rewrites ongoing cost, risk indicator, and holding period from the local KIDs and does not call a model. `uv run ingest index` also calls the model to rebuild the sheet; run `ingest sheet` after it.
 

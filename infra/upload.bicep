@@ -1,11 +1,9 @@
-// Teardown, before 24 December 2026: delete srch-fin-docs-rag-basic, psql-fin-docs-rag,
-// and sb-fin-docs-rag, point ca-fin-docs-rag back at the Free search service, and re-ingest the shelf.
-// Private uploads end with that removal.
-// Retail USD, Sweden Central, Azure Retail Prices API on 2026-12-03, beside that date:
+// Keep the private stack until the retirement procedure in docs/03-architecture.md is approved.
+// Retail USD, Sweden Central, Azure Retail Prices API on 2026-12-03:
 // Basic search is about $74 a month ($0.101 an hour) while the service exists.
 // Postgres Standard_B1ms is $0.0199 an hour (about $15 a month) plus 32 GB at $0.1369 a GB-month (about $4).
 // Service Bus Basic is $0.05 per million operations and has no monthly base fee.
-// psql-fin-docs-rag already exists. This file does not create it and does not set its admin password.
+// psql-fin-docs-rag already exists. The database and app environment must have private connectivity.
 // When containerImage is set, this file points ca-fin-docs-rag at Basic search, Postgres, and Service Bus.
 // This file does not create an Entra tenant, a sign-up flow, a redirect URL, or SMS.
 // It is not deployed by infra/main.bicep. Do not deploy it until the human asks.
@@ -25,15 +23,21 @@ param workerAppName string = 'ca-fin-docs-rag-worker'
 param webAppName string = 'ca-fin-docs-rag'
 param searchName string = 'srch-fin-docs-rag-basic'
 param postgresName string = 'psql-fin-docs-rag'
-param postgresAdminLogin string = 'finadmin'
+param postgresWebLogin string = 'fin_docs_web'
+param postgresWorkerLogin string = 'fin_docs_worker'
 @secure()
-@description('Postgres admin password. Supply at deploy for the container secret. Do not commit it. This file does not set it on the server.')
-param postgresAdminPassword string
+param postgresWebPassword string
+@secure()
+param postgresWorkerPassword string
 param serviceBusName string = 'sb-fin-docs-rag'
 param queueName string = 'jobs'
 param containerImage string = ''
 param chatDeploymentName string = 'gpt-4.1-mini'
 param embeddingDeploymentName string = 'text-embedding-3-small'
+param entraClientId string = ''
+param entraAuthority string = ''
+param entraApiAudience string = ''
+param entraApiScope string = ''
 
 var blobContributorRole = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
 var searchReaderRole = '1407120a-92aa-4202-b7e9-c0e197c71c8f'
@@ -105,15 +109,6 @@ resource postgresDatabase 'Microsoft.DBforPostgreSQL/flexibleServers/databases@2
   properties: {
     charset: 'UTF8'
     collation: 'en_US.utf8'
-  }
-}
-
-resource postgresAzureFirewall 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules@2024-08-01' = {
-  parent: postgres
-  name: 'AllowAzureServices'
-  properties: {
-    startIpAddress: '0.0.0.0'
-    endIpAddress: '0.0.0.0'
   }
 }
 
@@ -234,7 +229,7 @@ resource worker 'Microsoft.App/containerApps@2024-10-02-preview' = if (container
         }
         {
           name: 'postgres-password'
-          value: postgresAdminPassword
+          value: postgresWorkerPassword
         }
       ]
     }
@@ -263,7 +258,7 @@ resource worker 'Microsoft.App/containerApps@2024-10-02-preview' = if (container
             { name: 'AZURE_SERVICEBUS_QUEUE', value: queueName }
             { name: 'POSTGRES_HOST', value: postgres.properties.fullyQualifiedDomainName }
             { name: 'POSTGRES_DATABASE', value: postgresDatabase.name }
-            { name: 'POSTGRES_USER', value: postgresAdminLogin }
+            { name: 'POSTGRES_USER', value: postgresWorkerLogin }
             { name: 'POSTGRES_PASSWORD', secretRef: 'postgres-password' }
             { name: 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT', value: 'false' }
             { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', secretRef: 'app-insights' }
@@ -328,7 +323,7 @@ resource web 'Microsoft.App/containerApps@2024-03-01' = if (containerImage != ''
         }
         {
           name: 'postgres-password'
-          value: postgresAdminPassword
+          value: postgresWebPassword
         }
       ]
     }
@@ -350,8 +345,13 @@ resource web 'Microsoft.App/containerApps@2024-03-01' = if (containerImage != ''
             { name: 'AZURE_SERVICEBUS_QUEUE', value: queueName }
             { name: 'POSTGRES_HOST', value: postgres.properties.fullyQualifiedDomainName }
             { name: 'POSTGRES_DATABASE', value: postgresDatabase.name }
-            { name: 'POSTGRES_USER', value: postgresAdminLogin }
+            { name: 'POSTGRES_USER', value: postgresWebLogin }
             { name: 'POSTGRES_PASSWORD', secretRef: 'postgres-password' }
+            { name: 'TRUST_AZURE_INGRESS', value: '1' }
+            { name: 'ENTRA_CLIENT_ID', value: entraClientId }
+            { name: 'ENTRA_AUTHORITY', value: entraAuthority }
+            { name: 'ENTRA_API_AUDIENCE', value: entraApiAudience }
+            { name: 'ENTRA_API_SCOPE', value: entraApiScope }
             { name: 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT', value: 'false' }
             { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', secretRef: 'app-insights' }
           ]
@@ -374,7 +374,7 @@ resource web 'Microsoft.App/containerApps@2024-03-01' = if (containerImage != ''
             {
               type: 'Readiness'
               httpGet: {
-                path: '/ready'
+                path: '/ready/public'
                 port: 8000
                 scheme: 'HTTP'
               }

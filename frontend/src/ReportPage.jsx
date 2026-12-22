@@ -77,7 +77,7 @@ export function ReportPage({ document, onBack, onReportUpdate, user, refresh, on
             <div className="report-paper">
               <div className="report-label">{!report ? "Extracted fields" : document.status === "completed" ? "Document report" : "Previous report"}</div>
               <h1>{statedValue(fields.product_name) || document.name}</h1>
-              <p className="report-meta">{[statedValue(fields.isin), statedValue(fields.product_name) && document.name].filter(Boolean).join(" · ")}</p>
+              <p className="report-meta">{["User-supplied PDF", statedValue(fields.isin), statedValue(fields.product_name) && document.name].filter(Boolean).join(" · ")}</p>
               {!report && <p>These are extracted fields. Questions are available when the report is ready.</p>}
               {report && document.status !== "completed" && <p className="report-warning">
                 {document.status === "failed" ? "The latest analysis failed." : "Processing is still underway."} You are viewing the previous report.
@@ -136,7 +136,7 @@ function ReportChat({ document, version, user, onReportUpdate, onBack, visible, 
     try {
       const response = await fetch(`/documents/${document.id}/chat`, {
         method: "POST",
-        headers: { "content-type": "application/json", ...authHeaders(user) },
+        headers: { "content-type": "application/json", ...await authHeaders(user) },
         body: JSON.stringify({ question: asked, history, report_version: version }),
       });
       const body = await response.json().catch(() => ({}));
@@ -193,7 +193,7 @@ function ReportChat({ document, version, user, onReportUpdate, onBack, visible, 
         {thread.map((item, index) => <div className="chat-turn" key={index}>
           <p className="chat-user">{item.question}</p>
           <p className="chat-assistant">{item.answer}</p>
-          {item.source && <strong className="chat-source">{item.source === "report" ? "From the report" : "From the PDF"}</strong>}
+          {item.source && <strong className="chat-source">{item.source === "report" ? "From the user-supplied PDF report" : "From the user-supplied PDF"}</strong>}
           {item.citations.map((citation, i) => <Citation citation={citation} key={i} />)}
         </div>)}
         {asking && <p role="status">Finding an answer…</p>}

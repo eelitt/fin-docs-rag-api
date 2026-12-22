@@ -9,11 +9,11 @@ from fastapi.responses import JSONResponse
 
 from fin_docs_rag.domain.board import document_view, failure_view, stale_running, system_retrying
 from fin_docs_rag.domain.jobs import fail_job
-from fin_docs_rag.domain.records import Document, Stage, User, mark_deleted, role_of
+from fin_docs_rag.domain.records import Document, Stage, User, role_of
 from fin_docs_rag.job_history import preserve_failure, record as job_event
 from fin_docs_rag.http.sign_in import unauthorized
 from fin_docs_rag.http.stored_report import stored_report
-from fin_docs_rag.ports import BlobStore, DocumentStore, JobQueue, JobStore
+from fin_docs_rag.ports import BlobStore, DependencyFailure, DocumentStore, JobQueue, JobStore
 from fin_docs_rag.worker import _failure_line, enqueue_analysis
 
 
@@ -27,8 +27,6 @@ def register_board(
     queue: JobQueue | None,
     clock: Callable[[], datetime],
     record: Callable[[dict], None],
-    remove_chunks: Callable[[str], None] | None,
-    remove_report: Callable[[str], None] | None,
 ) -> None:
     @app.get("/board")
     def board(request: Request):
@@ -110,17 +108,23 @@ def register_board(
         user = signed_in(request)
         if user is None:
             return unauthorized()
-        found = _visible_document(documents, document_id, user)
+        found = None if documents is None else documents.get(document_id, user.subject)
         if found is None:
             return JSONResponse(status_code=404, content={"error": "not_found"})
-        marked = mark_deleted(found, clock())
-        if marked is None or documents is None:
+        if found.predefined or found.owner != user.subject:
             return JSONResponse(status_code=403, content={"error": "forbidden"})
-        documents.add(marked)
-        if uploads is not None:
-            uploads.delete(found.blob_location)
-        (remove_chunks or _skip)(found.id)
-        (remove_report or _skip)(found.id)
+        if queue is None:
+            return JSONResponse(status_code=503, content={"error": "unavailable"})
+        try:
+            job_id = documents.delete_and_enqueue(found.id, user.subject, clock())
+        except DependencyFailure:
+            return JSONResponse(status_code=503, content={"error": "unavailable"})
+        if job_id is None:
+            return JSONResponse(status_code=404, content={"error": "not_found"})
+        try:
+            queue.send(job_id)
+        except Exception:
+            logging.getLogger(__name__).warning("Could not send document cleanup job")
         return {"id": found.id, "status": "deleted"}
 
     def _view(document: Document, admin: bool = False) -> dict:
@@ -195,7 +199,8 @@ def _visible_document(
 ) -> Document | None:
     if documents is None:
         return None
-    return documents.get(document_id, None if user is None else user.subject)
+    found = documents.get(document_id, None if user is None else user.subject)
+    return found if found is not None and found.status != "deleted" else None
 
 
 def _owned_upload(
@@ -207,7 +212,3 @@ def _owned_upload(
     if found is None or found.predefined or found.owner == "":
         return None
     return found
-
-
-def _skip(_document_id: str) -> None:
-    return None

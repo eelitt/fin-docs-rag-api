@@ -74,6 +74,10 @@ class Chunk:
     window: int
     text: str
     title: str = ""
+    owner_id: str | None = None
+    source_publisher: str | None = None
+    source_retrieved: str | None = None
+    source_version: str | None = None
 
 
 @dataclass(frozen=True)
@@ -83,6 +87,9 @@ class Citation:
     quote: str
     page: int | None = None
     section: str | None = None
+    source_publisher: str | None = None
+    source_retrieved: str | None = None
+    source_version: str | None = None
 
     def to_dict(self) -> dict:
         body = {"source_id": self.source_id, "title": self.title, "quote": self.quote}
@@ -90,6 +97,12 @@ class Citation:
             body["page"] = self.page
         if self.section:
             body["section"] = self.section
+        if self.source_version:
+            body.update(
+                source_publisher=self.source_publisher,
+                source_retrieved=self.source_retrieved,
+                source_version=self.source_version,
+            )
         return body
 
 
@@ -176,6 +189,9 @@ def cell_from_dict(data: dict) -> SheetCell:
             quote=raw["quote"],
             page=raw.get("page"),
             section=raw.get("section"),
+            source_publisher=raw.get("source_publisher"),
+            source_retrieved=raw.get("source_retrieved"),
+            source_version=raw.get("source_version"),
         ),
         passage=data.get("passage"),
     )

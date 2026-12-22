@@ -24,6 +24,10 @@ from fin_docs_rag.steps.retrieve import retrieve
 from fin_docs_rag.steps.route import route_question
 from fin_docs_rag.trace import root_span
 
+_PERIOD = re.compile(r"\b[1-9]\d*\s*[- ]?\s*(?:years?|vuot\w*|months?|kuukautta)\b", re.I)
+_DATE = re.compile(r"\b\d{1,2}\.\d{1,2}\.\d{4}\b")
+_CURRENCY = re.compile(r"\b(?:EUR|USD|GBP|SEK)\b|[€$£]", re.I)
+
 
 @dataclass
 class AskDeps:
@@ -78,8 +82,14 @@ def _after_route(envelope, decided, deps, children, pre_grade, phase):
     if _long_report(question):
         return _search(envelope, decided, subjects, deps, children, phase)
     decided = _sri_from_question(question, decided, subjects, rows)
-    field = decided.comparison_field
-    verified_sheet = deps.sheet.get("grounding_version") == GROUNDING_VERSION
+    fields = financial_fields(question)
+    if not fields and re.search(r"\bcheaper\b", question, re.I):
+        fields = {"ongoing_charge"}
+    field = next(iter(fields)) if len(fields) == 1 else ""
+    verified_sheet = (
+        deps.sheet.get("grounding_version") == GROUNDING_VERSION
+        and not any(pattern.search(question) for pattern in (_PERIOD, _DATE, _CURRENCY))
+    )
     if verified_sheet and _is_lookup(decided, subjects, rows, field):
         prose, citations = _lookup(subjects[0], field, rows[subjects[0]])
         return prose, citations, None, [], [], pre_grade
@@ -168,11 +178,11 @@ def _verified_citations(question, decided, subjects, draft, chunks, retrieved):
         from fin_docs_rag.domain.report_chat import map_report_field
 
         field = map_report_field(question) or "unsupported_scenario"
-    if re.search(r"\b[1-9]\d*\s*[- ]?\s*(?:years?|vuot\w*|months?|kuukautta)\b", question, re.I):
+    if _PERIOD.search(question):
         if not field.startswith("performance_scenarios."):
             return [], "period not established"
-    dates = set(re.findall(r"\b\d{1,2}\.\d{1,2}\.\d{4}\b", question))
-    currencies = set(re.findall(r"\b(?:EUR|USD|GBP|SEK)\b|[€$£]", question, re.I))
+    dates = set(_DATE.findall(question))
+    currencies = set(_CURRENCY.findall(question))
     citations = []
     cited_names = set()
     values = {}

@@ -4,11 +4,17 @@ on:
     branches: [main]
 permissions:
   contents: read
-  packages: write
-  id-token: write
 jobs:
-  deploy:
+  checks:
+    uses: ./.github/workflows/tests.yml
+  image:
+    needs: checks
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.names.outputs.image }}@${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
       - id: names
@@ -19,28 +25,34 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@v6
+        id: build
         with:
           context: .
           push: true
           tags: ${{ steps.names.outputs.image }}
+  deploy:
+    needs: image
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency: production-deploy
+    permissions:
+      id-token: write
+    steps:
       - uses: azure/login@v2
         with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ secrets.PRODUCTION_AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.PRODUCTION_AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.PRODUCTION_AZURE_SUBSCRIPTION_ID }}
       - uses: azure/cli@v2
+        env:
+          IMAGE: ${{ needs.image.outputs.image }}
+          WEB_APP: ${{ vars.PRODUCTION_WEB_APP || 'ca-fin-docs-rag' }}
+          WORKER_APP: ${{ vars.PRODUCTION_WORKER_APP || 'ca-fin-docs-rag-worker' }}
         with:
           inlineScript: |
-            image="${{ steps.names.outputs.image }}"
-            if az containerapp show --name ca-fin-docs-rag-worker --resource-group rg-fin-docs-rag --output none; then
-              az containerapp update --name ca-fin-docs-rag-worker --resource-group rg-fin-docs-rag --image "$image" --output none
-            else
-              echo "ca-fin-docs-rag-worker does not exist yet. The image is $image."
-              exit 1
-            fi
-            if az containerapp show --name ca-fin-docs-rag --resource-group rg-fin-docs-rag --output none; then
-              az containerapp update --name ca-fin-docs-rag --resource-group rg-fin-docs-rag --image "$image" --output none
-            else
-              echo "ca-fin-docs-rag does not exist yet. The image is $image."
-              exit 1
-            fi
+            set -e
+            az containerapp show --name "$WORKER_APP" --resource-group rg-fin-docs-rag --output none
+            az containerapp show --name "$WEB_APP" --resource-group rg-fin-docs-rag --output none
+            az containerapp update --name "$WORKER_APP" --resource-group rg-fin-docs-rag --image "$IMAGE" --output none
+            az containerapp update --name "$WEB_APP" --resource-group rg-fin-docs-rag --image "$IMAGE" --output none

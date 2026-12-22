@@ -1,10 +1,12 @@
 import json
 import logging
 import time
+from contextlib import asynccontextmanager
 from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 
+import anyio
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
@@ -17,6 +19,7 @@ from fin_docs_rag.http.board import register_board
 from fin_docs_rag.http.chat import register_chat
 from fin_docs_rag.report_chat import ChatAsk, ChatResult
 from fin_docs_rag.http.eval_gate import register_eval
+from fin_docs_rag.http.limits import RequestBudget
 from fin_docs_rag.http.page import built_page, register_page
 from fin_docs_rag.http.sign_in import signed_in_user, unauthorized
 from fin_docs_rag.http.upload import register_upload
@@ -49,17 +52,33 @@ def create_app(
     clock: Callable[[], datetime] | None = None,
     uploads: BlobStore | None = None,
     check_pdf: Callable[[bytes], str | None] | None = None,
-    remove_chunks: Callable[[str], None] | None = None,
-    remove_report: Callable[[str], None] | None = None,
+    resend_cleanup: Callable[[], None] | None = None,
     jobs: JobStore | None = None,
     queue: JobQueue | None = None,
     eval_log: EvalLog | None = None,
     entra_client_id: str = "",
     entra_authority: str = "",
+    entra_api_scope: str = "",
+    azure_ingress: bool = False,
     ping_db: Callable[[], None] | None = None,
 ) -> FastAPI:
     record = write_trace or _log_trace
-    app = FastAPI()
+    early_budget = RequestBudget(now, per_client=120, total=600)
+    model_budget = RequestBudget(now, per_client=20, total=80)
+    @asynccontextmanager
+    async def lifespan(_app):
+        async def resend():
+            while True:
+                await anyio.to_thread.run_sync(resend_cleanup)
+                await anyio.sleep(60)
+
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(resend)
+            yield
+            tasks.cancel_scope.cancel()
+
+    app = FastAPI(lifespan=lifespan if resend_cleanup is not None else None)
+    app.state.azure_ingress = azure_ingress
     tick = clock or _clock
     page = built_page() if static_dir is _AUTO else static_dir
     register_page(app, page if isinstance(page, Path) else None)
@@ -69,9 +88,9 @@ def create_app(
 
     @app.get("/sign-in/config")
     def sign_in_config():
-        if not entra_client_id or not entra_authority:
+        if not entra_client_id or not entra_authority or not entra_api_scope:
             return JSONResponse(status_code=404, content={"error": "not_found"})
-        return {"client_id": entra_client_id, "authority": entra_authority}
+        return {"client_id": entra_client_id, "authority": entra_authority, "api_scope": entra_api_scope}
 
     @app.get("/me")
     def me(request: Request):
@@ -84,16 +103,23 @@ def create_app(
     def health() -> dict:
         return {"status": "ok"}
 
-    @app.get("/ready")
-    def ready():
+    def readiness(database: bool):
         try:
             read_sheet()
             ping()
-            if ping_db is not None:
+            if database and ping_db is not None:
                 ping_db()
         except DependencyFailure:
             return JSONResponse(status_code=503, content={"error": "unavailable"})
         return {"status": "ok"}
+
+    @app.get("/ready")
+    def ready():
+        return readiness(database=True)
+
+    @app.get("/ready/public")
+    def ready_public():
+        return readiness(database=False)
 
     @app.get("/sheet")
     def sheet():
@@ -117,7 +143,8 @@ def create_app(
     register_ask(
         app,
         ask=ask,
-        now=now,
+        early_budget=early_budget,
+        model_budget=model_budget,
         signed_in=signed_in,
         documents=documents,
         clock=tick,
@@ -130,6 +157,7 @@ def create_app(
         documents=documents,
         uploads=uploads,
         check_pdf=check_pdf,
+        early_budget=early_budget,
         jobs=jobs,
         queue=queue,
         clock=tick,
@@ -144,13 +172,13 @@ def create_app(
         queue=queue,
         clock=tick,
         record=record,
-        remove_chunks=remove_chunks,
-        remove_report=remove_report,
     )
     register_chat(
         app,
         chat_document=chat_document,
         now=now,
+        early_budget=early_budget,
+        model_budget=model_budget,
         signed_in=signed_in,
         documents=documents,
         jobs=jobs,

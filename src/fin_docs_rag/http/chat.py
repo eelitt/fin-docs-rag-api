@@ -8,17 +8,17 @@ from fastapi.responses import JSONResponse
 from fin_docs_rag.domain.records import Document, User
 from fin_docs_rag.domain.report_chat import known_context
 from fin_docs_rag.http.ask import public_trace
+from fin_docs_rag.http.limits import BodyTooLarge, RequestBudget, client_address, limited_json
 from fin_docs_rag.http.sign_in import unauthorized
 from fin_docs_rag.http.stored_report import stored_report
 from fin_docs_rag.ports import BlobStore, DependencyFailure, DocumentStore, EvalLog, JobStore
 from fin_docs_rag.report_chat import ChatAsk, ChatRejected, ChatResult
+from fin_docs_rag.trace import operational_trace
 
 logger = logging.getLogger(__name__)
 
 _FIELDS = {"question", "history", "report_version"}
 _HISTORY = {"question", "answer"}
-_LIMIT = 20
-_WINDOW_S = 600
 _HISTORY_LIMIT = 6
 _HISTORY_QUESTION = 1000
 _HISTORY_ANSWER = 2000
@@ -29,6 +29,8 @@ def register_chat(
     *,
     chat_document: Callable[[ChatAsk], ChatResult] | None,
     now: Callable[[], float],
+    early_budget: RequestBudget,
+    model_budget: RequestBudget,
     signed_in: Callable[[Request], User | None],
     documents: DocumentStore | None,
     jobs: JobStore | None,
@@ -38,8 +40,6 @@ def register_chat(
     eval_log: EvalLog | None = None,
     clock=None,
 ) -> None:
-    accepted: list[float] = []
-
     def record_chat(status, reason, started, trace=None, source=None, request_id=None, kept=0):
         summary = {
             "surface": "report_chat",
@@ -49,11 +49,7 @@ def register_chat(
         }
         if request_id is not None:
             data = trace or {}
-            children = [
-                {key: call[key] for key in ("name", "prompt_id", "deployment", "model_version",
-                     "latency_ms", "input_tokens", "output_tokens", "attempts") if key in call}
-                for call in data.get("children", [])
-            ]
+            children = operational_trace(data).get("children", [])
             summary.update(
                 request_id=request_id, source=source,
                 retrieved_count=len(data.get("chunk_ids") or []), kept_count=kept,
@@ -75,10 +71,15 @@ def register_chat(
     @app.post("/documents/{document_id}/chat")
     async def chat_route(document_id: str, request: Request):
         started = now()
+        if not early_budget.allow(client_address(request)):
+            return JSONResponse(status_code=429, content={"error": "rate_limited"})
         if not _safe_document_id(document_id):
             record_chat(400, "unknown_field", started)
             return JSONResponse(status_code=400, content={"error": "unknown_field"})
-        body = await _body(request)
+        try:
+            body = await limited_json(request, 256 * 1024)
+        except BodyTooLarge:
+            return JSONResponse(status_code=413, content={"error": "too_large"})
         failure = _reject(body)
         if failure is not None:
             record_chat(400, failure, started)
@@ -103,16 +104,22 @@ def register_chat(
                     status_code=409,
                     content={"error": "report_updated", "report_version": version, "report": report},
                 )
-            known = _known(found, report, user.subject, documents, jobs, uploads, read_sheet)
         except DependencyFailure:
             record_chat(503, "unavailable", started)
             return JSONResponse(status_code=503, content={"error": "unavailable"})
         if chat_document is None:
             record_chat(503, "unavailable", started)
             return JSONResponse(status_code=503, content={"error": "unavailable"})
-        if not _allow(accepted, now):
+        budget_key = f"user:{user.subject}"
+        if not model_budget.allow(budget_key, consume=False):
             record_chat(429, "rate_limited", started)
             return JSONResponse(status_code=429, content={"error": "rate_limited"})
+        try:
+            known = _known(found, report, user.subject, documents, jobs, uploads, read_sheet)
+        except DependencyFailure:
+            record_chat(503, "unavailable", started)
+            return JSONResponse(status_code=503, content={"error": "unavailable"})
+        model_budget.allow(budget_key)
         ask = ChatAsk(
             request_id=str(uuid.uuid4()),
             owner_id=user.subject,
@@ -142,13 +149,6 @@ def register_chat(
         if result.source:
             payload["source"] = result.source
         return payload
-
-
-async def _body(request: Request):
-    try:
-        return await request.json()
-    except Exception:
-        return None
 
 
 def _reject(body) -> str | None:
@@ -229,12 +229,3 @@ def _stated(cell) -> str:
     if isinstance(cell, dict) and cell.get("state") == "stated":
         return cell.get("quote") or ""
     return ""
-
-
-def _allow(accepted: list[float], now: Callable[[], float]) -> bool:
-    current = now()
-    accepted[:] = [stamp for stamp in accepted if current - stamp < _WINDOW_S]
-    if len(accepted) >= _LIMIT:
-        return False
-    accepted.append(current)
-    return True

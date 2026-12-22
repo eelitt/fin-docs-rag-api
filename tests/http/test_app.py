@@ -195,6 +195,24 @@ def test_a_rejected_ask_does_not_advance_the_rate_limit():
     assert len(seen) == 21
 
 
+def test_ask_limits_streamed_json_and_isolates_trusted_ingress_clients():
+    app, _calls = _client()
+    app.state.azure_ingress = True
+    with TestClient(app) as client:
+        oversized = client.post(
+            "/ask", content=iter([b'{"question":"', b"x" * 32768, b'"}']),
+            headers={"content-type": "application/json"},
+        )
+        assert oversized.status_code == 413
+        for index in range(20):
+            headers = {"x-forwarded-for": f"203.0.113.{index}, 192.0.2.1"}
+            assert client.post("/ask", json={"question": "hi"}, headers=headers).status_code == 200
+        primary = {"x-forwarded-for": "203.0.113.100, 192.0.2.1"}
+        other = {"x-forwarded-for": "203.0.113.100, 192.0.2.2"}
+        assert client.post("/ask", json={"question": "hi"}, headers=primary).status_code == 429
+        assert client.post("/ask", json={"question": "hi"}, headers=other).status_code == 200
+
+
 def test_ready_fails_when_postgres_is_down_and_the_sheet_still_opens():
     def ping_db():
         raise DependencyFailure("unavailable")
@@ -202,6 +220,7 @@ def test_ready_fails_when_postgres_is_down_and_the_sheet_still_opens():
     app, _calls = _client(ping_db=ping_db)
     with TestClient(app) as client:
         assert client.get("/health").status_code == 200
+        assert client.get("/ready/public").status_code == 200
         ready = client.get("/ready")
         sheet = client.get("/sheet")
     assert ready.status_code == 503

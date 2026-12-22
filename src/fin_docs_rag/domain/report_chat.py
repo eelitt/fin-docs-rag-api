@@ -50,7 +50,7 @@ _LABEL = {
     "performance_fee": "performance fee",
 }
 _HORIZON = re.compile(r"([15])(?:[ -]years?| (?:vuosi|vuotta|vuoden)) (.+)")
-_LOOKUP_PREFIX = re.compile(r"^(?:(?:what (?:is|are|about)|and|mikä on|mitkä ovat|entä) )?(?:the )?")
+_LOOKUP_PREFIX = re.compile(r"^(?:(?:what (?:is|are|about)|is there an?|and|mikä on|mitkä ovat|entä) )?(?:the )?")
 _SUBJECT = re.compile(r" (?:of|for|in) (.+)$")
 _SCENARIOS = (
     ("stress", ("stress",)),

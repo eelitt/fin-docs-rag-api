@@ -5,8 +5,10 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from starlette.formparsers import MultiPartParser
 
 from fin_docs_rag.domain.records import Document, User
+from fin_docs_rag.http.limits import BodyTooLarge, RequestBudget, client_address, limited_stream
 from fin_docs_rag.http.sign_in import unauthorized
 from fin_docs_rag.ingest.upload_pdf import MAX_PDF_BYTES
 from fin_docs_rag.ports import BlobStore, DocumentStore, JobQueue, JobStore
@@ -23,6 +25,7 @@ def register_upload(
     documents: DocumentStore | None,
     uploads: BlobStore | None,
     check_pdf: Callable[[bytes], str | None] | None,
+    early_budget: RequestBudget,
     jobs: JobStore | None,
     queue: JobQueue | None,
     clock: Callable[[], datetime],
@@ -30,6 +33,8 @@ def register_upload(
 ) -> None:
     @app.post("/upload")
     async def upload(request: Request):
+        if not early_budget.allow(client_address(request)):
+            return JSONResponse(status_code=429, content={"error": "rate_limited"})
         user = signed_in(request)
         if user is None:
             return unauthorized()
@@ -91,20 +96,28 @@ async def _upload_part(request: Request) -> tuple[bytes, str] | None | str:
         if declared > MAX_PDF_BYTES + _FORM_OVERHEAD:
             return "too_large"
     try:
-        form = await request.form(max_files=1, max_fields=1, max_part_size=MAX_PDF_BYTES)
+        form = await MultiPartParser(
+            request.headers, limited_stream(request, MAX_PDF_BYTES + _FORM_OVERHEAD),
+            max_files=1, max_fields=1, max_part_size=MAX_PDF_BYTES,
+        ).parse()
+    except BodyTooLarge:
+        return "too_large"
     except Exception as error:
-        detail = getattr(error, "detail", "")
+        detail = getattr(error, "message", "")
         if isinstance(detail, str) and "maximum size" in detail.casefold():
             return "too_large"
         return None
-    file = form.get("file")
-    read = getattr(file, "read", None)
-    if read is None:
-        return None
-    data = await read()
-    if not isinstance(data, bytes):
-        return None
-    return data, _file_name(getattr(file, "filename", None))
+    try:
+        file = form.get("file")
+        read = getattr(file, "read", None)
+        if read is None:
+            return None
+        data = await read(MAX_PDF_BYTES + 1)
+        if not isinstance(data, bytes):
+            return None
+        return data, _file_name(getattr(file, "filename", None))
+    finally:
+        await form.close()
 
 
 def _file_name(filename: str | None) -> str:

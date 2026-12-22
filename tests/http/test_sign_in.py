@@ -196,6 +196,7 @@ def test_sign_in_config_is_public_and_missing_when_unset():
         static_dir=None,
         entra_client_id="client-id",
         entra_authority="https://contoso.ciamlogin.com/tenant",
+        entra_api_scope="api://api-client-id/documents.access",
     )
     with TestClient(configured) as client:
         found = client.get("/sign-in/config")
@@ -204,6 +205,7 @@ def test_sign_in_config_is_public_and_missing_when_unset():
     assert found.json() == {
         "client_id": "client-id",
         "authority": "https://contoso.ciamlogin.com/tenant",
+        "api_scope": "api://api-client-id/documents.access",
     }
     assert sheet.status_code == 200
 
@@ -223,7 +225,8 @@ def test_a_live_token_is_accepted_once_and_a_header_subject_is_not(monkeypatch):
         {
             "oid": "oid-1",
             "email": "a@example.com",
-            "aud": "client-id",
+            "aud": "api-client-id",
+            "scp": "documents.access",
             "iss": issuer,
             "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
         },
@@ -237,7 +240,7 @@ def test_a_live_token_is_accepted_once_and_a_header_subject_is_not(monkeypatch):
         ping=lambda: None,
         ask=_ask,
         sign_in=lambda headers: entra_sign_in(
-            headers, "client-id", "https://contoso.ciamlogin.com/tenant"
+            headers, "api-client-id", "https://contoso.ciamlogin.com/tenant", "api://api-client-id/documents.access"
         ),
         users=users,
         documents=documents,
@@ -255,13 +258,21 @@ def test_a_live_token_is_accepted_once_and_a_header_subject_is_not(monkeypatch):
             files=pdf,
         )
         accepted = client.post("/upload", headers={"Authorization": f"Bearer {token}"}, files=pdf)
-        again = client.post("/upload", headers={"Authorization": f"Bearer {token}"}, files=pdf)
+        claims = {
+            "oid": "oid-1", "aud": "api-client-id", "scp": "documents.access", "iss": issuer,
+            "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
+        }
+        no_email = jwt.encode(claims, private, algorithm="RS256")
+        again = client.post("/upload", headers={"Authorization": f"Bearer {no_email}"}, files=pdf)
+        unknown = jwt.encode({**claims, "oid": "new-oid"}, private, algorithm="RS256")
+        missing_email = client.get("/me", headers={"Authorization": f"Bearer {unknown}"})
         sheet = client.get("/sheet")
     assert missing.status_code == 401
     assert header.status_code == 401
     assert users.get("s11-live") is None
     assert accepted.status_code == 200
     assert again.status_code == 200
+    assert missing_email.status_code == 401
     assert users.get("oid-1") == User("oid-1", "a@example.com", WHEN)
     assert sheet.status_code == 200
     assert sheet.json() == {"funds": []}

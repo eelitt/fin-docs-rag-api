@@ -4,7 +4,7 @@ from fin_docs_rag.domain.records import Job
 from fin_docs_rag.domain.verify import walk_leaves
 from fin_docs_rag.job_history import CAUSES
 from fin_docs_rag.ports import DocumentStore, EvalLog, JobStore, ModelCall, UserStore
-from fin_docs_rag.trace import cost_usd
+from fin_docs_rag.trace import cost_usd, operational_trace
 
 _ASKS_KEPT = 100
 
@@ -106,8 +106,6 @@ def job_detail(
             {
                 "path": path,
                 "state": cell.get("state"),
-                "quote": cell.get("quote"),
-                "number": cell.get("number"),
             }
             for path, cell in walk_leaves(latest.structured_result)
         ]
@@ -130,7 +128,6 @@ def job_detail(
         "cost_usd": _job_cost(roles),
         "stages": [_stage_view(row) for row in jobs.stages(job.document_id)] if snapshot and not events else [],
         "roles": [_role_view(call) for call in roles],
-        "scorer": jobs.scorer(job.id),
         "fields": fields,
     }
 
@@ -362,7 +359,7 @@ def _role_view(call) -> dict:
         "role": call.role,
         "prompt_version": call.prompt_version,
         "tokens": call.tokens,
-        "evidence_ids": list(call.evidence_ids),
+        "evidence_ids": [],
         "status": call.status,
         "latency_ms": call.latency_ms,
         "pass_number": call.pass_number,
@@ -376,6 +373,9 @@ def _role_view(call) -> dict:
 
 def _ask_view(row: dict, users: UserStore | None) -> dict:
     trace = row["trace"]
+    actor = trace.get("actor") or ""
+    if actor and actor != "public":
+        trace = operational_trace(trace)
     children = []
     for child in trace.get("children") or []:
         children.append(
@@ -401,7 +401,7 @@ def _ask_view(row: dict, users: UserStore | None) -> dict:
         "retrieval_attempts": trace.get("retrieval_attempts"),
         "retrieval_ms": trace.get("retrieval_ms"),
         "rewritten": trace.get("rewritten"),
-        "actor": _who(trace.get("actor") or "", users),
+        "actor": _who(actor, users),
         "request_id": trace.get("request_id") or "",
         "reason": trace.get("reason"),
         "latency_ms": trace.get("latency_ms"),

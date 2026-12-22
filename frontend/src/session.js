@@ -1,13 +1,11 @@
 import { PublicClientApplication } from "@azure/msal-browser";
 import { useEffect, useRef, useState } from "react";
 
-const SCOPES = ["openid", "email"];
-
 let opening;
 
-export function authHeaders(user) {
-  if (!user?.token) return {};
-  return { Authorization: `Bearer ${user.token}` };
+export async function authHeaders(user) {
+  const token = await user?.accessToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 export function useSession() {
@@ -20,7 +18,7 @@ export function useSession() {
     opening
       .then(async (opened) => {
         if (stop) return;
-        clientRef.current = opened.client;
+        clientRef.current = opened;
         let role = "";
         if (opened.user) {
           try {
@@ -40,13 +38,13 @@ export function useSession() {
   }, []);
 
   function signIn() {
-    const client = clientRef.current;
+    const { client, scopes } = clientRef.current || {};
     if (!client) return;
-    client.loginRedirect({ scopes: SCOPES });
+    client.loginRedirect({ scopes });
   }
 
   function signOut() {
-    const client = clientRef.current;
+    const client = clientRef.current?.client;
     setSession({ ready: true, user: null, problem: "", role: "" });
     if (!client) return;
     const account = client.getActiveAccount() || client.getAllAccounts()[0];
@@ -67,9 +65,10 @@ export function useSession() {
 }
 
 async function readRole(user) {
-  const response = await fetch("/me", { headers: authHeaders(user) });
+  const response = await fetch("/me", { headers: await authHeaders(user) });
   if (!response.ok) return "";
   const body = await response.json();
+  const scopes = [body.api_scope];
   return body.role || "";
 }
 
@@ -93,47 +92,32 @@ async function openClient() {
   try {
     result = await client.handleRedirectPromise();
   } catch (error) {
-    return { client, user: null, problem: failureText(error) };
+    return { client, scopes, user: null, problem: failureText(error) };
   }
   const account = result?.account || client.getAllAccounts()[0] || null;
-  if (!account) return { client, user: null, problem: result ? "Sign-in returned no account." : "" };
+  if (!account) return { client, scopes, user: null, problem: result ? "Sign-in returned no account." : "" };
   client.setActiveAccount(account);
-  let token = result?.idToken || "";
-  let claims = result?.idTokenClaims;
-  if (!token) {
+  try {
+    const signedIn = result?.accessToken ? result : await client.acquireTokenSilent({ scopes, account });
+    if (!signedIn.accessToken) return { client, scopes, user: null, problem: "Sign-in returned no API access token." };
+  } catch (error) {
+    return { client, scopes, user: null, problem: failureText(error) };
+  }
+  const email = emailFromClaims(account.idTokenClaims) || account.username;
+  const accessToken = async () => {
     try {
-      const silent = await client.acquireTokenSilent({ scopes: SCOPES, account });
-      token = silent.idToken;
-      claims = silent.idTokenClaims;
-    } catch (error) {
-      return { client, user: null, problem: failureText(error) };
+      return (await client.acquireTokenSilent({ scopes, account })).accessToken;
+    } catch {
+      return "";
     }
-  }
-  claims = readClaims(token, claims);
-  const email = emailFromClaims(claims);
-  if (!token || !email) {
-    const names = claims && typeof claims === "object" ? Object.keys(claims).join(", ") : "none";
-    return { client, user: null, problem: `The token has no email. Claims: ${names}` };
-  }
-  return { client, user: { email, token }, problem: "" };
+  };
+  return { client, scopes, user: { email, accessToken }, problem: "" };
 }
 
 function failureText(error) {
   const code = error?.errorCode || error?.name || "error";
   const message = error?.errorMessage || error?.message || "";
   return `${code}: ${message}`.slice(0, 300);
-}
-
-function readClaims(token, claims) {
-  if (claims && typeof claims === "object") return claims;
-  const part = String(token || "").split(".")[1];
-  if (!part) return null;
-  try {
-    const padded = part.replace(/-/g, "+").replace(/_/g, "/");
-    return JSON.parse(atob(padded));
-  } catch {
-    return null;
-  }
 }
 
 function emailFromClaims(claims) {

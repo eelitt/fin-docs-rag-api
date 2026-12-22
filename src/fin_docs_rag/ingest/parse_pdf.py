@@ -15,16 +15,24 @@ class PdfPage:
     text: str
 
 
-def parse_pdf(data: bytes, on_page=None) -> list[PdfPage]:
-    document = pymupdf.open(stream=data, filetype="pdf")
-    total = document.page_count
+def parse_pdf(data: bytes, on_page=None, *, max_pages=None, max_chars=None) -> list[PdfPage]:
     pages = []
-    for index, page in enumerate(document, start=1):
-        text = _page_text(page)
-        if text:
-            pages.append(PdfPage(number=index, text=text))
-        if on_page is not None and total:
-            on_page(index, total)
+    characters = 0
+    with pymupdf.open(stream=data, filetype="pdf") as document:
+        if document.needs_pass:
+            raise ValueError("The PDF is password protected.")
+        total = document.page_count
+        if max_pages is not None and total > max_pages:
+            raise ValueError("The PDF has too many pages.")
+        for index, page in enumerate(document, start=1):
+            text = _page_text(page)
+            characters += len(text)
+            if max_chars is not None and characters > max_chars:
+                raise ValueError("The PDF has too much extracted text.")
+            if text:
+                pages.append(PdfPage(number=index, text=text))
+            if on_page is not None:
+                on_page(index, total)
     if not pages:
         raise NoTextLayer("PDF has no text layer")
     return pages

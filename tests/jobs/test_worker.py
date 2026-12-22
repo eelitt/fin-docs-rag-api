@@ -162,6 +162,9 @@ class MemoryJobs:
     def scorer(self, job_id: str) -> dict | None:
         return self.scorer_rows.get(job_id)
 
+    def finish_cleanup(self, job, now):
+        self.add(replace(job, status="completed", updated=now))
+
 
 class MemoryQueue:
     def __init__(self) -> None:
@@ -366,6 +369,7 @@ def _world(index: MemoryIndex | None = None, chat: ScriptChat | None = None, pdf
         write_trace=traces.append,
         search=MemorySearch(index),
         chat=chat or ScriptChat(),
+        capture_scorer=True,
     )
     return SimpleNamespace(
         docs=docs,
@@ -1429,6 +1433,39 @@ def test_a_missing_report_blob_is_already_gone():
 
     with pytest.raises(Missing):
         _delete_blob(Down(), "reports/doc/1.json")
+
+
+def test_cleanup_job_retries_after_partial_failure_and_removes_all_report_versions():
+    world = _world()
+    document_id = _post(world).json()["id"]
+    handle(Delivery(world.queue.sent[0]), world.deps)
+    row = world.docs.load(document_id)
+    world.docs.add(replace(row, status="deleted"))
+    job = replace(world.jobs.get(world.queue.sent[0]), id=f"delete:{row.id}", type="delete", status="queued")
+    world.jobs.add(job)
+    old_report = world.jobs.reports(row.id)[0]
+    new_report = replace(old_report, version=2, blob_location=f"reports/{row.id}/2.json")
+    world.jobs.save_report(new_report)
+    world.blobs.put(new_report.blob_location, b"{}")
+    delete = world.blobs.delete
+
+    def fail_last(name):
+        if name == new_report.blob_location:
+            raise DependencyFailure("unavailable")
+        delete(name)
+
+    world.blobs.delete = fail_last
+    with pytest.raises(DependencyFailure):
+        handle(Delivery(job.id), world.deps)
+    assert world.jobs.get(job.id).status == "queued"
+    assert row.blob_location not in world.blobs.files
+    assert old_report.blob_location not in world.blobs.files
+    assert world.index.rows == {}
+    world.blobs.delete = delete
+    handle(Delivery(job.id), world.deps)
+    handle(Delivery(job.id), world.deps)
+    assert world.jobs.get(job.id).status == "completed"
+    assert world.blobs.files == {}
 
 
 def test_admin_can_open_the_failed_analysis_from_the_board_and_revisit_after_recovery():

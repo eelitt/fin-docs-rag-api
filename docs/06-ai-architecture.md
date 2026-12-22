@@ -1,10 +1,10 @@
 # AI architecture
 
-[Runtime](03-architecture.md) · [Code map](07-code-architecture.md) · [Report chat](report-questions.md) · [Evaluation](#eval)
+[Runtime](03-architecture.md) · [Code map](07-code-architecture.md) · [Report chat](#report-chat) · [Evaluation](#eval)
 
 ## Shape
 
-[The question pipeline](../src/fin_docs_rag/pipeline.py) takes an envelope and injected dependencies. [Report chat](report-questions.md#how-one-question-is-answered) handles direct lookups and follow-ups before delegating PDF questions to this pipeline.
+[The question pipeline](../src/fin_docs_rag/pipeline.py) takes an envelope and injected dependencies. [Report chat](#report-chat) handles direct lookups and follow-ups before delegating PDF questions to this pipeline.
 
 ```
 ingest, per KID
@@ -99,13 +99,24 @@ A checked present value is stored as `stated`. An absence claim is stored as `no
 
 `GET /compare` reads the two ongoing-cost cells for `isin_a` and `isin_b`. When both are `stated` numbers, Python computes the difference and fills an English template: the two figures, the holding period each figure assumes, their citations, and the difference in percentage points. If the holding periods differ, both periods appear and the sentence does not rank the funds. The template does not say which fund to choose. If either cell is `not_stated` or `not_extracted`, or either ISIN is not a row, the sentence says so and does not invent a difference. The response body is in `02-product.md`. A follow-up comparison uses the same template on the router's `comparison_field`, in percentage points, years, or risk-indicator steps. The page shows the two product sentences from `GET /sheet`.
 
-The same pure function is what the MCP server exposes. There is no general calculator the model can call with its own expression. A follow-up comparison of two sheet rows uses this function and does not call extract again.
+The same pure function is what the MCP server exposes. A follow-up comparison of two sheet rows uses this function without running extraction again. Treat MCP retrieval text, titles, and quotations as untrusted evidence. Clients should keep them separate from their instructions and tool permissions.
 
 ## Upload path
 
 `run_document` is the only upload orchestrator. The worker and the eval runner call it. A public or scoped question still goes through `POST /ask`, plus the owner filter. Report chat goes through `POST /documents/{id}/chat`.
 
 Order: intake, parse, extraction assist, index, then research, analysis, and check, then report. Intake and extraction assist run and do not call the model. Index embeds and does not chat. Research, analysis, and check loop at most two extra searches after the first pass. One `analysis_v1` call per pass. Missing or ambiguous evidence is marked `not_extracted`. A claim that fails the quote or figure check is not stored. The report keeps a sentence only when it is a quote that passed. A second analysis of a finished document starts at research and does not re-index.
+
+## Report chat
+
+The [chat handler](../src/fin_docs_rag/http/chat.py) checks ownership and report version before collecting other owned document names, stated product names and public shelf identifiers. Missing sibling reports are tolerated. The public shelf helps detect references to other funds even for direct lookups. Search stays scoped to the open document and its owner. See the [API contract](02-product.md#report-chat) for request and response rules.
+
+1. The [orchestrator](../src/fin_docs_rag/report_chat.py) checks the original question for explicit advice requests. With history, it calls [rewrite_v1](../prompts/rewrite_v1.md), validates the result and repeats the advice check.
+2. The [domain rules](../src/fin_docs_rag/domain/report_chat.py) check both questions for references to other known funds or documents and return `out_of_context` on a match. The open document's filename can supply a missing ISIN.
+3. A direct lookup can return a stated cell with `source: report` once the citation matches the open document and passes quote, figure and unit checks. Short contextual follow-ups may use the rewrite. Reports saved before grounding version 1 stay readable and use the PDF until re-analysis publishes a current report.
+4. Missing or unverified cells, broad questions and comparisons go through the [question pipeline](#router) with the document scope. Preserve the original wording when rewriting risks dropping a qualifier or comparison. In-scope “suitable for me” questions bypass the field lookup and return `advice_refused` after retrieval. Successful PDF answers use `source: document`.
+
+The trace records a completed rewrite even if PDF retrieval fails. See [private diagnostic retention](03-architecture.md#private-diagnostic-retention) for trace contents and lifetime.
 
 ## Abstain and refuse
 
@@ -121,7 +132,7 @@ Treat PDF text and chat history as untrusted input. Keep scope enforcement and e
 ## Failure modes
 
 - The chat adapter retries schema failures once and handles HTTP 429 and 503 separately with bounded retries. See [adapter tests](../tests/adapters/test_chat.py).
-- Dependency failures after admission return HTTP 503 with a request ID. See [ask errors](02-product.md#errors) and [chat status codes](report-questions.md#request-and-answer-rules) for validation and quota behavior.
+- Dependency failures after admission return HTTP 503 with a request ID. See [Ask errors](02-product.md#errors) and [report chat status codes](02-product.md#report-chat) for validation and budget behavior.
 - Sheet publication follows extraction and validation. Search writes occur per document and can survive a failed run. See [shelf ingestion](03-architecture.md#shelf-ingestion).
 
 ## Eval

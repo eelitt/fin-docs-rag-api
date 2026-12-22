@@ -6,7 +6,7 @@ Anyone can compare public Finnish fund documents. Signed-in users can upload pub
 
 ## Corpus
 
-The [manifest](../sources/manifest.json) identifies the public KIDs and longer report, source URLs, retrieval dates and redistribution notes. The [download script](../scripts/download_sources.py) stores originals in ignored `data/pdfs/`. Keep public source PDFs with unclear redistribution rights out of Git. The synthetic [upload fixtures](../eval/upload/) are separate.
+The [manifest](../sources/manifest.json) identifies the public KIDs and longer report, source URLs, publishers, retrieval dates and approved PDF digests. The [download script](../scripts/download_sources.py) verifies originals in ignored `data/pdfs/`. Newly indexed public citations include the publisher, retrieval date and SHA-256 version. Keep public source PDFs with unclear redistribution rights out of Git. The synthetic [upload fixtures](../eval/upload/) are separate.
 
 ## Fact sheet
 
@@ -133,7 +133,7 @@ A sheet hit cites the stored cell. A comparison cites the two stored cells. Both
 
 A failed `/ask` check returns a different object, so a client cannot treat it as an abstention. HTTP 400, 401, 404, and 429 are `{ "error": "<code>" }` and nothing else. For an accepted request, HTTP 503 is `{ "error": "unavailable", "request_id": "…" }`. The 503 trace stays in the log. It is not returned.
 
-Checks run in this order and stop at the first failure. A failure here is not traced, the body is not stored, and the call does not count toward the rate limit. The server assigns `request_id` only after every check has passed.
+An early address-based limit applies before body processing. The validation checks stop at the first failure and use no model budget. The server assigns `request_id` only after validation.
 
 | Check | `error` | Status |
 | --- | --- | --- |
@@ -146,17 +146,41 @@ Checks run in this order and stop at the first failure. A failure here is not tr
 | `scope` is present and is not `document`, `owned`, or `owned_and_public`; `document_id` is present when `scope` is not `document`; or `scope` is `document` and `document_id` is missing, empty, or contains a comma or an apostrophe | `invalid_scope` | 400 |
 | `scope` is present and the request has no signed-in subject | `unauthorized` | 401 |
 | `scope` is `document` and that document is not one the signed-in subject owns | `not_found` | 404 |
-| This process has already accepted 20 `/ask` requests in the last 10 minutes | `rate_limited` | 429 |
+| The request exceeds 32 KiB of streamed JSON | `too_large` | 413 |
+| The caller or process has used its shared Ask and chat budget for the last 10 minutes | `rate_limited` | 429 |
 
 Missing `caller` becomes `demo`. Missing `instrument_ids` becomes `[]`. Only `demo` is accepted.
 
 Pipeline dependency failures return HTTP 503. See [retry behavior](06-ai-architecture.md#failure-modes).
 
-`POST /ask` allows 20 accepted requests per 10 minutes in the container process. The next request within that window is HTTP 429, the model is not called, and nothing is traced. The counter resets when the app scales to zero and is not shared across replicas.
+HTTP 429 indicates an exhausted request or model budget. See [runtime limits](03-architecture.md#runtime-boundaries) for the shared budgets and their keys.
 
 ### Report chat
 
-See [the report chat contract](report-questions.md#request-and-answer-rules) for `POST /documents/{document_id}/chat`, history limits, stale versions and error recovery.
+Send `POST /documents/{document_id}/chat` with the signed-in owner's delegated API access token. Chat requires a readable stored report, including during re-analysis. Use the positive integer `report_version` returned by the board or document response.
+
+```json
+{
+  "question": "And what is the recommended holding period?",
+  "report_version": 2,
+  "history": [{"question": "What is the risk indicator?", "answer": "4"}]
+}
+```
+
+The trimmed question must contain 1–1,000 characters. Optional `history` accepts up to six pairs with exactly two string fields, `question` (up to 1,000 characters) and `answer` (up to 2,000). History provides context for rewriting. Evidence comes from the current report or its PDF.
+
+| HTTP | Meaning and recovery |
+| --- | --- |
+| 200 | An answer includes citations and `source` of `report` or `document`. Refusals and abstentions include a reason, null answer and empty citations, with no `source`. |
+| 400 | Invalid ID, request, history or version. Empty or overlong rewrite output can also fail after model-budget admission. |
+| 401 | Sign in again. |
+| 404 | The document is unavailable to the caller, or its latest stored report is missing or unreadable. |
+| 409 | `report_updated` includes the current `report_version` and `report`. Replace the report and clear history. Only the early request budget applies. |
+| 413 | The streamed JSON body exceeds 256 KiB. |
+| 429 | An early request or model budget is exhausted. See [runtime limits](03-architecture.md#runtime-boundaries). |
+| 503 | A dependency is unavailable. Failures before model-budget admission omit the request ID. Pipeline failures include it. |
+
+See the [report chat pipeline](06-ai-architecture.md#report-chat) for field lookups, PDF fallback and older reports.
 
 ## Request envelope
 
@@ -193,6 +217,8 @@ The page opens on the public document board. A card lists the fields the sheet p
 
 After sign-in, choose **Upload PDF** or drop one public or synthetic PDF onto the board. The limit is 15 MB per file and 20 retained PDFs per user. The upload notice stays visible while the app checks and stores the file.
 
+Uploads that pass the size and signature checks appear on the board while the worker validates and parses them. Corrupt and password-protected PDFs fail in processing. An owner's delete immediately removes access and frees an upload slot. Background cleanup can continue after the request returns. The report and chat surfaces label the source as a user-supplied PDF.
+
 **Board** groups documents by stage. **List** is the default below 900 pixels. The browser remembers an explicit choice. Both views share status counts, filename search, type filtering and sorting. **Last refreshed** refers to the board read. Each document has its own update time. If a read fails, the board keeps the last successful results, warns that they may be stale and reconnects automatically. **Refresh** requests another read.
 
 | Document state | What the user can do |
@@ -217,7 +243,9 @@ Processing history opens by default for unfinished documents. An unrecorded stag
 
 Periods appear side by side only when the examples match and the app can confirm a shared currency. Otherwise each period has its own table. Select a key figure, expand a row or choose a scenario value to see saved quotations, page numbers and sections when available. **Copy value** copies the displayed figure. **Not stated** means the report marks the information as absent. **Not extracted** means extraction was unreliable. **Unavailable** means the saved data has no usable value. None of these means zero.
 
-**Ask about this** fills the question box for the selected field. Press **Enter** or **Send** to submit, or **Shift+Enter** for a new line. Answers identify the report or PDF as their source and show the returned citations. Below 960 pixels, **Report** and **Ask** switch between views. Hiding chat or switching views keeps the conversation. Leaving the report or receiving a new version clears it. See [report chat](report-questions.md#ui) for retry and sign-in behaviour.
+**Ask about this** fills the question box for the selected field. Press **Enter** or **Send** to submit, or **Shift+Enter** for a new line. Answers identify the report or PDF as their source and show the returned citations. Below 960 pixels, **Report** and **Ask** switch between views. Hiding chat or switching views keeps the conversation. Leaving the report or receiving a new version clears it. The page ignores late responses for a previous version.
+
+The page shows request errors outside the conversation. Network and service failures restore the submitted question if the draft is empty. HTTP 401 and 404 return to the board. The extracted-fields view without a stored report has no chat.
 
 Admins can also open **Evaluation** in the top bar.
 
@@ -233,4 +261,4 @@ Open **View failure** on a failed card to see the job, the recorded reason and t
 
 - **Jobs** and **Failures** support search by filename, job ID or trace ID and filters for stage and current job status. **Eval runs** shows golden-set results, failed cases and phase scores.
 - The overview counts deleted documents and stopped jobs separately. Success rate is completed jobs divided by completed plus failed jobs. Median and P95 duration include queue time for completed jobs. The page refreshes every 15 seconds while it shows active jobs.
-- **AI roles** shows recorded calls, failures, tokens, latency and estimated cost. A model call includes its internal retries. Missing usage can lower totals. **Ask log** shows the newest 40 traces. Ask usage covers up to 100 retained traces, separate from job totals. **Usage** keeps daily and per-user tables.
+- **AI roles** shows recorded calls, failures, tokens, latency and estimated cost. A model call includes its internal retries. Missing usage can lower totals. **Ask log** shows the newest 40 traces. Ask usage samples up to 100 traces from the last 30 days, separate from job totals. **Usage** keeps daily and per-user tables. Private diagnostics show timings, usage and field states. Owners see evidence quotes in their own reports.

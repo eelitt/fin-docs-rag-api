@@ -3,6 +3,7 @@ import json
 
 from fin_docs_rag.domain.kid_cost import holding_from_chunks, ongoing_charge_from_chunks, sri_from_chunks
 from fin_docs_rag.domain.models import GROUNDING_VERSION, Chunk, SheetCell, row_dict
+from fin_docs_rag.domain.sheet import validate_sheet
 from fin_docs_rag.domain.verify import cells_from_claims, same_number
 from fin_docs_rag.ports import BlobStore, Chat, DependencyFailure
 from fin_docs_rag.steps.extract import extract_kid
@@ -105,4 +106,4 @@ def _same(left: dict[str, SheetCell], right: dict[str, SheetCell]) -> bool:
 
 
 def sheet_bytes(document: dict) -> bytes:
-    return (json.dumps(document, ensure_ascii=False) + "\n").encode()
+    return (json.dumps(validate_sheet(document), ensure_ascii=False, allow_nan=False) + "\n").encode()

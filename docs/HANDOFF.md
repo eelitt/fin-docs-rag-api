@@ -1,29 +1,30 @@
 # Operations handoff
 
-## Pending infrastructure decision
+## Current work
 
-The [upload infrastructure notes](../infra/upload.bicep) record a plan **before 24 December 2026** to return the website to Free Search, re-ingest the public shelf and retire Basic Search, PostgreSQL and Service Bus. This is a dated plan. Verify the decision and actual resources before any change.
+Staging verification is pending. Configure the GitHub environments and staging-only evaluation credentials, provision the VNet-integrated staging environment, and complete the acceptance checks before production cutover. [Staging evaluation](03-architecture.md#staging-evaluation) · [Private-stack rollout](03-architecture.md#private-stack-rollout) · [Staging acceptance checks](03-architecture.md#staging-acceptance-checks)
 
-Retiring that stack would interrupt private uploads and report chat and remove database history. Account for retained data, app settings, workflow secrets, worker traffic and the worker dependency in [deployment](03-architecture.md#deployment). Check public sheet, search and readiness after a switch. The date alone does not establish that a switch happened.
+## Private-stack decision
+
+Keep the private-upload stack in service and prepare a later retirement. The earlier December 24 retirement date is superseded. The approved retention is up to 30 days for operational diagnostics and seven days for database backups, with analysis content removed on document deletion. The historical cleanup and retirement both need a planned rollout. [Private diagnostic retention](03-architecture.md#private-diagnostic-retention) · [Retirement procedure](03-architecture.md#private-stack-retirement)
 
 ## Now
 
-Last recorded snapshot from 21 December 2026, carried forward without a live check. Verify both image revisions and configuration before relying on it.
+Observed in Azure on 21 December 2026.
 
 Live app: `https://ca-fin-docs-rag.thankfulflower-24c321f8.swedencentral.azurecontainerapps.io`
 
-Website image: `ghcr.io/eelitt/fin-docs-rag-api:83d336012f2b7db1227587c08d507b07392d47ff`
-
-The app used Basic search `srch-fin-docs-rag-basic`, Postgres `psql-fin-docs-rag`, and Service Bus `sb-fin-docs-rag`. The worker was `ca-fin-docs-rag-worker`, minimum replicas 0, on `ghcr.io/eelitt/fin-docs-rag-api:bb186267112b12c092b780ec06a35d7b0400695b`. The Free search service `srch-fin-docs-rag` was reserved for the return.
-
-The workflow Search endpoint and key were configured for Basic. Entra External ID was configured on the web app only. The database had the additive `job_events` migration. Older jobs may lack detailed history.
+- Both apps use `ghcr.io/eelitt/fin-docs-rag-api:a3398f1e2177b076883d880a342a734d5573b909`. The ready revisions were `ca-fin-docs-rag--0000026` and `ca-fin-docs-rag-worker--0000012`.
+- The website uses Basic Search `srch-fin-docs-rag-basic`, PostgreSQL `psql-fin-docs-rag` and Service Bus `sb-fin-docs-rag`. Free Search `srch-fin-docs-rag` also exists.
+- Both apps share `cae-fin-docs-rag`, which has no VNet subnet. PostgreSQL public network access is enabled with two Azure-wide firewall rules. Its backup retention is already seven days.
+- The web app has the SPA client ID and authority settings. The API audience and scope settings need rollout with the new image.
 
 ## Staging evaluation preflight
 
-During the preflight for `2332110`, Azure listed only `chunks` on each Search service, and GitHub listed no repository environments or Actions variables. The full staging run was blocked and was not dispatched. Recheck those prerequisites before dispatching. Use the existing shelf for a public Ask smoke test when provisioning is out of scope. [Live evaluation](03-architecture.md#live-evaluation)
+On 21 December 2026 GitHub listed no deployment environments and still had legacy repository-level deployment and eval secret names. An earlier preflight found only `chunks` on each Search service. Check the staging indexes and credentials before dispatching. [Live evaluation](03-architecture.md#live-evaluation)
 
 ## Useful checks
 
 - Use [local setup and troubleshooting](03-architecture.md#running-locally) for server restarts, CA paths and stale frontend builds.
-- Use [report chat checks](report-questions.md#testing) for version changes, retries and navigation. The report-chat golden suite uses fakes.
+- Use [report chat checks](07-code-architecture.md#report-chat-checks) for version changes, retries and navigation.
 - Record a new deployment snapshot only after observing the deployed services. Keep local test counts, personal accounts and branch state out of this file.

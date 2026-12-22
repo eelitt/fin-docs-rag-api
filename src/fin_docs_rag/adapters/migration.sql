@@ -128,6 +128,8 @@ CREATE TABLE IF NOT EXISTS ask_traces (
     time timestamptz NOT NULL,
     trace jsonb NOT NULL
 );
+CREATE INDEX IF NOT EXISTS ask_traces_time ON ask_traces (time);
+CREATE INDEX IF NOT EXISTS jobs_cleanup_due ON jobs (updated, id) WHERE type = 'delete' AND status = 'queued';
 
 CREATE TABLE IF NOT EXISTS eval_runs (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

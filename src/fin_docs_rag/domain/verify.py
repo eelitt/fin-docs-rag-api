@@ -161,6 +161,9 @@ def citation_for(chunk: Chunk, quote: str) -> Citation:
         quote=collapse(quote),
         page=chunk.page,
         section=chunk.section or None,
+        source_publisher=chunk.source_publisher,
+        source_retrieved=chunk.source_retrieved,
+        source_version=chunk.source_version,
     )
 
 

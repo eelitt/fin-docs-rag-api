@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 from pathlib import Path
 
@@ -8,12 +9,13 @@ from fin_docs_rag.adapters.openai_chat import OpenAIChat
 from fin_docs_rag.adapters.openai_embed import OpenAIEmbedder
 from fin_docs_rag.adapters.postgres import connect_stores
 from fin_docs_rag.adapters.prompts import FilePrompts
-from fin_docs_rag.adapters.search import AzureSearch
+from fin_docs_rag.adapters.search import AuthorizedSearch, AzureSearch
 from fin_docs_rag.adapters.service_bus import ServiceBusQueue
 from fin_docs_rag.adapters.telemetry import Telemetry
 from fin_docs_rag.config import ConfigError, Settings
+from fin_docs_rag.domain.sheet import validate_sheet
 from fin_docs_rag.http.app import create_app
-from fin_docs_rag.ingest.upload_pdf import upload_error
+from fin_docs_rag.ingest.upload_pdf import parse_upload, upload_error
 from fin_docs_rag.pipeline import AskDeps, answer_question
 from fin_docs_rag.ports import DependencyFailure
 from fin_docs_rag.report_chat import answer_report_chat
@@ -83,31 +85,33 @@ def _token(credential):
 def build_ask_deps(settings: Settings) -> AskDeps:
     blob, embedder, search = build_ingest(settings)
     chat = build_chat(settings)
+    return AskDeps(chat=chat, embedder=embedder, search=search, sheet=_read_sheet(blob))
+
+
+def _read_sheet(blob) -> dict:
     try:
-        sheet = json.loads(blob.get("sheet.json"))
+        return validate_sheet(json.loads(blob.get("sheet.json")))
     except Exception as error:
         raise DependencyFailure("sheet") from error
-    if not isinstance(sheet, dict) or not isinstance(sheet.get("funds"), list):
-        raise DependencyFailure("sheet")
-    return AskDeps(chat=chat, embedder=embedder, search=search, sheet=sheet)
 
 
-def _remove_report(jobs, blobs, document_id: str) -> None:
-    from azure.core.exceptions import ResourceNotFoundError
-
-    for report in jobs.reports(document_id):
+def _resend_cleanup(jobs, queue, eval_log=None) -> None:
+    logger = logging.getLogger(__name__)
+    if eval_log is not None:
         try:
-            blobs.delete(report.blob_location)
-        except ResourceNotFoundError:
-            continue
-
-
-def _remove_chunks(jobs, queue, document_id: str) -> None:
-    rows = jobs.for_document(document_id)
-    if not rows:
+            eval_log.prune_asks()
+        except Exception:
+            logger.warning("Could not expire old Ask traces")
+    try:
+        pending = jobs.pending_cleanup_ids()
+    except Exception:
+        logger.warning("Could not read pending document cleanup jobs")
         return
-    latest = max(rows, key=lambda job: job.updated)
-    queue.send(latest.id)
+    for job_id in pending:
+        try:
+            queue.send(job_id)
+        except Exception:
+            logger.warning("Could not resend document cleanup job")
 
 
 def build_app(settings: Settings):
@@ -115,13 +119,7 @@ def build_app(settings: Settings):
     chat = build_chat(settings)
 
     def read_sheet() -> dict:
-        try:
-            data = json.loads(blob.get("sheet.json"))
-        except Exception as error:
-            raise DependencyFailure("sheet") from error
-        if not isinstance(data, dict) or not isinstance(data.get("funds"), list):
-            raise DependencyFailure("sheet")
-        return data
+        return _read_sheet(blob)
 
     def ping() -> None:
         try:
@@ -132,13 +130,13 @@ def build_app(settings: Settings):
     def ask(envelope):
         return answer_question(
             envelope,
-            AskDeps(chat=chat, embedder=embedder, search=search, sheet=read_sheet()),
+            AskDeps(chat=chat, embedder=embedder, search=authorized_search, sheet=read_sheet()),
         )
 
     def chat_document(ask_body):
         return answer_report_chat(
             ask_body,
-            AskDeps(chat=chat, embedder=embedder, search=search, sheet={"funds": []}),
+            AskDeps(chat=chat, embedder=embedder, search=authorized_search, sheet={"funds": []}),
         )
 
     ports = {}
@@ -152,12 +150,6 @@ def build_app(settings: Settings):
         uploads = _uploads(settings)
         queue = _queue(settings)
 
-        def remove_report(document_id: str) -> None:
-            _remove_report(stores.jobs, uploads, document_id)
-
-        def remove_chunks(document_id: str) -> None:
-            _remove_chunks(stores.jobs, queue, document_id)
-
         ports = {
             "users": stores.users,
             "documents": stores.documents,
@@ -165,12 +157,12 @@ def build_app(settings: Settings):
             "eval_log": stores.eval,
             "queue": queue,
             "uploads": uploads,
-            "remove_chunks": remove_chunks,
-            "remove_report": remove_report,
+            "resend_cleanup": lambda: _resend_cleanup(stores.jobs, queue, stores.eval),
             "sign_in": lambda headers: entra_sign_in(
-                headers, settings.entra_client_id, settings.entra_authority
+                headers, settings.entra_api_audience, settings.entra_authority, settings.entra_api_scope
             ),
         }
+    authorized_search = AuthorizedSearch(search, ports.get("documents"))
     return create_app(
         read_sheet=read_sheet,
         ping=ping,
@@ -180,6 +172,8 @@ def build_app(settings: Settings):
         check_pdf=upload_error,
         entra_client_id=settings.entra_client_id,
         entra_authority=settings.entra_authority,
+        entra_api_scope=settings.entra_api_scope if settings.entra_api_audience else "",
+        azure_ingress=settings.azure_ingress,
         ping_db=ping_db,
         **ports,
     )
@@ -209,6 +203,7 @@ def build_worker(settings: Settings):
         write_trace=Telemetry(settings.app_insights_connection_string).write,
         search=search,
         chat=chat,
+        parse=parse_upload,
     ), queue
 
 
@@ -229,6 +224,7 @@ def _stores(settings: Settings):
         settings.postgres_database,
         settings.postgres_user,
         settings.postgres_password,
+        settings.postgres_sslrootcert,
     )
 
 

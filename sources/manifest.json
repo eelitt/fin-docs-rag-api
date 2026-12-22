@@ -9,6 +9,7 @@
     "language": "fi",
     "kind": "kid",
     "file": "FI0008804729.pdf",
+    "sha256": "28dd29fcdf4224480d81f11342c3e15e15098e3125ef12be38d672d25b7bd6dc",
     "isins": ["FI0008804729"]
   },
   {
@@ -21,6 +22,7 @@
     "language": "fi",
     "kind": "kid",
     "file": "FI0008801774.pdf",
+    "sha256": "5ed963e03ca8e817714e2a7eecd39eabd729ca5fb18a523b3c156695e4b0f8df",
     "isins": ["FI0008801774", "FI0008801782"]
   },
   {
@@ -33,6 +35,7 @@
     "language": "fi",
     "kind": "kid",
     "file": "FI0008801758.pdf",
+    "sha256": "c81e2c41fd4ceba6419afbf34ea5b3616f50ba9b4fc93762a920282460f1dced",
     "isins": ["FI0008801758", "FI0008801766"]
   },
   {
@@ -45,6 +48,7 @@
     "language": "fi",
     "kind": "kid",
     "file": "FI0008801964.pdf",
+    "sha256": "5c61401e72bbb744866f5485c09a7fb3694184d0dde1c8ee83df052370d91ad5",
     "isins": ["FI0008801964", "FI0008801972"]
   },
   {
@@ -57,6 +61,7 @@
     "language": "fi",
     "kind": "kid",
     "file": "FI0008801907.pdf",
+    "sha256": "748f410cfa48aaed613200f7d748671242dd991d99810888377e363eb5e2d7cc",
     "isins": ["FI0008801907", "FI0008801915"]
   },
   {
@@ -69,6 +74,7 @@
     "language": "fi",
     "kind": "kid",
     "file": "FI0008801733.pdf",
+    "sha256": "fcc40218305c942f579fea52c5f391f5edf6e9ac45da7ebbce650e01fad01dcb",
     "isins": ["FI0008801733", "FI0008801741"]
   },
   {
@@ -81,6 +87,7 @@
     "language": "fi",
     "kind": "kid",
     "file": "FI0008805486.pdf",
+    "sha256": "a8121c79466f89efbf5ec29cb55bd8f7485b7257b63b9c7cdde3a1acc294f7fe",
     "isins": ["FI0008805486", "FI0008805494"]
   },
   {
@@ -93,6 +100,7 @@
     "language": "fi",
     "kind": "kid",
     "file": "FI0008801790.pdf",
+    "sha256": "a7d8611c40d568bcfe39c18e8d38ef1fdaeebd0bb7cf6aa1207266bc5a942061",
     "isins": ["FI0008801790", "FI0008801808"]
   },
   {
@@ -105,6 +113,7 @@
     "language": "fi",
     "kind": "kid",
     "file": "FI0008804760.pdf",
+    "sha256": "31ace4c808044abaaf1250b77b1df3198642dcfd6823c9b9b358f8258df82334",
     "isins": ["FI0008804760", "FI4000058987"]
   },
   {
@@ -117,6 +126,7 @@
     "language": "fi",
     "kind": "kid",
     "file": "FI0008804687.pdf",
+    "sha256": "6912d71dd917267b24108eb8fc132539286a1c77c50e11dd6f98d7590ecafcfc",
     "isins": ["FI0008804687", "FI0008807243"]
   },
   {
@@ -129,6 +139,7 @@
     "language": "fi",
     "kind": "kid",
     "file": "FI0008810866.pdf",
+    "sha256": "0d68148134fa89eae6c542e5baedbfb25602a398ec64aee64ce470716bef6086",
     "isins": ["FI0008810866", "FI0008810858"]
   },
   {
@@ -141,6 +152,7 @@
     "language": "fi",
     "kind": "kid",
     "file": "FI4000020656.pdf",
+    "sha256": "acffb4e8a160ef5514902055afb5bfd8ad77bff3cc74ad29242fc1c4ad618288",
     "isins": ["FI4000020656"]
   },
   {
@@ -153,6 +165,7 @@
     "language": "fi",
     "kind": "report",
     "file": "report-2026-q3.pdf",
+    "sha256": "480ea28aa8567fc98b878a58c60abc6c813985e13c5230147f1ec16781e83449",
     "isins": []
   }
 ]

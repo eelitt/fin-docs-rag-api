@@ -9,7 +9,12 @@ export function AnswerView({ answer }) {
       {answer.citations?.length ? (
         <ul>
           {answer.citations.map((citation, index) => (
-            <li key={`${citation.source_id}-${index}`}>{citation.quote}</li>
+            <li key={`${citation.source_id}-${index}`}>
+              {citation.quote}
+              {citation.source_version && <small title={`SHA-256 ${citation.source_version}`}>
+                {" "}{citation.source_publisher} · Retrieved {citation.source_retrieved}
+              </small>}
+            </li>
           ))}
         </ul>
       ) : null}

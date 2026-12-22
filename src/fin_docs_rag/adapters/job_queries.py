@@ -57,7 +57,7 @@ def metrics(db):
     result = db.one("""
         WITH completed AS (
             SELECT id, EXTRACT(EPOCH FROM updated - created) AS duration
-            FROM jobs WHERE status = 'completed'
+            FROM jobs WHERE status = 'completed' AND type <> 'delete'
         ), retries AS (
             SELECT DISTINCT job_id FROM job_events
             WHERE kind IN ('manual_retry','stage_retry','model_retry','redelivery')

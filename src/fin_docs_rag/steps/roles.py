@@ -106,7 +106,8 @@ def run_analysis(document: Document, deps, job_id: str, children: list[dict], on
         if history:
             history.event("validated", dropped=len(rejected))
         dropped = dropped + rejected
-        deps.jobs.save_scorer(job_id, {"analysis": data, "dropped": dropped})
+        if getattr(deps, "capture_scorer", False):
+            deps.jobs.save_scorer(job_id, {"analysis": data, "dropped": dropped})
         deps.jobs.save_analysis(Analysis(document.id, version, "checked", {**stored, "_grounding_version": GROUNDING_VERSION}, deps.clock(), job_id))
         evidence = _stated_ids(data, stored)
         if not _gaps(stored) or passes == 1 + EXTRA_SEARCHES:
@@ -155,6 +156,10 @@ def write_report(document: Document, deps, job_id: str, children: list[dict], st
         _delete_blob(deps.blobs, location)
         raise Stopped()
     deps.jobs.save_report(Report(document.id, analysis.version, location, analysis.version, deps.clock()))
+    row = deps.documents.load(document.id)
+    if row is None or row.status == "deleted":
+        _delete_blob(deps.blobs, location)
+        raise Stopped()
     _wrote(deps, job_id, children, "report", call.prompt_id, call, [], None)
 
 
@@ -296,7 +301,7 @@ def _wrote(deps, job_id, children, role, prompt_id, call, evidence, pass_number)
             role,
             prompt_id,
             tokens,
-            tuple(evidence),
+            tuple(evidence) if getattr(deps, "capture_scorer", False) else (),
             "ok",
             latency,
             pass_number,
@@ -313,8 +318,10 @@ def _wrote(deps, job_id, children, role, prompt_id, call, evidence, pass_number)
         "prompt_id": prompt_id,
         "latency_ms": latency,
         "tokens": tokens,
-        "evidence_ids": list(evidence),
+        "evidence_count": len(evidence),
     }
     if pass_number is not None:
         child["pass"] = pass_number
+    if getattr(deps, "capture_scorer", False):
+        child["evidence_ids"] = list(evidence)
     children.append(child)

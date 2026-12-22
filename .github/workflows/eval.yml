@@ -6,116 +6,98 @@ on:
         description: Baseline Git ref for staging comparison. Leave empty for the standard live suites.
         required: false
         type: string
-      staging_environment:
-        description: GitHub environment configured for staging comparison.
-        required: false
-        type: environment
 concurrency:
   group: live-eval
   cancel-in-progress: false
+permissions:
+  contents: read
 jobs:
   eval:
-    if: inputs.baseline_ref == ''
+    if: github.ref == 'refs/heads/main' && inputs.baseline_ref == ''
     runs-on: ubuntu-latest
+    environment: staging-evaluation
+    env:
+      AZURE_OPENAI_ENDPOINT: ${{ secrets.STAGING_AZURE_OPENAI_ENDPOINT }}
+      AZURE_OPENAI_API_KEY: ${{ secrets.STAGING_AZURE_OPENAI_API_KEY }}
+      AZURE_OPENAI_CHAT_DEPLOYMENT: ${{ secrets.STAGING_AZURE_OPENAI_CHAT_DEPLOYMENT }}
+      AZURE_OPENAI_EMBEDDING_DEPLOYMENT: ${{ secrets.STAGING_AZURE_OPENAI_EMBEDDING_DEPLOYMENT }}
+      AZURE_SEARCH_ENDPOINT: ${{ secrets.STAGING_AZURE_SEARCH_ENDPOINT }}
+      AZURE_SEARCH_API_KEY: ${{ secrets.STAGING_AZURE_SEARCH_API_KEY }}
+      AZURE_STORAGE_ACCOUNT: ${{ secrets.STAGING_AZURE_STORAGE_ACCOUNT }}
+      AZURE_STORAGE_CONTAINER: ${{ secrets.STAGING_AZURE_STORAGE_CONTAINER }}
+      AZURE_STORAGE_KEY: ${{ secrets.STAGING_AZURE_STORAGE_KEY }}
+      POSTGRES_HOST: ${{ secrets.STAGING_POSTGRES_HOST }}
+      POSTGRES_DATABASE: ${{ secrets.STAGING_POSTGRES_DATABASE }}
+      POSTGRES_USER: ${{ secrets.STAGING_POSTGRES_USER }}
+      POSTGRES_PASSWORD: ${{ secrets.STAGING_POSTGRES_PASSWORD }}
+      MLFLOW_TRACKING_URI: file:./mlruns
+      EVAL_SHELF_INDEX: ${{ vars.EVAL_SHELF_INDEX }}
+      UPLOAD_EVAL_INDEX: ${{ vars.UPLOAD_EVAL_INDEX }}
+      REPORT_CHAT_EVAL_INDEX: ${{ vars.REPORT_CHAT_EVAL_INDEX }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
       - run: uv run eval-run
-        env:
-          AZURE_OPENAI_ENDPOINT: ${{ secrets.AZURE_OPENAI_ENDPOINT }}
-          AZURE_OPENAI_API_KEY: ${{ secrets.AZURE_OPENAI_API_KEY }}
-          AZURE_OPENAI_CHAT_DEPLOYMENT: ${{ secrets.AZURE_OPENAI_CHAT_DEPLOYMENT }}
-          AZURE_OPENAI_EMBEDDING_DEPLOYMENT: ${{ secrets.AZURE_OPENAI_EMBEDDING_DEPLOYMENT }}
-          AZURE_SEARCH_ENDPOINT: ${{ secrets.AZURE_SEARCH_ENDPOINT }}
-          AZURE_SEARCH_API_KEY: ${{ secrets.AZURE_SEARCH_API_KEY }}
-          AZURE_STORAGE_ACCOUNT: ${{ secrets.AZURE_STORAGE_ACCOUNT }}
-          AZURE_STORAGE_CONTAINER: ${{ secrets.AZURE_STORAGE_CONTAINER }}
-          AZURE_STORAGE_KEY: ${{ secrets.AZURE_STORAGE_KEY }}
-          POSTGRES_HOST: ${{ secrets.POSTGRES_HOST }}
-          POSTGRES_DATABASE: ${{ secrets.POSTGRES_DATABASE }}
-          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
-          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-          MLFLOW_TRACKING_URI: file:./mlruns
       - run: uv run eval-upload
         if: always()
-        env:
-          UPLOAD_EVAL_INDEX: ${{ vars.UPLOAD_EVAL_INDEX }}
-          AZURE_OPENAI_ENDPOINT: ${{ secrets.AZURE_OPENAI_ENDPOINT }}
-          AZURE_OPENAI_API_KEY: ${{ secrets.AZURE_OPENAI_API_KEY }}
-          AZURE_OPENAI_CHAT_DEPLOYMENT: ${{ secrets.AZURE_OPENAI_CHAT_DEPLOYMENT }}
-          AZURE_OPENAI_EMBEDDING_DEPLOYMENT: ${{ secrets.AZURE_OPENAI_EMBEDDING_DEPLOYMENT }}
-          AZURE_SEARCH_ENDPOINT: ${{ secrets.AZURE_SEARCH_ENDPOINT }}
-          AZURE_SEARCH_API_KEY: ${{ secrets.AZURE_SEARCH_API_KEY }}
-          AZURE_STORAGE_ACCOUNT: ${{ secrets.AZURE_STORAGE_ACCOUNT }}
-          AZURE_STORAGE_CONTAINER: ${{ secrets.AZURE_STORAGE_CONTAINER }}
-          AZURE_STORAGE_KEY: ${{ secrets.AZURE_STORAGE_KEY }}
-          POSTGRES_HOST: ${{ secrets.POSTGRES_HOST }}
-          POSTGRES_DATABASE: ${{ secrets.POSTGRES_DATABASE }}
-          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
-          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-          MLFLOW_TRACKING_URI: file:./mlruns
       - run: uv run eval-report-chat
         if: always()
-        env:
-          REPORT_CHAT_EVAL_INDEX: ${{ vars.REPORT_CHAT_EVAL_INDEX }}
-          AZURE_OPENAI_ENDPOINT: ${{ secrets.AZURE_OPENAI_ENDPOINT }}
-          AZURE_OPENAI_API_KEY: ${{ secrets.AZURE_OPENAI_API_KEY }}
-          AZURE_OPENAI_CHAT_DEPLOYMENT: ${{ secrets.AZURE_OPENAI_CHAT_DEPLOYMENT }}
-          AZURE_OPENAI_EMBEDDING_DEPLOYMENT: ${{ secrets.AZURE_OPENAI_EMBEDDING_DEPLOYMENT }}
-          AZURE_SEARCH_ENDPOINT: ${{ secrets.AZURE_SEARCH_ENDPOINT }}
-          AZURE_SEARCH_API_KEY: ${{ secrets.AZURE_SEARCH_API_KEY }}
-          AZURE_STORAGE_ACCOUNT: ${{ secrets.AZURE_STORAGE_ACCOUNT }}
-          AZURE_STORAGE_CONTAINER: ${{ secrets.AZURE_STORAGE_CONTAINER }}
-          AZURE_STORAGE_KEY: ${{ secrets.AZURE_STORAGE_KEY }}
-          POSTGRES_HOST: ${{ secrets.POSTGRES_HOST }}
-          POSTGRES_DATABASE: ${{ secrets.POSTGRES_DATABASE }}
-          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
-          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-          MLFLOW_TRACKING_URI: file:./mlruns
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: mlruns
           path: mlruns
-  missing_staging_environment:
-    if: inputs.baseline_ref != '' && inputs.staging_environment == ''
+  approve_baseline:
+    if: github.ref == 'refs/heads/main' && inputs.baseline_ref != ''
     runs-on: ubuntu-latest
-    permissions: {}
+    outputs:
+      sha: ${{ steps.baseline.outputs.sha }}
     steps:
-      - run: |
-          echo '::error::Select a staging environment when providing baseline_ref.'
-          exit 1
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.baseline_ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: baseline
+        shell: bash
+        run: |
+          sha=$(git rev-parse --verify HEAD)
+          if ! git rev-list --first-parent "$GITHUB_SHA" | grep -Fx "$sha" >/dev/null; then
+            echo '::error::The baseline must be in the candidate main revision history.'
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
   compare:
-    if: inputs.baseline_ref != '' && inputs.staging_environment != ''
+    needs: approve_baseline
     runs-on: ubuntu-latest
-    environment:
-      name: ${{ inputs.staging_environment }}
-    permissions:
-      contents: read
+    environment: staging-evaluation
     env:
       EVAL_SNAPSHOT: ${{ vars.EVAL_SNAPSHOT }}
       EVAL_SHELF_INDEX: ${{ vars.EVAL_SHELF_INDEX }}
       UPLOAD_EVAL_INDEX: ${{ vars.UPLOAD_EVAL_INDEX }}
       REPORT_CHAT_EVAL_INDEX: ${{ vars.REPORT_CHAT_EVAL_INDEX }}
-      AZURE_OPENAI_ENDPOINT: ${{ secrets.AZURE_OPENAI_ENDPOINT }}
-      AZURE_OPENAI_API_KEY: ${{ secrets.AZURE_OPENAI_API_KEY }}
-      AZURE_OPENAI_CHAT_DEPLOYMENT: ${{ secrets.AZURE_OPENAI_CHAT_DEPLOYMENT }}
-      AZURE_OPENAI_EMBEDDING_DEPLOYMENT: ${{ secrets.AZURE_OPENAI_EMBEDDING_DEPLOYMENT }}
-      AZURE_SEARCH_ENDPOINT: ${{ secrets.AZURE_SEARCH_ENDPOINT }}
-      AZURE_SEARCH_API_KEY: ${{ secrets.AZURE_SEARCH_API_KEY }}
-      AZURE_STORAGE_ACCOUNT: ${{ secrets.AZURE_STORAGE_ACCOUNT }}
-      AZURE_STORAGE_CONTAINER: ${{ secrets.AZURE_STORAGE_CONTAINER }}
-      AZURE_STORAGE_KEY: ${{ secrets.AZURE_STORAGE_KEY }}
+      AZURE_OPENAI_ENDPOINT: ${{ secrets.STAGING_AZURE_OPENAI_ENDPOINT }}
+      AZURE_OPENAI_API_KEY: ${{ secrets.STAGING_AZURE_OPENAI_API_KEY }}
+      AZURE_OPENAI_CHAT_DEPLOYMENT: ${{ secrets.STAGING_AZURE_OPENAI_CHAT_DEPLOYMENT }}
+      AZURE_OPENAI_EMBEDDING_DEPLOYMENT: ${{ secrets.STAGING_AZURE_OPENAI_EMBEDDING_DEPLOYMENT }}
+      AZURE_SEARCH_ENDPOINT: ${{ secrets.STAGING_AZURE_SEARCH_ENDPOINT }}
+      AZURE_SEARCH_API_KEY: ${{ secrets.STAGING_AZURE_SEARCH_API_KEY }}
+      AZURE_STORAGE_ACCOUNT: ${{ secrets.STAGING_AZURE_STORAGE_ACCOUNT }}
+      AZURE_STORAGE_CONTAINER: ${{ secrets.STAGING_AZURE_STORAGE_CONTAINER }}
+      AZURE_STORAGE_KEY: ${{ secrets.STAGING_AZURE_STORAGE_KEY }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.sha }}
           path: candidate
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.baseline_ref }}
+          ref: ${{ needs.approve_baseline.outputs.sha }}
           path: baseline
           persist-credentials: false
       - uses: astral-sh/setup-uv@v5

@@ -3,6 +3,9 @@
 import json
 import urllib.request
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+from fin_docs_rag.domain.sources import verify_pdf
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "sources" / "manifest.json"
@@ -18,16 +21,30 @@ def main() -> None:
         if missing:
             raise SystemExit(f"{document.get('id', '?')} is missing {missing}")
         path = DESTINATION / document["file"]
-        if path.is_file() and path.stat().st_size > 0:
+        if path.is_file():
+            _verify(document, path.read_bytes())
             print(f"keep {path.name}")
             continue
         request = urllib.request.Request(document["url"], headers={"User-Agent": "fin-docs-rag"})
         with urllib.request.urlopen(request, timeout=60) as response:
             data = response.read()
-        if not data.startswith(b"%PDF"):
-            raise SystemExit(f"{document['id']} did not return a PDF")
-        path.write_bytes(data)
+        _verify(document, data)
+        with NamedTemporaryFile(dir=path.parent, delete=False) as pending:
+            temporary = Path(pending.name)
+            try:
+                pending.write(data)
+                pending.close()
+                temporary.replace(path)
+            finally:
+                temporary.unlink(missing_ok=True)
         print(f"saved {path.name} ({len(data)} bytes)")
+
+
+def _verify(document: dict, data: bytes) -> None:
+    try:
+        verify_pdf(document, data)
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
 
 
 if __name__ == "__main__":

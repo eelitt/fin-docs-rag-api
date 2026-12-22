@@ -1,3 +1,8 @@
+from dataclasses import replace
+
+import pytest
+
+from fin_docs_rag.adapters.search import AuthorizedSearch
 from fin_docs_rag.domain.models import Chunk, RequestEnvelope
 from fin_docs_rag.domain.scope import (
     document_scope,
@@ -7,7 +12,7 @@ from fin_docs_rag.domain.scope import (
     shelf_scope,
 )
 from fin_docs_rag.pipeline import AskDeps, answer_question
-from fin_docs_rag.ports import ModelCall
+from fin_docs_rag.ports import DependencyFailure, ModelCall
 
 SHEET = {
     "grounding_version": 1,
@@ -202,3 +207,56 @@ def test_a_document_question_keeps_a_quote_and_drops_one_that_is_not_in_the_chun
     assert dropped.reason == "ungrounded"
     assert dropped.answer is None
     assert dropped.citations == ()
+
+
+@pytest.mark.parametrize(
+    "kind, document_id, titles",
+    [("document", "a-2", []), ("owned", None, ["a-1"]), ("owned_and_public", None, ["shelf-1", "a-1"])],
+)
+def test_stale_private_hits_never_reach_fee_followup_grading_or_trace(kind, document_id, titles):
+    followups = []
+
+    class UnfilteredSearch:
+        def hybrid(self, _query, _vector, _isins, doc_ids, _scope):
+            if doc_ids is not None:
+                followups.append(doc_ids)
+                assert doc_ids == ["a-1"]
+                return [replace(_chunk("a-1", "Hallinnolliset maksut 1 %"), owner_id="user-b")]
+            return [replace(chunk, owner_id=owner) for owner, _id, chunk in ROWS]
+
+    class Documents:
+        def active_ids(self, owner, ids):
+            assert owner == "user-a"
+            assert ids <= {"a-1", "a-2"}
+            return ids & {"a-1"}
+
+    def grade(payload):
+        assert [item["id"].split(":")[0] for item in payload["chunks"]] == titles
+        assert all("Hallinnolliset maksut" not in item["text"] for item in payload["chunks"])
+        return {"chunks": []}
+
+    search = AuthorizedSearch(UnfilteredSearch(), Documents())
+    result, _ = _ask(
+        search, "What is the ongoing cost of a-1?", {"router_v1": _route(), "grade_v2": grade},
+        scope_kind=kind, owner_id="user-a", scope_document_id=document_id,
+    )
+    assert list(result.documents_searched) == titles
+    assert [chunk_id.split(":")[0] for chunk_id in result.trace["chunk_ids"]] == titles
+    assert not result.citations
+    assert followups == ([["a-1"]] if document_id is None else [])
+
+
+def test_shelf_needs_no_postgres_and_mixed_search_drops_private_hits_during_an_outage():
+    class Search:
+        def hybrid(self, *_args):
+            return [replace(chunk, owner_id=owner) for owner, _id, chunk in ROWS]
+
+    class Unavailable:
+        def active_ids(self, _owner, _ids):
+            raise DependencyFailure("unavailable")
+
+    search = AuthorizedSearch(Search(), Unavailable())
+    for scope in (None, owned_and_public_scope("user-a")):
+        assert [hit.doc_id for hit in search.hybrid("fund", [0.1], None, scope=scope)] == ["shelf-1"]
+    with pytest.raises(DependencyFailure, match="unavailable"):
+        search.hybrid("fund", [0.1], None, scope=owned_scope("user-a"))

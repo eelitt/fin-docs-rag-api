@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime, timezone
 
 from fastapi.testclient import TestClient
@@ -113,3 +114,14 @@ def test_a_shelf_question_stays_open_and_a_scope_needs_the_owner():
     assert seen[2].scope_document_id == "a-1"
     assert seen[2].owner_id == "user-a"
     assert all(item.owner_id != "user-b" for item in seen)
+
+
+def test_deleted_document_is_unavailable_to_ask_and_detail():
+    documents = MemoryDocuments()
+    documents.add(replace(_document("a-1", "user-a"), status="deleted"))
+    app, seen = _client(documents)
+    with TestClient(app) as client:
+        ask = client.post("/ask", json={"question": "hi", "scope": "document", "document_id": "a-1"}, headers=_A)
+        detail = client.get("/documents/a-1", headers=_A)
+    assert ask.status_code == detail.status_code == 404
+    assert not seen

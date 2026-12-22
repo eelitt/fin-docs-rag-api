@@ -3,6 +3,28 @@ from fin_docs_rag.ports import ModelCall
 _CHAT_INPUT = 0.40 / 1_000_000
 _CHAT_OUTPUT = 1.60 / 1_000_000
 _EMBED = 0.02 / 1_000_000
+_OPERATIONAL = (
+    "surface", "request_id", "http_status", "reason", "latency_ms", "total_tokens", "cost_usd",
+    "retrieval_attempts", "retrieval_ms", "retrieved_count", "kept_count", "source", "rewritten",
+)
+_MODEL = ("name", "prompt_id", "deployment", "model_version", "latency_ms", "input_tokens", "output_tokens", "tokens")
+_ATTEMPT = ("latency_ms", "input_tokens", "output_tokens")
+
+
+def operational_trace(trace: dict) -> dict:
+    summary = {key: trace[key] for key in _OPERATIONAL if key in trace}
+    children = []
+    for call in trace.get("children") or []:
+        child = {key: call[key] for key in _MODEL if key in call}
+        attempts = call.get("attempts")
+        if type(attempts) is int:
+            child["attempts"] = attempts
+        elif isinstance(attempts, list):
+            child["attempts"] = [{key: value[key] for key in _ATTEMPT if key in value} for value in attempts]
+        children.append(child)
+    if "children" in trace:
+        summary["children"] = children
+    return summary
 
 
 def cost_usd(children: list[tuple[str, ModelCall]]) -> float:

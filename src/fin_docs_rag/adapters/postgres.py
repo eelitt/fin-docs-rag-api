@@ -31,10 +31,12 @@ class Database:
 
     def migrate(self) -> None:
         sql = Path(__file__).with_name("migration.sql").read_text(encoding="utf-8")
-        with self._lock:
+
+        def apply() -> None:
             for statement in _statements(sql):
                 self.conn.execute(statement)
-            self.conn.commit()
+
+        self._read(apply)
 
     def one(self, sql: str, params: tuple = ()) -> dict | None:
         return self._read(lambda: self.conn.execute(sql, params).fetchone())
@@ -48,10 +50,13 @@ class Database:
     def _read(self, query):
         with self._lock:
             try:
+                if self.conn is None:
+                    self.conn = self._connect()
                 result = query()
                 self.conn.commit()
             except (OperationalError, InterfaceError) as error:
-                self._reconnect()
+                if self.conn is not None:
+                    self._reconnect()
                 raise DependencyFailure("unavailable") from error
             except psycopg.Error:
                 self.conn.rollback()
@@ -66,7 +71,7 @@ class Database:
         try:
             self.conn = self._connect()
         except Exception:
-            pass
+            self.conn = None
 
 
 class Stores:
@@ -78,20 +83,24 @@ class Stores:
         self.eval = eval_log
 
 
-def connect_stores(host: str, database: str, user: str, password: str) -> Stores:
+def open_database(host: str, database: str, user: str, password: str, sslrootcert: str = "system") -> Database:
     def connect():
         return psycopg.connect(
             host=host,
             dbname=database,
             user=user,
             password=password,
-            sslmode="require",
+            sslmode="verify-full",
+            sslrootcert=sslrootcert,
             connect_timeout=10,
             row_factory=dict_row,
         )
 
-    db = Database(connect(), connect)
-    db.migrate()
+    return Database(None, connect)
+
+
+def connect_stores(host: str, database: str, user: str, password: str, sslrootcert: str = "system") -> Stores:
+    db = open_database(host, database, user, password, sslrootcert)
     return Stores(db, PostgresUsers(db), PostgresDocuments(db), PostgresJobs(db), PostgresEval(db))
 
 
@@ -164,6 +173,38 @@ class PostgresDocuments:
         rows = self._db.many("SELECT status, COUNT(*) AS n FROM documents GROUP BY status")
         return {row["status"]: int(row["n"]) for row in rows}
 
+    def active_ids(self, caller_id: str, document_ids: set[str]) -> set[str]:
+        rows = self._db.many(
+            """SELECT id FROM documents
+               WHERE owner = %s AND id = ANY(%s) AND NOT predefined AND status <> 'deleted'""",
+            (caller_id, sorted(document_ids)),
+        )
+        return {row["id"] for row in rows}
+
+    def delete_and_enqueue(self, document_id: str, caller_id: str, now) -> str | None:
+        row = self._db.one(
+            """
+            WITH tombstone AS (
+                UPDATE documents
+                SET status = 'deleted',
+                    updated = CASE WHEN status = 'deleted' THEN updated ELSE %s END
+                WHERE id = %s AND owner = %s AND NOT predefined
+                RETURNING id
+            ), intent AS (
+                INSERT INTO jobs (
+                    id, document_id, type, status, retry_count, created, updated,
+                    error_code, error_message, owner, trace_id
+                )
+                SELECT 'delete:' || id, id, 'delete', 'queued', 0, %s, %s, '', '', '', ''
+                FROM tombstone
+                ON CONFLICT (id) DO NOTHING
+            )
+            SELECT 'delete:' || id AS job_id FROM tombstone
+            """,
+            (now, document_id, caller_id, now, now),
+        )
+        return None if row is None else row["job_id"]
+
     def load(self, document_id: str) -> Document | None:
         row = self._db.one(
             """
@@ -180,6 +221,34 @@ class PostgresDocuments:
 class PostgresJobs:
     def __init__(self, db: Database) -> None:
         self._db = db
+
+    def pending_cleanup_ids(self) -> list[str]:
+        rows = self._db.many(
+            """UPDATE jobs SET updated = CURRENT_TIMESTAMP
+               WHERE id IN (
+                   SELECT id FROM jobs
+                   WHERE type = 'delete' AND status = 'queued'
+                     AND updated <= CURRENT_TIMESTAMP - INTERVAL '1 minute'
+                   ORDER BY updated, id LIMIT 20 FOR UPDATE SKIP LOCKED
+               ) RETURNING id"""
+        )
+        return [row["id"] for row in rows]
+
+    def finish_cleanup(self, job: Job, now) -> None:
+        self._db.run(
+            """WITH deleted_analyses AS (
+                   DELETE FROM analyses WHERE document_id = %s
+               ), deleted_reports AS (
+                   DELETE FROM reports WHERE document_id = %s
+               ), deleted_scorer AS (
+                   DELETE FROM scorer_copies WHERE job_id IN (SELECT id FROM jobs WHERE document_id = %s)
+               ), cleared_evidence AS (
+                   UPDATE role_calls SET evidence_ids = '{}'
+                   WHERE job_id IN (SELECT id FROM jobs WHERE document_id = %s)
+               )
+               UPDATE jobs SET status = 'completed', updated = %s WHERE id = %s""",
+            (job.document_id, job.document_id, job.document_id, job.document_id, now, job.id),
+        )
 
     def record_event(self, job_id, execution, time, stage, kind, cause, details):
         self._db.run(
@@ -393,7 +462,8 @@ class PostgresJobs:
         self._db.run(
             """
             INSERT INTO analyses (document_id, version, status, structured_result, time, job_id)
-            VALUES (%s, %s, %s, %s, %s, %s)
+            SELECT d.id, %s, %s, %s, %s, %s
+            FROM documents d WHERE d.id = %s AND d.status <> 'deleted' FOR UPDATE
             ON CONFLICT (document_id, version) DO UPDATE SET
                 status = EXCLUDED.status,
                 structured_result = EXCLUDED.structured_result,
@@ -401,12 +471,12 @@ class PostgresJobs:
                 job_id = EXCLUDED.job_id
             """,
             (
-                analysis.document_id,
                 analysis.version,
                 analysis.status,
                 Jsonb(analysis.structured_result),
                 analysis.time,
                 analysis.job_id,
+                analysis.document_id,
             ),
         )
 
@@ -434,13 +504,14 @@ class PostgresJobs:
         self._db.run(
             """
             INSERT INTO reports (document_id, analysis_version, blob_location, version, time)
-            VALUES (%s, %s, %s, %s, %s)
+            SELECT d.id, %s, %s, %s, %s
+            FROM documents d WHERE d.id = %s AND d.status <> 'deleted' FOR UPDATE
             ON CONFLICT (document_id, version) DO UPDATE SET
                 analysis_version = EXCLUDED.analysis_version,
                 blob_location = EXCLUDED.blob_location,
                 time = EXCLUDED.time
             """,
-            (report.document_id, report.analysis_version, report.blob_location, report.version, report.time),
+            (report.analysis_version, report.blob_location, report.version, report.time, report.document_id),
         )
 
     def reports(self, document_id: str) -> list[Report]:
@@ -479,7 +550,7 @@ class PostgresJobs:
         return [_job(row) for row in self._db.many(_JOBS_FAILED, (limit,))]
 
     def status_counts(self) -> dict[str, int]:
-        rows = self._db.many("SELECT status, COUNT(*) AS n FROM jobs GROUP BY status")
+        rows = self._db.many("SELECT status, COUNT(*) AS n FROM jobs WHERE type <> 'delete' GROUP BY status")
         return {row["status"]: int(row["n"]) for row in rows}
 
     def token_totals(self) -> dict[str, int]:
@@ -555,7 +626,6 @@ class PostgresJobs:
         return counts
 
 
-_ASK_KEEP = 100
 _JOB_COLUMNS = """
     id, document_id, type, status, retry_count, created, updated,
     error_code, error_message, owner, trace_id
@@ -573,19 +643,14 @@ class PostgresEval:
             "INSERT INTO ask_traces (time, trace) VALUES (%s, %s)",
             (now, Jsonb(trace)),
         )
-        self._db.run(
-            """
-            DELETE FROM ask_traces
-            WHERE id <= (
-                SELECT id FROM ask_traces ORDER BY id DESC OFFSET %s LIMIT 1
-            )
-            """,
-            (_ASK_KEEP,),
-        )
+
+    def prune_asks(self) -> None:
+        self._db.run("DELETE FROM ask_traces WHERE time < CURRENT_TIMESTAMP - INTERVAL '30 days'")
 
     def asks(self, limit: int) -> list[dict]:
         rows = self._db.many(
-            "SELECT id, time, trace FROM ask_traces ORDER BY id DESC LIMIT %s",
+            """SELECT id, time, trace FROM ask_traces
+               WHERE time >= CURRENT_TIMESTAMP - INTERVAL '30 days' ORDER BY id DESC LIMIT %s""",
             (limit,),
         )
         return [{"id": row["id"], "time": row["time"], "trace": row["trace"]} for row in rows]

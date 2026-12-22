@@ -85,7 +85,7 @@ export function useDocuments(user) {
       const timeout = setTimeout(() => controller.abort(), 15000);
       let failed = false;
       try {
-        const response = await fetch("/board", { headers: authHeaders(user), signal: pending.signal });
+        const response = await fetch("/board", { headers: await authHeaders(user), signal: pending.signal });
         if (!response.ok) throw new Error("Board unavailable");
         const body = await response.json();
         if (!Array.isArray(body.documents)) throw new Error("Invalid board");
@@ -127,7 +127,7 @@ export function useDocuments(user) {
     try {
       const body = new FormData();
       body.append("file", file);
-      const response = await fetch("/upload", { method: "POST", headers: authHeaders(user), body });
+      const response = await fetch("/upload", { method: "POST", headers: await authHeaders(user), body });
       const payload = await response.json();
       if (!response.ok) {
         setUploadError(UPLOAD_ERRORS[payload.error] || payload.error || "unavailable");
@@ -181,7 +181,7 @@ export function useDocuments(user) {
   }
 
   async function changeDocument(path, method) {
-    const response = await fetch(path, { method, headers: authHeaders(user) });
+    const response = await fetch(path, { method, headers: await authHeaders(user) });
     const payload = await response.json().catch(() => null);
     if (!response.ok || !payload) {
       if (response.status === 409) refreshBoard.current?.();
@@ -209,7 +209,7 @@ export function useDocuments(user) {
     try {
       const response = await fetch("/ask", {
         method: "POST",
-        headers: { "content-type": "application/json", ...authHeaders(user) },
+        headers: { "content-type": "application/json", ...await authHeaders(user) },
         body: JSON.stringify(payload),
       });
       const body = await response.json();

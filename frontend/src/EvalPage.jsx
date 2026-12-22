@@ -1134,7 +1134,7 @@ function text(value) {
 }
 
 async function pull(path, user, signal) {
-  const response = await fetch(path, { headers: authHeaders(user), signal });
+  const response = await fetch(path, { headers: await authHeaders(user), signal });
   const body = await response.json();
   if (!response.ok) throw new Error(body.error || "unavailable");
   return body;
