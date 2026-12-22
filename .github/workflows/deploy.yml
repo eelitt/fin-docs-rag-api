@@ -30,15 +30,25 @@ jobs:
           context: .
           push: true
           tags: ${{ steps.names.outputs.image }}
+      - name: Scan the published image digest
+        env:
+          IMAGE: ${{ steps.names.outputs.image }}@${{ steps.build.outputs.digest }}
+        run: |
+          docker pull "$IMAGE"
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/work" -w /work aquasec/trivy:0.77.0 image --scanners vuln --format json --output published-image.json "$IMAGE"
+          python3 scripts/scan_report.py published-image.json
   deploy:
     needs: image
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     environment: production
     concurrency: production-deploy
     permissions:
+      contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@v4
       - uses: azure/login@v2
         with:
           client-id: ${{ secrets.PRODUCTION_AZURE_CLIENT_ID }}
@@ -49,10 +59,7 @@ jobs:
           IMAGE: ${{ needs.image.outputs.image }}
           WEB_APP: ${{ vars.PRODUCTION_WEB_APP || 'ca-fin-docs-rag' }}
           WORKER_APP: ${{ vars.PRODUCTION_WORKER_APP || 'ca-fin-docs-rag-worker' }}
+          PRODUCTION_ENTRA_API_AUDIENCE: ${{ vars.PRODUCTION_ENTRA_API_AUDIENCE }}
+          PRODUCTION_ENTRA_API_SCOPE: ${{ vars.PRODUCTION_ENTRA_API_SCOPE }}
         with:
-          inlineScript: |
-            set -e
-            az containerapp show --name "$WORKER_APP" --resource-group rg-fin-docs-rag --output none
-            az containerapp show --name "$WEB_APP" --resource-group rg-fin-docs-rag --output none
-            az containerapp update --name "$WORKER_APP" --resource-group rg-fin-docs-rag --image "$IMAGE" --output none
-            az containerapp update --name "$WEB_APP" --resource-group rg-fin-docs-rag --image "$IMAGE" --output none
+          inlineScript: bash scripts/deploy_container_apps.sh

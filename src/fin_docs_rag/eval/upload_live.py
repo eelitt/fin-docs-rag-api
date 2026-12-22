@@ -322,6 +322,7 @@ def _deps(docs, jobs, blobs, embedder, index, search, chat, traces: list[dict], 
         search,
         chat,
         capture_scorer=True,
+        document_chunks=getattr(search, "document_chunks", None),
     )
 
 

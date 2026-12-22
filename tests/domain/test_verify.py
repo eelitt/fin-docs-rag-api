@@ -288,6 +288,20 @@ def test_a_missing_report_field_names_that_field():
         checked_report({"fields": fields}, [])
 
 
+def test_new_conflicting_evidence_removes_a_previously_verified_charge():
+    source = Chunk("one", "doc", "costs", 1, 0, "Ongoing charge 0.19 %")
+    conflict = Chunk("two", "doc", "costs", 2, 0, "Ongoing charge 0.35 %")
+    fields = _report_fields()
+    claim = next(row for row in fields if row["field"] == "ongoing_charge")
+    claim.update(status="present", chunk_id="one", quote="0.19 %", number=0.19)
+    verified = {}
+    first, _ = checked_report({"fields": fields}, [source], verified=verified)
+    assert first["ongoing_charge"]["state"] == "stated"
+    second, _ = checked_report({"fields": _report_fields()}, [source, conflict], verified=verified)
+    assert second["ongoing_charge"]["state"] == "not_extracted"
+    assert "ongoing_charge" not in verified
+
+
 def test_a_repeated_scenario_year_names_that_year():
     with pytest.raises(ValueError, match="The model sent the 1-year scenario twice."):
         checked_report(

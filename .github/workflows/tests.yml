@@ -16,6 +16,16 @@ jobs:
           python-version: "3.12"
       - run: uv run python scripts/download_sources.py
       - run: uv run pytest --ignore=tests/integration
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix frontend
+      - run: node --test frontend/board.test.js frontend/report.test.js frontend/session.test.js
+      - run: bash tests/deploy_container_apps.test.sh
   scan:
     runs-on: ubuntu-latest
     steps:

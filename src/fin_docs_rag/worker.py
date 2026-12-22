@@ -19,7 +19,7 @@ from fin_docs_rag.domain.jobs import (
 from fin_docs_rag.domain.models import Chunk
 from fin_docs_rag.domain.records import Document, Job, Stage
 from fin_docs_rag.domain.records import RoleCall
-from fin_docs_rag.domain.scope import index_row
+from fin_docs_rag.domain.scope import SearchScope, index_row
 from fin_docs_rag.ingest.parse_pdf import NoTextLayer, parse_pdf
 from fin_docs_rag.ingest.upload_pdf import MAX_UPLOAD_CHUNKS
 from fin_docs_rag.ports import (
@@ -81,6 +81,7 @@ class WorkerDeps:
     history: History | None = None
     parse: Callable = parse_pdf
     capture_scorer: bool = False
+    document_chunks: Callable[[SearchScope, int], list[Chunk]] | None = None
 
 
 def enqueue_upload(

@@ -204,6 +204,7 @@ def build_worker(settings: Settings):
         search=search,
         chat=chat,
         parse=parse_upload,
+        document_chunks=search.document_chunks,
     ), queue
 
 

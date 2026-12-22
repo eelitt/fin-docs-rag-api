@@ -1,6 +1,8 @@
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+import pytest
+
 from fin_docs_rag.domain.models import REPORT_FIELDS, Chunk
 from fin_docs_rag.domain.records import Document
 from fin_docs_rag.domain.scope import document_scope, scope_allows, shelf_scope
@@ -189,6 +191,52 @@ def test_a_follow_up_search_reads_the_section_the_first_pass_missed():
     analysis_calls = [call for call in jobs.calls if call.prompt_version == "analysis_v1"]
     assert analysis_calls[0].latency_ms == 1
     assert analysis_calls[0].pass_number == 1
+
+
+def test_follow_up_can_add_cost_without_erasing_verified_isin():
+    product = Chunk("doc-1:product:1:0", "doc-1", "product", 1, 0, "ISIN FI0008801733")
+    costs = Chunk("doc-1:costs:2:0", "doc-1", "costs", 2, 0, "Hallinnolliset maksut 0,19 %")
+
+    class FollowUpChat(_GapChat):
+        def complete(self, prompt_id, payload):
+            data = super().complete(prompt_id, payload)
+            if prompt_id == "analysis_v1" and self.checks:
+                claim = next(claim for claim in data["fields"] if claim["field"] == "isin")
+                claim.update(status="absent", chunk_id="", quote="", number=None)
+            return data
+
+    jobs = _Jobs()
+    deps = SimpleNamespace(
+        embedder=Embedder(), search=_GapSearch(product, costs), chat=FollowUpChat(),
+        jobs=jobs, clock=lambda: WHEN, sleep=lambda _seconds: None,
+    )
+    document = Document("doc-1", "user-a", "kid.pdf", "doc-1.pdf", "pdf", 1, False, "indexing", "index", WHEN, WHEN)
+    run_analysis(document, deps, "job-1", [])
+    assert [row.structured_result["isin"]["state"] for row in jobs.rows] == ["stated", "stated"]
+    assert jobs.rows[-1].structured_result["ongoing_charge"]["state"] == "stated"
+
+
+@pytest.mark.parametrize("count", [0, 13, 17])
+def test_complete_document_evidence_is_used_only_within_the_limit(count):
+    product = Chunk("doc-1:product:1:0", "doc-1", "product", 1, 0, "ISIN FI0008801733")
+    chunks = [Chunk(f"doc-1:costs:2:{index}", "doc-1", "costs", 2, index, "Text") for index in range(count - 1)]
+    search = _GapSearch(product, product)
+    chat = _GapChat()
+    jobs = _Jobs()
+
+    def read_document(scope, limit):
+        assert scope == document_scope("user-a", "doc-1")
+        assert limit == 17
+        return [*chunks, product] if count else []
+
+    deps = SimpleNamespace(embedder=Embedder(), search=search, chat=chat, jobs=jobs, clock=lambda: WHEN,
+                           sleep=lambda _seconds: None, document_chunks=read_document)
+    document = Document("doc-1", "user-a", "kid.pdf", "doc-1.pdf", "pdf", 1, False, "indexing", "index", WHEN, WHEN)
+    run_analysis(document, deps, "job-1", [])
+    analysis = next(payload for prompt, payload in chat.payloads if prompt == "analysis_v1")
+    assert len(analysis["chunks"]) == (13 if count == 13 else 1)
+    assert bool(search.queries) == (count != 13)
+    assert jobs.rows[-1].structured_result["isin"]["state"] == "stated"
 
 
 def test_research_stores_the_embed_call_when_the_embedder_recorded_one():

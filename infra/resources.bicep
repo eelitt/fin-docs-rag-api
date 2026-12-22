@@ -1,6 +1,7 @@
 param location string
 param foundryName string
 param searchName string
+param searchSku string = 'free'
 param storageName string
 param containerName string
 param vaultName string
@@ -12,6 +13,7 @@ param logAnalyticsName string
 param appInsightsName string
 param containerImage string = ''
 param environmentName string = 'cae-fin-docs-rag'
+param createEnvironment bool = true
 param appName string = 'ca-fin-docs-rag'
 param webIdentityName string = 'id-fin-docs-rag-web'
 param ingestIdentityName string = 'id-fin-docs-rag-ingest'
@@ -70,7 +72,7 @@ resource search 'Microsoft.Search/searchServices@2024-06-01-preview' = {
   name: searchName
   location: location
   sku: {
-    name: 'free'
+    name: searchSku
   }
   properties: {
     publicNetworkAccess: 'enabled'
@@ -255,7 +257,7 @@ resource ingestOpenAiUser 'Microsoft.Authorization/roleAssignments@2022-04-01' =
   }
 }
 
-resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = {
+resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = if (createEnvironment) {
   name: environmentName
   location: location
   properties: {
@@ -269,7 +271,7 @@ resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = {
   }
 }
 
-resource app 'Microsoft.App/containerApps@2024-03-01' = if (containerImage != '') {
+resource app 'Microsoft.App/containerApps@2024-03-01' = if (createEnvironment && containerImage != '') {
   name: appName
   location: location
   identity: {
@@ -355,4 +357,4 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (containerImage != ''
   ]
 }
 
-output appUrl string = containerImage == '' ? '' : 'https://${app.properties.configuration.ingress.fqdn}'
+output appUrl string = createEnvironment && containerImage != '' ? 'https://${app!.properties.configuration.ingress.fqdn}' : ''

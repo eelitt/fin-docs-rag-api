@@ -1,4 +1,4 @@
-import { PublicClientApplication } from "@azure/msal-browser";
+import { InteractionRequiredAuthError, PublicClientApplication } from "@azure/msal-browser";
 import { useEffect, useRef, useState } from "react";
 
 let opening;
@@ -19,15 +19,24 @@ export function useSession() {
       .then(async (opened) => {
         if (stop) return;
         clientRef.current = opened;
+        const signedOut = { ready: true, user: null, problem: "Sign in again to continue.", role: "" };
+        let interactionRequired = false;
+        const user = opened.user && {
+          ...opened.user,
+          accessToken: () => opened.user.accessToken(() => {
+            interactionRequired = true;
+            if (!stop) setSession((current) => current.user === user ? signedOut : current);
+          }),
+        };
         let role = "";
-        if (opened.user) {
+        if (user) {
           try {
-            role = await readRole(opened.user);
+            role = await readRole(user);
           } catch {
             role = "";
           }
         }
-        if (!stop) setSession({ ready: true, user: opened.user, problem: opened.problem || "", role });
+        if (!stop) setSession(interactionRequired ? signedOut : { ready: true, user, problem: opened.problem || "", role });
       })
       .catch((error) => {
         if (!stop) setSession({ ready: true, user: null, problem: failureText(error), role: "" });
@@ -68,16 +77,16 @@ async function readRole(user) {
   const response = await fetch("/me", { headers: await authHeaders(user) });
   if (!response.ok) return "";
   const body = await response.json();
-  const scopes = [body.api_scope];
   return body.role || "";
 }
 
-async function openClient() {
+export async function openClient({ createClient = (options) => new PublicClientApplication(options), origin = window.location.origin } = {}) {
   const response = await fetch("/sign-in/config");
   if (!response.ok) return { client: null, user: null, problem: "" };
   const body = await response.json();
-  const redirectUri = `${window.location.origin}/`;
-  const client = new PublicClientApplication({
+  const scopes = [body.api_scope];
+  const redirectUri = `${origin}/`;
+  const client = createClient({
     auth: {
       clientId: body.client_id,
       authority: body.authority,
@@ -104,10 +113,11 @@ async function openClient() {
     return { client, scopes, user: null, problem: failureText(error) };
   }
   const email = emailFromClaims(account.idTokenClaims) || account.username;
-  const accessToken = async () => {
+  const accessToken = async (onInteractionRequired) => {
     try {
       return (await client.acquireTokenSilent({ scopes, account })).accessToken;
-    } catch {
+    } catch (error) {
+      if (error instanceof InteractionRequiredAuthError) onInteractionRequired?.();
       return "";
     }
   };

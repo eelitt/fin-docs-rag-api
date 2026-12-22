@@ -40,6 +40,7 @@ param entraApiAudience string = ''
 param entraApiScope string = ''
 
 var blobContributorRole = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
+var postgresSslRootCert = '/app/.venv/lib/python3.12/site-packages/certifi/cacert.pem'
 var searchReaderRole = '1407120a-92aa-4202-b7e9-c0e197c71c8f'
 var searchContributorRole = '8ebe5a00-799e-43f5-93ac-243d3dce84a7'
 var openAiUserRole = '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd'
@@ -260,7 +261,7 @@ resource worker 'Microsoft.App/containerApps@2024-10-02-preview' = if (container
             { name: 'POSTGRES_DATABASE', value: postgresDatabase.name }
             { name: 'POSTGRES_USER', value: postgresWorkerLogin }
             { name: 'POSTGRES_PASSWORD', secretRef: 'postgres-password' }
-            { name: 'POSTGRES_SSLROOTCERT', value: '/app/.venv/lib/python3.12/site-packages/certifi/cacert.pem' }
+            { name: 'POSTGRES_SSLROOTCERT', value: postgresSslRootCert }
             { name: 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT', value: 'false' }
             { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', secretRef: 'app-insights' }
           ]
@@ -348,6 +349,7 @@ resource web 'Microsoft.App/containerApps@2024-03-01' = if (containerImage != ''
             { name: 'POSTGRES_DATABASE', value: postgresDatabase.name }
             { name: 'POSTGRES_USER', value: postgresWebLogin }
             { name: 'POSTGRES_PASSWORD', secretRef: 'postgres-password' }
+            { name: 'POSTGRES_SSLROOTCERT', value: postgresSslRootCert }
             { name: 'TRUST_AZURE_INGRESS', value: '1' }
             { name: 'ENTRA_CLIENT_ID', value: entraClientId }
             { name: 'ENTRA_AUTHORITY', value: entraAuthority }

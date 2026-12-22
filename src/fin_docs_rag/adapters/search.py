@@ -83,6 +83,16 @@ class AzureSearch:
             for hit in self._docs.search(search_text="*", filter=f"doc_id eq '{doc_id}'", select=["chunk_key"])
         })
 
+    def document_chunks(self, scope: SearchScope, limit: int) -> list[Chunk]:
+        if scope.kind != "document":
+            raise ValueError("a document scope is required")
+        hits = _call(lambda: list(self._docs.search(
+            search_text="*", filter=_owner_filter(scope), top=limit,
+            select=["chunk_key", "id", "doc_id", "section", "page", "content", "source_title", "owner_id"],
+        )))
+        scoped = [hit for hit in hits if scope_allows(hit.get("owner_id"), hit["doc_id"], scope)]
+        return [_chunk(hit) for hit in sorted(scoped, key=lambda hit: int(hit["chunk_key"].rsplit("_", 1)[1]))]
+
     def public_snapshot(self) -> list[dict]:
         fields = [
             "chunk_key", "id", "doc_id", "content", "source_title", "page", "section", "isin", "language",
@@ -144,22 +154,7 @@ class AzureSearch:
                 )
             )
         )
-        return [
-            Chunk(
-                id=hit["id"],
-                doc_id=hit["doc_id"],
-                section=hit["section"],
-                page=int(hit["page"]),
-                window=_window(hit["id"]),
-                text=hit["content"],
-                title=hit.get("source_title") or "",
-                owner_id=hit.get("owner_id"),
-                source_publisher=hit.get("source_publisher"),
-                source_retrieved=hit.get("source_retrieved"),
-                source_version=hit.get("source_version"),
-            )
-            for hit in hits
-        ]
+        return [_chunk(hit) for hit in hits]
 
     def ping(self) -> None:
         # Document query: Search Index Data Reader cannot call get_index.
@@ -200,6 +195,22 @@ def search_document(
 
 def _window(chunk_id: str) -> int:
     return int(chunk_id.rsplit(":", 1)[1])
+
+
+def _chunk(hit) -> Chunk:
+    return Chunk(
+        id=hit["id"],
+        doc_id=hit["doc_id"],
+        section=hit["section"],
+        page=int(hit["page"]),
+        window=_window(hit["id"]),
+        text=hit["content"],
+        title=hit.get("source_title") or "",
+        owner_id=hit.get("owner_id"),
+        source_publisher=hit.get("source_publisher"),
+        source_retrieved=hit.get("source_retrieved"),
+        source_version=hit.get("source_version"),
+    )
 
 
 def _isin_filter(isins: Sequence[str] | None) -> str | None:

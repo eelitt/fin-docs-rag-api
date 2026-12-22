@@ -12,6 +12,10 @@ Keep the private-upload stack in service and prepare a later retirement. The ear
 
 ## Now
 
+On 22 December 2026, the public hostname still served web revision `ca-fin-docs-rag--0000026`. Inside candidate `ca-fin-docs-rag--0000028`, `/ready/public` returned 200 and `/ready` returned 503. A PostgreSQL read failed certificate verification with the current configuration and succeeded with the packaged CA bundle under `verify-full`. Azure listed worker revision `ca-fin-docs-rag-worker--0000014` as ready on the report-schema image with the packaged CA configured. [Recovery plan](../fix_plan.md#1-restore-postgresql-connectivity-and-processing)
+
+A completed report from that worker had 27 of 28 fields marked `not_extracted`. The current verifier accepted evidence for four of the missing fields when tested directly against the stored index. Local reproduction confirmed that a later analysis pass could discard a field verified on an earlier pass. [Upload path](06-ai-architecture.md#upload-path)
+
 On 22 December 2026, worker revision `ca-fin-docs-rag-worker--pg-ca-20261222` restored PostgreSQL connectivity on the same image by using its packaged CA bundle with `verify-full`. The original upload exhausted its initial queue delivery. Two targeted retries reached analysis, where report validation rejected both model responses for omitting `minimum_return`. The upload remains failed without a report. Service Bus showed zero active messages and zero dead letters. Web revision `ca-fin-docs-rag--0000026` remained the ready revision. [Recovery plan](../fix_plan.md#1-restore-postgresql-connectivity-and-processing)
 
 The original PDF's extracted text explicitly says that a minimum return is not guaranteed. Production diagnostics on 22 December showed two jobs with missing-field validation failures in the preceding 30 days. [Report analysis follow-up](../fix_plan.md#report-analysis-follow-up)
@@ -28,6 +32,8 @@ Live app: `https://ca-fin-docs-rag.thankfulflower-24c321f8.swedencentral.azureco
 - The web app has the SPA client ID and authority settings. The API audience and scope settings need rollout with the new image.
 
 ## Staging evaluation preflight
+
+On 22 December 2026, the base staging deployment in `rg-fin-docs-rag-staging` succeeded with separate Search, model deployments, storage and telemetry. The end-to-end web, worker and sign-in acceptance checks are pending. [Staging acceptance checks](03-architecture.md#staging-acceptance-checks)
 
 On 22 December 2026, the Azure subscription listed only the production web and worker apps. The GitHub repository listed only the `production` environment. The report schema candidate still needs its staged upload check before worker promotion. [Report analysis follow-up](../fix_plan.md#report-analysis-follow-up)
 

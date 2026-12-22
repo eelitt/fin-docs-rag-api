@@ -167,7 +167,10 @@ def citation_for(chunk: Chunk, quote: str) -> Citation:
     )
 
 
-def checked_report(data: dict, chunks: list[Chunk]) -> tuple[dict, list[dict]]:
+def checked_report(
+    data: dict, chunks: list[Chunk], *, verified: dict[str, dict | None] | None = None,
+) -> tuple[dict, list[dict]]:
+    """Update the claims carried across passes. A None entry records a verified conflict."""
     claims = data.get("fields")
     if not isinstance(claims, list):
         raise ValueError("The model did not return a list of fields.")
@@ -183,14 +186,11 @@ def checked_report(data: dict, chunks: list[Chunk]) -> tuple[dict, list[dict]]:
         missing = next(name for name in REPORT_FIELDS if name not in by_field)
         raise ValueError(f"The model left out {missing}.")
     by_id = {chunk.id: chunk for chunk in chunks}
+    verified = {} if verified is None else verified
     stored: dict = {}
     dropped: list[dict] = []
     for field in REPORT_FIELDS:
-        claim = by_field[field]
-        cell = _cell(claim, by_id, strict_row=True)
-        stored[field] = cell.to_dict()
-        if claim.get("status") == "present" and cell.state == "not_extracted":
-            dropped.append(_rejected(claim, by_id.get(claim.get("chunk_id", ""))))
+        stored[field] = _report_cell(by_field[field], by_id, verified, dropped)
     scenarios = data.get("performance_scenarios") or []
     if not isinstance(scenarios, list):
         raise ValueError("The performance scenarios were not a list.")
@@ -203,10 +203,38 @@ def checked_report(data: dict, chunks: list[Chunk]) -> tuple[dict, list[dict]]:
             raise ValueError(f"The model sent the {year}-year scenario twice.")
         if year not in ("1", "5"):
             raise ValueError("The model sent a scenario year that is not 1 or 5.")
-        horizons[year] = _horizon(year, horizon, by_id, dropped)
+        horizons[year] = _horizon(year, horizon, by_id, verified, dropped)
+    for year in ("1", "5"):
+        if year not in horizons and any(field.startswith(f"performance_scenarios.{year}.") for field in verified):
+            horizons[year] = _horizon(year, None, by_id, verified, dropped)
     if horizons:
         stored["performance_scenarios"] = horizons
     return stored, dropped
+
+
+def _report_cell(claim: dict, chunks: dict[str, Chunk], verified: dict[str, dict | None], dropped: list[dict]) -> dict:
+    field = claim["field"]
+    if field in verified and verified[field] is None:
+        return SheetCell(state="not_extracted").to_dict()
+    cell = _cell(claim, chunks, strict_row=True)
+    if claim.get("status") == "present" and cell.state == "not_extracted":
+        dropped.append(_rejected(claim, chunks.get(claim.get("chunk_id", ""))))
+
+    prior = verified.pop(field, None)
+    if prior is not None:
+        previous = _cell(prior, chunks, strict_row=True)
+        if previous.state != "not_extracted":
+            if cell.state == "not_extracted":
+                verified[field] = prior
+                return previous.to_dict()
+            if cell.state != previous.state or (
+                cell.number is not None and previous.number is not None and not same_number(cell.number, previous.number)
+            ):
+                verified[field] = None
+                return SheetCell(state="not_extracted").to_dict()
+    if cell.state != "not_extracted":
+        verified[field] = claim
+    return cell.to_dict()
 
 
 def walk_leaves(value, prefix: str = ""):
@@ -227,23 +255,22 @@ def stated_quotes(value) -> list[str]:
     ]
 
 
-def _horizon(year: str, horizon: dict, chunks: dict[str, Chunk], dropped: list[dict]) -> dict:
+def _horizon(
+    year: str, horizon: dict | None, chunks: dict[str, Chunk], verified: dict[str, dict | None], dropped: list[dict],
+) -> dict:
     body: dict = {}
     for path in _HORIZON_LEAVES:
         leaf = horizon
         for part in path:
             leaf = leaf.get(part) if isinstance(leaf, dict) else None
-        if not isinstance(leaf, dict):
+        if horizon is not None and not isinstance(leaf, dict):
             raise ValueError("A performance scenario is missing a required figure.")
         field = f"performance_scenarios.{year}." + ".".join(path)
-        claim = {**leaf, "field": field}
-        cell = _cell(claim, chunks, strict_row=True)
+        claim = {**(leaf or {}), "field": field}
         cursor = body
         for part in path[:-1]:
             cursor = cursor.setdefault(part, {})
-        cursor[path[-1]] = cell.to_dict()
-        if leaf.get("status") == "present" and cell.state == "not_extracted":
-            dropped.append(_rejected(claim, chunks.get(leaf.get("chunk_id", ""))))
+        cursor[path[-1]] = _report_cell(claim, chunks, verified, dropped)
     return body
 
 

@@ -60,14 +60,16 @@ Before promoting grounding version 1, run the staging live suites and verify a f
 
 | Workflow | Trigger and effect |
 | --- | --- |
-| [Tests](../.github/workflows/tests.yml) | Push and pull request. Downloads sources, runs pytest and scans dependencies and the built image. Run Node tests separately. |
+| [Tests](../.github/workflows/tests.yml) | Push and pull request. Downloads sources, runs Python, frontend, and deployment-script tests, and scans dependencies and the built image. |
 | [Live evaluation](../.github/workflows/eval.yml) | Manual. Choose the [evaluation mode](#live-evaluation) before dispatching. Neither mode gates deployment. |
-| [Deploy](../.github/workflows/deploy.yml) | Push to `main`. Runs the test and scan workflow, publishes the image to GHCR, then updates both apps by image digest from the `production` environment. Both apps must exist. The worker updates first. |
+| [Deploy](../.github/workflows/deploy.yml) | Push to `main`. Runs tests, publishes and scans the image by digest, then updates and verifies both apps from the `production` environment. Both apps must exist. The worker updates first. |
 | [Worker image](../.github/workflows/worker-image.yml) | Manual or matching paths on `feature/agentic-document-process`. Builds the image locally on the runner. |
 
-Before enabling production releases, restrict the GitHub `production` environment to the `main` branch and configure independent reviewers where supported. Add the three `PRODUCTION_AZURE_*` secrets to that environment. Scope the Azure identity to reading and updating the two container apps, bind its GitHub federation to `repo:OWNER/REPOSITORY:environment:production`, and remove legacy branch-based grants and repository deployment secrets after verifying the cutover. Verify the app revisions after each release because the two Azure updates are sequential.
+Before enabling production releases, restrict the GitHub `production` environment to the `main` branch and configure independent reviewers where supported. Add the three `PRODUCTION_AZURE_*` secrets to that environment. Scope the Azure identity to reading and updating the two container apps and their revisions, bind its GitHub federation to `repo:OWNER/REPOSITORY:environment:production`, and remove legacy branch-based grants and repository deployment secrets after verifying the cutover.
 
-[Dockerfile](../Dockerfile) builds the React bundle and packages it with Python and the runtime prompts. Deployment updates images on existing apps. It does not provision infrastructure, migrate PostgreSQL or set Entra configuration. [main.bicep](../infra/main.bicep) does not include [upload.bicep](../infra/upload.bicep). The upload template assumes an existing PostgreSQL server.
+[The production deploy script](../scripts/deploy_container_apps.sh) expects single-revision mode and the full `/ready` ingress probe on the serving web revision. It applies the packaged PostgreSQL CA bundle with each image update. Provide `PRODUCTION_ENTRA_API_AUDIENCE` and `PRODUCTION_ENTRA_API_SCOPE` as production environment variables when those settings need to be added or updated on the web app. Register the SPA redirect URI and API permissions in Entra before releasing. The script checks the worker revision by digest, then waits for the intended web revision and verifies `/ready` on both the candidate and public hostnames. If the candidate takes traffic and verification fails, the script copies the previous web revision and checks that it is serving. A scaled-to-zero worker can pass the revision check. Verify actual processing with a staged upload.
+
+[Dockerfile](../Dockerfile) builds the React bundle and packages it with Python and the runtime prompts. Provision infrastructure and apply database migrations before running the production workflow. [main.bicep](../infra/main.bicep) does not include [upload.bicep](../infra/upload.bicep). The upload template assumes an existing PostgreSQL server.
 
 ### Private-stack rollout
 

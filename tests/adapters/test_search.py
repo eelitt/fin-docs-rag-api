@@ -26,6 +26,24 @@ def test_source_title_is_searchable_and_content_stays_the_citation_text():
     assert _index("chunks").semantic_search is None
 
 
+def test_document_chunks_checks_the_document_and_owner_and_limits_the_read():
+    class Docs:
+        def search(self, **kwargs):
+            assert kwargs["filter"] == "owner_id eq 'user-a' and doc_id eq 'doc-a'"
+            assert kwargs["search_text"] == "*"
+            assert kwargs["top"] == 17
+            hit = {"id": "doc-a:product:1:0", "doc_id": "doc-a", "owner_id": "user-a", "section": "product",
+                   "page": 1, "content": "product", "chunk_key": "doc-a_2"}
+            later = {**hit, "id": "doc-a:costs:2:0", "content": "costs", "chunk_key": "doc-a_10"}
+            return [later, hit, {**hit, "owner_id": "user-b"}, {**hit, "doc_id": "doc-b"}]
+
+    search = AzureSearch.__new__(AzureSearch)
+    search._docs = Docs()
+    with pytest.raises(ValueError, match="document scope"):
+        search.document_chunks(owned_scope("user-a"), 17)
+    assert [chunk.text for chunk in search.document_chunks(document_scope("user-a", "doc-a"), 17)] == ["product", "costs"]
+
+
 def test_shelf_filter_excludes_a_user_and_a_scoped_filter_names_the_caller():
     shelf = _query_filter(None, None, shelf_scope())
     assert shelf == "owner_id eq 'public'"
