@@ -5,7 +5,7 @@ from collections.abc import Callable
 from typing import Literal
 
 from openai import APIConnectionError, APIStatusError, APITimeoutError, AzureOpenAI
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, field_serializer, field_validator
 
 from fin_docs_rag.domain.models import REPORT_FIELDS
 from fin_docs_rag.job_history import model_failure
@@ -82,16 +82,7 @@ class ExtractOut(BaseModel):
     columns: list[ExtractItem]
 
 
-class AnalysisItem(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    field: str
-    status: Literal["present", "absent"]
-    chunk_id: str
-    quote: str
-    number: float | None
-
-
-class ScenarioLeaf(BaseModel):
+class ClaimLeaf(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: Literal["present", "absent"]
     chunk_id: str
@@ -101,26 +92,37 @@ class ScenarioLeaf(BaseModel):
 
 class ScenarioOutcome(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    amount: ScenarioLeaf
-    annual_return: ScenarioLeaf
+    amount: ClaimLeaf
+    annual_return: ClaimLeaf
 
 
 class ScenarioHorizon(BaseModel):
     model_config = ConfigDict(extra="forbid")
     year: Literal["1", "5"]
-    example_amount: ScenarioLeaf
+    example_amount: ClaimLeaf
     stress: ScenarioOutcome
     unfavourable: ScenarioOutcome
     moderate: ScenarioOutcome
     favourable: ScenarioOutcome
-    total_cost: ScenarioLeaf
-    cost_impact: ScenarioLeaf
+    total_cost: ClaimLeaf
+    cost_impact: ClaimLeaf
 
 
 class AnalysisOut(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    fields: list[AnalysisItem]
+    fields: dict[str, ClaimLeaf]
     performance_scenarios: list[ScenarioHorizon]
+
+    @field_validator("fields")
+    @classmethod
+    def require_all_fields(cls, fields: dict[str, ClaimLeaf]) -> dict[str, ClaimLeaf]:
+        if fields.keys() != set(REPORT_FIELDS):
+            raise ValueError("Analysis must include each named report field.")
+        return fields
+
+    @field_serializer("fields")
+    def serialize_claims(self, fields: dict[str, ClaimLeaf]) -> list[dict]:
+        return [{"field": name, **fields[name].model_dump()} for name in REPORT_FIELDS]
 
 
 class CheckOut(BaseModel):
@@ -172,17 +174,18 @@ _LEAF = _schema(
     },
     ["status", "chunk_id", "quote", "number"],
 )
-_OUTCOME = _schema({"amount": _LEAF, "annual_return": _LEAF}, ["amount", "annual_return"])
+_LEAF_REF = {"$ref": "#/$defs/claim"}
+_OUTCOME = _schema({"amount": _LEAF_REF, "annual_return": _LEAF_REF}, ["amount", "annual_return"])
 _HORIZON_SCHEMA = _schema(
     {
         "year": {"type": "string", "enum": ["1", "5"]},
-        "example_amount": _LEAF,
+        "example_amount": _LEAF_REF,
         "stress": _OUTCOME,
         "unfavourable": _OUTCOME,
         "moderate": _OUTCOME,
         "favourable": _OUTCOME,
-        "total_cost": _LEAF,
-        "cost_impact": _LEAF,
+        "total_cost": _LEAF_REF,
+        "cost_impact": _LEAF_REF,
     },
     [
         "year",
@@ -266,25 +269,16 @@ _SCHEMAS = {
         },
         ["columns"],
     ),
-    "analysis_v1": _schema(
-        {
-            "fields": {
-                "type": "array",
-                "items": _schema(
-                    {
-                        "field": {"type": "string", "enum": list(REPORT_FIELDS)},
-                        "status": {"type": "string", "enum": ["present", "absent"]},
-                        "chunk_id": _STRING,
-                        "quote": _STRING,
-                        "number": {"anyOf": [{"type": "number"}, {"type": "null"}]},
-                    },
-                    ["field", "status", "chunk_id", "quote", "number"],
-                ),
+    "analysis_v1": {
+        **_schema(
+            {
+                "fields": _schema(dict.fromkeys(REPORT_FIELDS, _LEAF_REF), list(REPORT_FIELDS)),
+                "performance_scenarios": {"type": "array", "items": _HORIZON_SCHEMA},
             },
-            "performance_scenarios": {"type": "array", "items": _HORIZON_SCHEMA},
-        },
-        ["fields", "performance_scenarios"],
-    ),
+            ["fields", "performance_scenarios"],
+        ),
+        "$defs": {"claim": _LEAF},
+    },
     "check_v1": _schema({"search": {"type": "boolean"}}, ["search"]),
     "report_v1": _schema({"sentences": {"type": "array", "items": _STRING}}, ["sentences"]),
     "rewrite_v1": _schema({"question": _STRING}, ["question"]),

@@ -260,6 +260,7 @@ resource worker 'Microsoft.App/containerApps@2024-10-02-preview' = if (container
             { name: 'POSTGRES_DATABASE', value: postgresDatabase.name }
             { name: 'POSTGRES_USER', value: postgresWorkerLogin }
             { name: 'POSTGRES_PASSWORD', secretRef: 'postgres-password' }
+            { name: 'POSTGRES_SSLROOTCERT', value: '/app/.venv/lib/python3.12/site-packages/certifi/cacert.pem' }
             { name: 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT', value: 'false' }
             { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', secretRef: 'app-insights' }
           ]

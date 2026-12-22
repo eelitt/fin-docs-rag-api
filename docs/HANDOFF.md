@@ -2,6 +2,8 @@
 
 ## Current work
 
+Use the [fix and rollout plan for `65257f0`](../fix_plan.md) for the production recovery decision, sign-in repair, staging prerequisites, and verification checks.
+
 Staging verification is pending. Configure the GitHub environments and staging-only evaluation credentials, provision the VNet-integrated staging environment, and complete the acceptance checks before production cutover. [Staging evaluation](03-architecture.md#staging-evaluation) · [Private-stack rollout](03-architecture.md#private-stack-rollout) · [Staging acceptance checks](03-architecture.md#staging-acceptance-checks)
 
 ## Private-stack decision
@@ -9,6 +11,12 @@ Staging verification is pending. Configure the GitHub environments and staging-o
 Keep the private-upload stack in service and prepare a later retirement. The earlier December 24 retirement date is superseded. The approved retention is up to 30 days for operational diagnostics and seven days for database backups, with analysis content removed on document deletion. The historical cleanup and retirement both need a planned rollout. [Private diagnostic retention](03-architecture.md#private-diagnostic-retention) · [Retirement procedure](03-architecture.md#private-stack-retirement)
 
 ## Now
+
+On 22 December 2026, worker revision `ca-fin-docs-rag-worker--pg-ca-20261222` restored PostgreSQL connectivity on the same image by using its packaged CA bundle with `verify-full`. The original upload exhausted its initial queue delivery. Two targeted retries reached analysis, where report validation rejected both model responses for omitting `minimum_return`. The upload remains failed without a report. Service Bus showed zero active messages and zero dead letters. Web revision `ca-fin-docs-rag--0000026` remained the ready revision. [Recovery plan](../fix_plan.md#1-restore-postgresql-connectivity-and-processing)
+
+The original PDF's extracted text explicitly says that a minimum return is not guaranteed. Production diagnostics on 22 December showed two jobs with missing-field validation failures in the preceding 30 days. [Report analysis follow-up](../fix_plan.md#report-analysis-follow-up)
+
+On 22 December 2026, the deploy rerun authenticated through the new `production` OIDC identity and updated the image on both apps. The new web revision `ca-fin-docs-rag--0000027` returned HTTP 503 from its readiness probe. The previous revision `ca-fin-docs-rag--0000026` continued serving. Worker revision `ca-fin-docs-rag-worker--0000013` failed PostgreSQL certificate verification when reading a queued job. Service Bus showed one active message and zero dead letters. [Deploy rerun](https://github.com/eelitt/fin-docs-rag-api/actions/runs/50990684902/attempts/2) · [Recovery plan](../fix_plan.md#1-restore-postgresql-connectivity-and-processing)
 
 Observed in Azure on 21 December 2026.
 
@@ -20,6 +28,8 @@ Live app: `https://ca-fin-docs-rag.thankfulflower-24c321f8.swedencentral.azureco
 - The web app has the SPA client ID and authority settings. The API audience and scope settings need rollout with the new image.
 
 ## Staging evaluation preflight
+
+On 22 December 2026, the Azure subscription listed only the production web and worker apps. The GitHub repository listed only the `production` environment. The report schema candidate still needs its staged upload check before worker promotion. [Report analysis follow-up](../fix_plan.md#report-analysis-follow-up)
 
 On 21 December 2026 GitHub listed no deployment environments and still had legacy repository-level deployment and eval secret names. An earlier preflight found only `chunks` on each Search service. Check the staging indexes and credentials before dispatching. [Live evaluation](03-architecture.md#live-evaluation)
 
